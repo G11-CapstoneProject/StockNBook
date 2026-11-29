@@ -10,7 +10,8 @@
  * Layout uses inline styles so it looks the same even if Tailwind did not generate a class.
  */
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { Armchair, CalendarDays, CalendarRange, LineChart as LineChartIcon, PackagePlus, PartyPopper, Target } from "lucide-react";
 
 /* -------------------------------------------------------
  * TOKENS AND FORMATTING
@@ -92,26 +93,53 @@ export const grid = (min: number, gap = 12): CSSProperties => ({
 });
 export const stack = (gap = 16): CSSProperties => ({ display: "grid", gap, gridTemplateColumns: "minmax(0, 1fr)" });
 
+export const CARD_SHADOW = "0 1px 2px rgba(43, 23, 76, 0.05)";
+
 export const inputStyle: CSSProperties = {
-    border: `1px solid ${C.line}`, borderRadius: 10, background: "#fff", padding: "8px 10px",
+    border: "1px solid #D8CBE7", borderRadius: 12, background: "#fff", padding: "8px 10px",
     fontSize: 13, color: C.ink, minWidth: 0, height: 38, boxSizing: "border-box",
 };
 
 export const buttonStyle = (primary = false): CSSProperties => ({
     border: `1px solid ${primary ? C.ink : C.line}`, background: primary ? C.ink : "#fff", color: primary ? "#fff" : C.ink,
-    borderRadius: 10, padding: "0 14px", height: 36, fontSize: 13, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap",
+    borderRadius: 12, padding: "0 14px", height: 36, fontSize: 13, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap",
 });
 
-export function Card({ title, sub, action, children, style }: {
-    title?: ReactNode; sub?: ReactNode; action?: ReactNode; children?: ReactNode; style?: CSSProperties;
+/** Icon colors used across StockNBook (same tones as the Dashboard and Bookings cards). */
+export const TONES = {
+    purple: { bg: "#F3EBFF", fg: "#6C3AD6" },
+    green: { bg: "#EAF7F0", fg: "#25865B" },
+    amber: { bg: "#FFF7E9", fg: "#B7832E" },
+    blue: { bg: "#EAF2FD", fg: "#2F6FD0" },
+    red: { bg: "#FFF0F0", fg: "#C32F2F" },
+    pink: { bg: "#FDEEF3", fg: "#C2416B" },
+    teal: { bg: "#E8F6F4", fg: "#22857A" },
+} as const;
+export type Tone = keyof typeof TONES;
+
+export function IconTile({ icon, tone = "purple", size = 48 }: { icon: ReactNode; tone?: Tone; size?: number }) {
+    return (
+        <span aria-hidden style={{ display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, width: size, height: size,
+            borderRadius: 12, background: TONES[tone].bg, color: TONES[tone].fg }}>
+            {icon}
+        </span>
+    );
+}
+
+/** A section card. With an icon, the header looks like the Dashboard panels. */
+export function Card({ title, sub, action, children, style, icon, tone = "purple" }: {
+    title?: ReactNode; sub?: ReactNode; action?: ReactNode; children?: ReactNode; style?: CSSProperties; icon?: ReactNode; tone?: Tone;
 }) {
     return (
-        <section style={{ border: `1px solid ${C.line}`, borderRadius: 14, background: "#fff", padding: 16, minWidth: 0, ...style }}>
+        <section style={{ border: `1px solid ${C.line}`, borderRadius: 16, background: "#fff", padding: 16, minWidth: 0, boxShadow: CARD_SHADOW, ...style }}>
             {(title || action) && (
-                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between", gap: 10, marginBottom: children ? 12 : 0 }}>
-                    <div style={{ minWidth: 0 }}>
-                        {title && <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: C.ink }}>{title}</h3>}
-                        {sub && <div style={{ margin: "3px 0 0", fontSize: 12, lineHeight: "18px", color: C.muted }}>{sub}</div>}
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between", gap: 10, marginBottom: children ? 14 : 0 }}>
+                    <div style={{ display: "flex", alignItems: sub ? "flex-start" : "center", gap: 12, minWidth: 0, flex: "1 1 260px" }}>
+                        {icon && <IconTile icon={icon} tone={tone} size={40} />}
+                        <div style={{ minWidth: 0 }}>
+                            {title && <h3 style={{ margin: icon && sub ? "1px 0 0" : 0, fontSize: 16, fontWeight: 700, lineHeight: "22px", color: "#25143F" }}>{title}</h3>}
+                            {sub && <div style={{ margin: "2px 0 0", fontSize: 12, lineHeight: "18px", color: C.muted }}>{sub}</div>}
+                        </div>
                     </div>
                     {action}
                 </div>
@@ -121,15 +149,40 @@ export function Card({ title, sub, action, children, style }: {
     );
 }
 
+/** A number inside a section (no icon), like the Bookings detail cards. */
 export function Kpi({ label, value, sub, tone }: { label: string; value: ReactNode; sub?: ReactNode; tone?: "warn" | "down" | "up" }) {
-    const color = tone === "warn" ? C.warn : tone === "down" ? C.down : tone === "up" ? C.up : C.ink;
+    const color = tone === "warn" ? "#A56607" : tone === "down" ? "#B3261E" : tone === "up" ? "#138342" : "#1A1220";
     return (
-        <div style={{ border: `1px solid ${C.line}`, borderRadius: 14, background: "#fff", padding: "14px 16px", minWidth: 0 }}>
-            <p style={{ margin: 0, fontSize: 12, fontWeight: 600, color: C.muted }}>{label}</p>
-            <p style={{ margin: "6px 0 0", fontSize: 22, fontWeight: 700, color, lineHeight: 1.2, overflowWrap: "anywhere" }}>{value}</p>
+        <div style={{ border: `1px solid ${C.line}`, borderRadius: 14, background: "#fff", padding: "12px 16px", minWidth: 0, boxShadow: CARD_SHADOW }}>
+            <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: "#2B174C" }}>{label}</p>
+            <p style={{ margin: "4px 0 0", fontSize: 22, fontWeight: 700, color, lineHeight: 1.2, overflowWrap: "anywhere" }}>{value}</p>
             {sub && <div style={{ margin: "6px 0 0", fontSize: 12, color: C.muted, lineHeight: "18px" }}>{sub}</div>}
         </div>
     );
+}
+
+/** A summary box with an icon, the same as the Dashboard and Bookings summary cards. */
+export function StatCard({ icon, tone = "purple", title, value, sub }: { icon: ReactNode; tone?: Tone; title: string; value: ReactNode; sub?: ReactNode }) {
+    // Names (a product, a month, a branch) use one smaller size than numbers, at most two lines.
+    const isText = typeof value === "string" && /[A-Za-z]/.test(value);
+    return (
+        <div style={{ display: "flex", alignItems: "center", gap: 12, minHeight: 108, minWidth: 0, boxSizing: "border-box",
+            border: `1px solid ${C.line}`, borderRadius: 16, background: "#fff", padding: "12px 14px", boxShadow: CARD_SHADOW }}>
+            <IconTile icon={icon} tone={tone} />
+            <div style={{ minWidth: 0 }}>
+                <p style={{ margin: 0, fontSize: 12, fontWeight: 600, lineHeight: "16px", color: "#25153D" }}>{title}</p>
+                <p title={isText ? (value as string) : undefined}
+                   style={{ margin: "4px 0 0", fontSize: isText ? 17 : 24, fontWeight: 700, lineHeight: isText ? "22px" : "28px", color: "#25153D",
+                       ...(isText ? { overflowWrap: "anywhere", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" } : { whiteSpace: "nowrap" }) }}>{value}</p>
+                {sub && <div style={{ margin: "3px 0 0", fontSize: 11, lineHeight: "16px", color: "#806A8C" }}>{sub}</div>}
+            </div>
+        </div>
+    );
+}
+
+/** A row of summary boxes: four across on a computer, one per row on a phone. */
+export function StatRow({ children }: { children: ReactNode }) {
+    return <div style={grid(200)}>{children}</div>;
 }
 
 export function Badge({ tone, children }: { tone: "red" | "amber" | "green" | "purple" | "gray" | "blue"; children: ReactNode }) {
@@ -148,10 +201,11 @@ export function Trend({ value, digits }: { value: number | null | undefined; dig
     if (value === null || value === undefined || !Number.isFinite(Number(value))) return <span style={{ color: C.muted }}>–</span>;
     const places = digits ?? (Math.abs(Number(value)) < 10 ? 1 : 0);
     const v = Math.round(Number(value) * 10 ** places) / 10 ** places;
-    const color = v > 0 ? C.up : v < 0 ? C.down : C.muted;
+    const color = v > 0 ? "#25865B" : v < 0 ? "#C32F2F" : C.muted;
     return (
-        <span style={{ color, fontWeight: 600, whiteSpace: "nowrap" }}>
-            {v !== 0 && <span aria-hidden style={{ fontSize: 10, marginRight: 3 }}>{v > 0 ? "▲" : "▼"}</span>}
+        <span style={{ display: "inline-flex", alignItems: "center", color, background: v > 0 ? "#EAF7F0" : v < 0 ? "#FFF0F0" : "#F3EEF7",
+            borderRadius: 999, padding: "0 7px", fontSize: 12, lineHeight: "18px", fontWeight: 600, whiteSpace: "nowrap" }}>
+            {v !== 0 && <span aria-hidden style={{ fontSize: 9, marginRight: 3 }}>{v > 0 ? "▲" : "▼"}</span>}
             <span style={{ position: "absolute", left: -9999 }}>{v > 0 ? "up " : v < 0 ? "down " : ""}</span>
             {fmt(Math.abs(v), places)}%
         </span>
@@ -167,7 +221,7 @@ export function Empty({ children }: { children: ReactNode }) {
 }
 
 export function Loading({ label }: { label: string }) {
-    return <div role="status" style={{ border: `1px solid ${C.line}`, borderRadius: 14, background: "#fff", padding: 18, textAlign: "center", fontSize: 13, color: C.muted }}>Loading {label}…</div>;
+    return <div role="status" style={{ border: `1px solid ${C.line}`, borderRadius: 16, background: "#fff", padding: 18, textAlign: "center", fontSize: 13, color: C.muted }}>Loading {label}…</div>;
 }
 
 export function ErrorBox({ message, onRetry }: { message: string; onRetry?: () => void }) {
@@ -193,16 +247,16 @@ export function Tabs<T extends string>({ tabs, value, onChange, label, idPrefix 
         refs.current[next]?.focus();
     };
     return (
-        <div role="tablist" aria-label={label} style={{ display: "flex", gap: 4, overflowX: "auto", borderBottom: `1px solid ${C.line}`, scrollbarWidth: "thin" }}>
+        <div role="tablist" aria-label={label} style={{ display: "flex", gap: 4, overflowX: "auto", overflowY: "hidden", borderBottom: `1px solid ${C.line}`, scrollbarWidth: "none" }}>
             {tabs.map((tab, index) => {
                 const active = tab.id === value;
                 return (
                     <button key={tab.id} ref={(el) => { refs.current[index] = el; }} type="button" role="tab" id={`${idPrefix}-tab-${tab.id}`}
                             aria-selected={active} aria-controls={`${idPrefix}-panel`} tabIndex={active ? 0 : -1}
                             onClick={() => onChange(tab.id)} onKeyDown={(event) => onKey(event, index)}
-                            style={{ border: 0, borderBottom: `3px solid ${active ? C.accent : "transparent"}`, background: "transparent",
-                                color: active ? C.ink : C.muted, fontWeight: active ? 700 : 600, fontSize: 14, padding: "10px 12px 9px",
-                                cursor: "pointer", whiteSpace: "nowrap", marginBottom: -1 }}>
+                            style={{ border: 0, borderBottom: `3px solid ${active ? "#6C3AD6" : "transparent"}`, background: "transparent",
+                                color: active ? "#6C3AD6" : "#75657E", fontWeight: 600, fontSize: 14, padding: "10px 14px 9px",
+                                cursor: "pointer", whiteSpace: "nowrap", flexShrink: 0 }}>
                         {tab.label}
                     </button>
                 );
@@ -250,6 +304,41 @@ export function Table({ head, children, minWidth = 640, textCols = [] }: { head:
 
 export function Row({ cells, textCols = [] }: { cells: ReactNode[]; textCols?: number[] }) {
     return <tr style={{ borderTop: `1px solid ${C.track}` }}>{cells.map((c, i) => <td key={i} style={{ padding: "9px 10px", fontSize: 13, color: C.text, verticalAlign: "top", textAlign: alignOf(i, textCols) }}>{c}</td>)}</tr>;
+}
+
+/** A table row with a "Months" button that opens a details row underneath. */
+function DetailRow({ cells, details, name }: { cells: ReactNode[]; details: ReactNode; name: string }) {
+    const [open, setOpen] = useState(false);
+    return (
+        <>
+            <tr style={{ borderTop: `1px solid ${C.track}` }}>
+                {cells.map((c, i) => <td key={i} style={{ padding: "9px 10px", fontSize: 13, color: C.text, verticalAlign: "top", textAlign: alignOf(i, []) }}>{c}</td>)}
+                <td style={{ padding: "6px 10px", textAlign: "right", verticalAlign: "top" }}>
+                    <button type="button" aria-expanded={open} aria-label={`${open ? "Hide" : "Show"} each month for ${name}`} onClick={() => setOpen((v) => !v)}
+                            style={{ ...buttonStyle(), height: 30, padding: "0 10px", fontSize: 12, color: C.accent }}>
+                        {open ? "Hide" : "Months"}
+                    </button>
+                </td>
+            </tr>
+            {open && (
+                <tr>
+                    <td colSpan={cells.length + 1} style={{ padding: "0 10px 12px" }}>
+                        {/* Stays in view when a wide table is scrolled sideways on a phone. */}
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, position: "sticky", left: 10, maxWidth: "calc(100vw - 80px)" }}>{details}</div>
+                    </td>
+                </tr>
+            )}
+        </>
+    );
+}
+
+function MonthBox({ title, lines }: { title: string; lines: ReactNode[] }) {
+    return (
+        <div style={{ border: `1px solid ${C.line}`, borderRadius: 12, background: C.soft, padding: "8px 12px", fontSize: 12, color: C.text, lineHeight: "18px", minWidth: 150 }}>
+            <strong style={{ display: "block", color: C.ink, fontSize: 13 }}>{title}</strong>
+            {lines.map((line, i) => <span key={i} style={{ display: "block" }}>{line}</span>)}
+        </div>
+    );
 }
 
 export function ItemName({ name, detail }: { name: string; detail?: string }) {
@@ -359,6 +448,194 @@ export function LineChart({ labels, series, format = (v) => fmt(v), height = 240
 }
 
 /* -------------------------------------------------------
+ * BAR CHART AND SHARE BREAKDOWN
+ * ------------------------------------------------------- */
+
+// "Nov 2025" -> ["Nov", "2025"]; other labels unchanged.
+function splitBarLabel(label: string): [string, string] {
+    const match = /^([A-Za-z]{3})[A-Za-z]*\s+(\d{4})$/.exec(label.trim());
+    return match ? [match[1], match[2]] : [label, ""];
+}
+
+const compactNumber = (v: number) => (v >= 1_000_000 ? `${fmt(v / 1_000_000, 1)}M` : v >= 10_000 ? `${fmt(v / 1000)}k` : fmt(v));
+
+/**
+ * Rounded bars, one per month. The top month is highlighted (or the one under the pointer),
+ * an optional line compares with something else (last year, package bookings, a usual month),
+ * and the numbers are also in a table for screen readers.
+ */
+export function BarChart({ labels, values, barName, line, lineName = "", lineColor = SERIES[1], lineDashed = true,
+                             format = (v) => fmt(v), height = 240, ariaLabel }: {
+    labels: string[];
+    values: number[];
+    barName: string;
+    line?: (number | null)[];
+    lineName?: string;
+    lineColor?: string;
+    lineDashed?: boolean;
+    format?: (value: number) => string;
+    height?: number;
+    ariaLabel: string;
+}) {
+    const [hover, setHover] = useState<number | null>(null);
+    const [boxRef, boxWidth] = useElementWidth<HTMLDivElement>();
+    const gradientId = `bar-top-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
+    if (!labels.length) return <Empty>Nothing to show for this period.</Empty>;
+    const split = labels.map(splitBarLabel);
+    const hasYears = split.some(([, year]) => year);
+    const lineValues = line && line.length === values.length ? line : null;
+    const W = boxWidth, H = height + (hasYears ? 12 : 0), L = 52, R = 8, T = 22, B = hasYears ? 42 : 30;
+    const max = Math.max(1, ...values, ...(lineValues || []).map((v) => v || 0));
+    const slot = (W - L - R) / labels.length;
+    const barW = Math.max(6, Math.min(40, slot * 0.56));
+    const cx = (i: number) => L + slot * i + slot / 2;
+    const y = (v: number) => T + (H - T - B) - (Math.max(0, v) / max) * (H - T - B);
+    const base = H - B;
+    const top = values.indexOf(Math.max(...values));
+    const active = hover ?? top;
+    const every = Math.max(1, Math.ceil(labels.length / Math.max(2, Math.floor((W - L - R) / 46))));
+    let path = "";
+    lineValues?.forEach((v, i) => { if (v !== null && v !== undefined) path += `${path ? "L" : "M"}${cx(i)} ${y(v)} `; });
+    const compare = (i: number) => {
+        const a = values[i], b = lineValues?.[i];
+        if (!b || b <= 0) return null;
+        const pct = ((a - b) / b) * 100;
+        return { pct, text: `${pct >= 0 ? "▲" : "▼"} ${fmt(Math.abs(pct), Math.abs(pct) < 10 ? 1 : 0)}% vs ${lineName.toLowerCase()}` };
+    };
+    return (
+        <div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 14, fontSize: 12, color: C.text, marginBottom: 6 }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                    <span aria-hidden style={{ width: 12, height: 12, borderRadius: 4, background: "linear-gradient(180deg, #9C7DEB, #6C3AD6)" }} />{barName}
+                </span>
+                {lineValues && lineName && (
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                        <span aria-hidden style={{ width: 16, height: 0, borderTop: `3px ${lineDashed ? "dashed" : "solid"} ${lineColor}` }} />{lineName}
+                    </span>
+                )}
+            </div>
+            <div ref={boxRef} style={{ position: "relative" }}>
+                <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} style={{ display: "block" }} aria-hidden onMouseLeave={() => setHover(null)}>
+                    <defs>
+                        <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor="#9C7DEB" />
+                            <stop offset="100%" stopColor="#6C3AD6" />
+                        </linearGradient>
+                    </defs>
+                    {[0, 0.5, 1].map((t) => (
+                        <g key={t}>
+                            <line x1={L} x2={W - R} y1={y(max * t)} y2={y(max * t)} stroke="#EEE8F3" strokeDasharray={t === 0 ? undefined : "3 4"} />
+                            <text x={L - 8} y={y(max * t) + 4} textAnchor="end" fontSize="11" fill={C.muted}>{compactNumber(max * t)}</text>
+                        </g>
+                    ))}
+                    {values.map((v, i) => {
+                        const h = Math.max(v > 0 ? 3 : 0, base - y(v));
+                        return (
+                            <rect key={i} x={cx(i) - barW / 2} y={base - h} width={barW} height={h} rx={Math.min(8, barW / 2)}
+                                  fill={i === active ? `url(#${gradientId})` : "#E7DEF6"} />
+                        );
+                    })}
+                    {active >= 0 && values[active] > 0 && (
+                        <text x={cx(active)} y={y(values[active]) - 7} textAnchor="middle" fontSize="11" fontWeight={700} fill="#25153D">{compactNumber(values[active])}</text>
+                    )}
+                    {path && <path d={path} fill="none" stroke={lineColor} strokeWidth={2} strokeDasharray={lineDashed ? "6 5" : undefined} strokeLinejoin="round" strokeLinecap="round" />}
+                    {lineValues?.map((v, i) => v !== null && v !== undefined && i === hover ? <circle key={i} cx={cx(i)} cy={y(v)} r={4} fill={lineColor} stroke="#fff" strokeWidth={2} /> : null)}
+                    {split.map(([main, year], i) => (i % every === 0 || i === labels.length - 1) && (
+                        <text key={i} x={cx(i)} y={H - (year ? 22 : 10)} textAnchor="middle" fontSize="11" fill={i === active ? "#25153D" : C.muted} fontWeight={i === active ? 700 : 400}>
+                            {main}
+                            {year && (i === 0 || main === "Jan") && <tspan x={cx(i)} dy="13">{year}</tspan>}
+                        </text>
+                    ))}
+                    {labels.map((_, i) => (
+                        <rect key={`hit-${i}`} x={L + slot * i} y={T} width={slot} height={base - T} fill="transparent" onMouseEnter={() => setHover(i)} />
+                    ))}
+                </svg>
+                {hover !== null && (
+                    <div style={{ position: "absolute", top: 0, left: `${Math.min(70, Math.max(0, (cx(hover) / W) * 100 - 10))}%`, background: "#fff", border: `1px solid ${C.line}`, borderRadius: 10, padding: "8px 12px", fontSize: 12, boxShadow: "0 6px 16px rgba(43,23,76,0.14)", pointerEvents: "none", whiteSpace: "nowrap", color: C.text, lineHeight: "18px" }}>
+                        <strong style={{ display: "block", color: "#25153D" }}>{labels[hover]}</strong>
+                        <span style={{ display: "block" }}>{barName}: <strong style={{ color: "#25153D" }}>{format(values[hover])}</strong></span>
+                        {lineValues && lineName && <span style={{ display: "block" }}>{lineName}: {lineValues[hover] === null || lineValues[hover] === undefined ? "–" : format(lineValues[hover] as number)}</span>}
+                        {compare(hover) && <span style={{ display: "block", fontWeight: 600, color: (compare(hover)?.pct || 0) >= 0 ? "#25865B" : "#C32F2F" }}>{compare(hover)?.text}</span>}
+                    </div>
+                )}
+                {/* Hidden from view, read by screen readers. A table ignores width/height, so the wrapper does the hiding. */}
+                <div style={{ position: "absolute", top: 0, left: 0, width: 1, height: 1, margin: -1, padding: 0, border: 0, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}>
+                    <table>
+                        <caption>{ariaLabel}</caption>
+                        <thead><tr><th scope="col">Month</th><th scope="col">{barName}</th>{lineValues && lineName && <th scope="col">{lineName}</th>}</tr></thead>
+                        <tbody>
+                        {labels.map((label, i) => (
+                            <tr key={label + i}><th scope="row">{label}</th><td>{format(values[i])}</td>{lineValues && lineName && <td>{lineValues[i] === null || lineValues[i] === undefined ? "–" : format(lineValues[i] as number)}</td>}</tr>
+                        ))}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+const SHARE_COLORS = ["#6C3AD6", "#2F6FD0", "#22857A", "#B7832E", "#C2416B", "#8A7A99"];
+
+/** A total, one bar split into parts, and the parts listed with their share. */
+export function ShareBreakdown({ total, totalLabel, items, format = (v) => fmt(v), onPick, pickLabel = "Show" }: {
+    total: string;
+    totalLabel: string;
+    items: { key?: string; name: string; value: number; detail?: string }[];
+    format?: (value: number) => string;
+    onPick?: (key: string) => void;
+    pickLabel?: string;
+}) {
+    const sum = items.reduce((acc, item) => acc + Math.max(0, item.value), 0);
+    if (!items.length || sum <= 0) return <Empty>Nothing to show for this period.</Empty>;
+    // Small parts beyond the first five are grouped so the bar stays readable.
+    const main = items.slice(0, items.length > 6 ? 5 : 6);
+    const rest = items.slice(main.length);
+    const parts = rest.length ? [...main, { name: `${rest.length} more`, value: rest.reduce((a, r) => a + r.value, 0) }] : main;
+    const share = (value: number) => (Math.max(0, value) / sum) * 100;
+    return (
+        <div>
+            <p style={{ margin: 0, display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+                <span style={{ fontSize: 26, fontWeight: 700, color: "#25153D", lineHeight: 1.1 }}>{total}</span>
+                <span style={{ fontSize: 12, color: C.muted }}>{totalLabel}</span>
+            </p>
+            <div aria-hidden style={{ display: "flex", gap: 3, height: 12, margin: "12px 0 14px" }}>
+                {parts.map((part, i) => (
+                    <span key={part.name} title={`${part.name}: ${fmt(share(part.value), 1)}%`}
+                          style={{ flex: `${Math.max(share(part.value), 1.5)} 0 0`, background: SHARE_COLORS[i % SHARE_COLORS.length], borderRadius: 6 }} />
+                ))}
+            </div>
+            <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 2, gridTemplateColumns: "minmax(0, 1fr)" }}>
+                {items.map((item, i) => {
+                    const color = i < main.length ? SHARE_COLORS[i % SHARE_COLORS.length] : SHARE_COLORS[SHARE_COLORS.length - 1];
+                    const row = (
+                        <span style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 4px", borderTop: i ? `1px solid ${C.track}` : "none", fontSize: 13 }}>
+                            <span aria-hidden style={{ width: 4, alignSelf: "stretch", minHeight: 18, borderRadius: 2, background: color, flexShrink: 0 }} />
+                            <span style={{ minWidth: 0, flex: 1 }}>
+                                <span style={{ display: "block", color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={item.name}>{item.name}</span>
+                                {item.detail && <span style={{ display: "block", fontSize: 12, color: C.muted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={item.detail}>{item.detail}</span>}
+                            </span>
+                            <strong style={{ color: "#25153D", flexShrink: 0 }}>{format(item.value)}</strong>
+                            <span style={{ flexShrink: 0, minWidth: 46, textAlign: "center", borderRadius: 999, padding: "2px 8px", fontSize: 11, fontWeight: 600, background: "#F3EBFF", color: "#5A35A5" }}>
+                                {fmt(share(item.value), share(item.value) < 10 ? 1 : 0)}%
+                            </span>
+                        </span>
+                    );
+                    return (
+                        <li key={item.key || item.name}>
+                            {onPick && item.key ? (
+                                <button type="button" onClick={() => onPick(item.key as string)} aria-label={`${pickLabel} ${item.name}`}
+                                        style={{ all: "unset", display: "block", width: "100%", cursor: "pointer", boxSizing: "border-box", borderRadius: 8 }}>{row}</button>
+                            ) : row}
+                        </li>
+                    );
+                })}
+            </ul>
+        </div>
+    );
+}
+
+/* -------------------------------------------------------
  * STOCK PLAN
  * ------------------------------------------------------- */
 
@@ -388,72 +665,104 @@ export function StockPlanPanel({ branchId }: { branchId: number | null }) {
     const rentals = allRentals ? data.rentals : data.rentals.slice(0, 10);
     const multiBranch = new Set([...data.products.map((p) => p.branchId), ...data.rentals.map((r) => r.branchId)]).size > 1;
     const toOrder = data.products.filter((p) => p.months.some((m) => (m.addBefore || 0) > 0)).length;
+    const stockView = data.canViewStock;
     return (
         <div style={{ ...stack(), opacity: loading ? 0.6 : 1 }}>
-            <Card title={`Next ${data.months.length} months`}
-                  sub={<>Based on {fmt(data.historyMonths)} months of sales ({monthText(data.historyFrom)} – {monthText(data.historyTo)}).{" "}
+            <Card icon={<CalendarRange size={20} />} title={`Next ${data.months.length} months`}
+                  sub={<>Expected units sold, based on {fmt(data.historyMonths)} months of sales ({monthText(data.historyFrom)} – {monthText(data.historyTo)}).{" "}
                       <details style={{ display: "inline" }}><summary style={{ display: "inline", cursor: "pointer", color: C.accent, fontWeight: 600 }}>How this works</summary>
                           <span style={{ display: "block", marginTop: 6, color: C.text }}>{data.method}</span></details></>}>
                 <div style={grid(150)}>
                     {data.monthSummary.map((m) => {
                         const busier = m.ratio >= 1.1, slower = m.ratio <= 0.9;
+                        // The busiest coming month stands out, so the month to prepare for is seen first.
+                        const peak = busier && m.ratio === Math.max(...data.monthSummary.map((x) => x.ratio));
+                        const ink = peak ? "#FFFFFF" : C.ink;
+                        const soft = peak ? "rgba(255, 255, 255, 0.88)" : C.muted;
                         return (
-                            <div key={m.month} style={{ border: `1px solid ${C.line}`, borderRadius: 12, padding: "12px 14px", background: busier ? "#FFFBF2" : "#fff" }}>
-                                <p style={{ margin: 0, fontSize: 12, fontWeight: 600, color: C.muted }}>{m.label}</p>
-                                <p style={{ margin: "4px 0 0", fontSize: 20, fontWeight: 700, color: C.ink }}>{fmt(m.expectedUnits)} units</p>
-                                <p style={{ margin: "2px 0 0", fontSize: 12, fontWeight: 600, color: busier ? C.warn : slower ? "#2A5F96" : C.text }}>
+                            <div key={m.month} style={{ borderRadius: 14, padding: "14px 16px", minWidth: 0,
+                                border: peak ? "1px solid #5B2FC0" : `1px solid ${C.line}`,
+                                background: peak ? "linear-gradient(135deg, #4E2A9A 0%, #6C3AD6 100%)" : "#fff",
+                                boxShadow: peak ? "0 8px 20px rgba(108, 58, 214, 0.25)" : CARD_SHADOW }}>
+                                <p style={{ margin: 0, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 12, fontWeight: 600, color: soft }}>
+                                    {m.label}
+                                    {peak && <span style={{ borderRadius: 999, padding: "1px 8px", background: "rgba(255, 255, 255, 0.18)", color: "#fff", fontSize: 11 }}>Busiest</span>}
+                                </p>
+                                <p style={{ margin: "6px 0 0", fontSize: 22, fontWeight: 700, color: ink }}>{fmt(m.expectedUnits)} units</p>
+                                <p style={{ margin: "2px 0 0", fontSize: 12, fontWeight: 600, color: peak ? "#FFFFFF" : busier ? C.warn : slower ? "#2A5F96" : C.text }}>
                                     {busier ? `${fmt((m.ratio - 1) * 100)}% busier than usual` : slower ? `${fmt((1 - m.ratio) * 100)}% quieter than usual` : "About usual"}
                                 </p>
-                                {m.topRising.length > 0 && <p style={{ margin: "6px 0 0", fontSize: 12, color: C.muted }}>Selling more: {m.topRising.slice(0, 3).join(", ")}</p>}
+                                {m.topRising.length > 0 && <p style={{ margin: "8px 0 0", fontSize: 12, lineHeight: "18px", color: soft }}>Selling more: {m.topRising.slice(0, 3).join(", ")}</p>}
                             </div>
                         );
                     })}
                 </div>
             </Card>
 
-            <Card title="Products to stock up"
-                  sub={<>Products that sell at least 30% more in one of these months ({fmt(data.risingProducts)} of {fmt(data.trackedProducts)}).
-                      {data.canViewStock ? <> “Add before” is how many to add before that month starts.{toOrder ? <> <strong style={{ color: C.down }}>{fmt(toOrder)} need an order.</strong></> : ""}</> : ""}</>}>
+            <Card icon={<PackagePlus size={20} />} tone="amber" title="Products to stock up"
+                  sub={<>Products that sell at least 30% more than usual in one of these months ({fmt(data.risingProducts)} of {fmt(data.trackedProducts)}).
+                      {stockView ? <> “To add” is how many to add before their busy month starts.{toOrder ? <> <strong style={{ color: C.down }}>{fmt(toOrder)} need an order.</strong></> : ""}</> : ""}
+                      {" "}Tap <strong>Months</strong> to see each month.</>}>
                 {data.products.length ? (
-                    <Table minWidth={data.canViewStock ? 880 : 640}
-                           head={["Product", "Usual month", ...data.months.map((m) => monthShort(m.label)), ...(data.canViewStock ? ["In stock", ...data.months.map((m) => `Add before ${monthShort(m.label)}`)] : [])]}>
-                        {products.map((p) => (
-                            <Row key={`${p.branchId}:${p.productId}`} cells={[
-                                <ItemName key="n" name={p.name} detail={`${p.category}${multiBranch ? ` · ${p.branchName}` : ""}`} />,
-                                fmt(p.normalMonth),
-                                ...p.months.map((m) => (
-                                    <span key={m.month} title={`Last year: ${fmt(m.lastYear)} · ${fmt(m.index, 1)}× a usual month`}>
-                                        <strong style={{ color: m.index >= 1.3 ? C.warn : C.ink }}>{fmt(m.expected)}</strong>
-                                        <span style={{ display: "block", fontSize: 12, color: C.muted }}>last yr {fmt(m.lastYear)}</span>
-                                    </span>
-                                )),
-                                ...(data.canViewStock ? [fmt(p.available), ...p.months.map((m) => (m.addBefore || 0) > 0
-                                    ? <strong key={m.month} style={{ color: C.down }}>+{fmt(m.addBefore)}</strong> : <span key={m.month} style={{ color: C.muted }}>–</span>)] : []),
-                            ]} />
-                        ))}
+                    <Table minWidth={stockView ? 620 : 480} head={["Product", "Busiest month", "Usual month", ...(stockView ? ["In stock", "To add"] : []), <span key="d" style={{ position: "absolute", left: -9999 }}>Details</span>]}>
+                        {products.map((p) => {
+                            const peak = p.months.find((m) => m.month === p.peakMonth) || [...p.months].sort((a, b) => b.expected - a.expected)[0];
+                            const adds = p.months.filter((m) => (m.addBefore || 0) > 0);
+                            const totalAdd = adds.reduce((sum, m) => sum + (m.addBefore || 0), 0);
+                            return (
+                                <DetailRow key={`${p.branchId}:${p.productId}`} name={p.name}
+                                           cells={[
+                                               <ItemName key="n" name={p.name} detail={`${p.category}${multiBranch ? ` · ${p.branchName}` : ""}`} />,
+                                               peak ? <span key="p"><strong style={{ color: C.warn }}>{monthShort(peak.label)}: {fmt(peak.expected)}</strong>
+                                                   <span style={{ display: "block", fontSize: 12, color: C.muted }}>{fmt(peak.index, 1)}× usual</span></span> : "–",
+                                               fmt(p.normalMonth),
+                                               ...(stockView ? [
+                                                   fmt(p.available),
+                                                   totalAdd > 0
+                                                       ? <span key="a"><strong style={{ color: C.down }}>+{fmt(totalAdd)}</strong>
+                                                           <span style={{ display: "block", fontSize: 12, color: C.muted }}>{adds.length > 1 ? "start" : ""} before {monthShort(adds[0].label)}</span></span>
+                                                       : <span key="a" style={{ color: C.muted }}>Enough</span>,
+                                               ] : []),
+                                           ]}
+                                           details={p.months.map((m) => (
+                                               <MonthBox key={m.month} title={m.label} lines={[
+                                                   <>Expected <strong style={{ color: m.index >= 1.3 ? C.warn : C.ink }}>{fmt(m.expected)}</strong> ({fmt(m.index, 1)}× usual)</>,
+                                                   `Last year ${fmt(m.lastYear)}`,
+                                                   ...(stockView ? [(m.addBefore || 0) > 0 ? <strong key="a" style={{ color: C.down }}>Add {fmt(m.addBefore)} before it starts</strong> : "Nothing to add"] : []),
+                                               ]} />
+                                           ))} />
+                            );
+                        })}
                     </Table>
                 ) : <Empty>No product is expected to sell much more than usual in these months.</Empty>}
                 <ShowMore total={data.products.length} shown={products.length} onToggle={() => setAllProducts((v) => !v)} label="products" />
             </Card>
 
-            <Card title="Rental items"
+            <Card icon={<Armchair size={20} />} tone="teal" title="Rental items"
                   sub={<>Units needed on the busiest day of each month, from past years or bookings already made (whichever is higher).
-                      {data.canViewStock ? (data.rentalShortages ? <> <strong style={{ color: C.down }}>{fmt(data.rentalShortages)} may run short.</strong></> : " None should run short.") : ""}</>}>
+                      {stockView ? (data.rentalShortages ? <> <strong style={{ color: C.down }}>{fmt(data.rentalShortages)} may run short.</strong></> : " None should run short.") : ""}</>}>
                 {data.rentals.length ? (
-                    <Table minWidth={720} head={["Rental item", ...(data.canViewStock ? ["Units owned"] : []), ...data.months.map((m) => monthShort(m.label)), ...(data.canViewStock ? ["Status"] : [])]}>
-                        {rentals.map((r) => (
-                            <Row key={`${r.branchId}:${r.equipmentId}`} cells={[
-                                <ItemName key="n" name={r.name} detail={`${r.category}${multiBranch ? ` · ${r.branchName}` : ""}`} />,
-                                ...(data.canViewStock ? [fmt(r.owned)] : []),
-                                ...r.months.map((m) => (
-                                    <span key={m.month} title={`Expected ${fmt(m.expectedPeakDay)} · already booked ${fmt(m.alreadyBookedPeakDay)}`}>
-                                        <strong style={{ color: (m.shortage || 0) > 0 ? C.down : C.ink }}>{fmt(m.need)}</strong>
-                                        <span style={{ display: "block", fontSize: 12, color: C.muted }}>booked {fmt(m.alreadyBookedPeakDay)}</span>
-                                    </span>
-                                )),
-                                ...(data.canViewStock ? [r.status === "SHORT" ? <Badge key="s" tone="red">Short</Badge> : r.status === "TIGHT" ? <Badge key="s" tone="amber">Tight</Badge> : <Badge key="s" tone="green">Enough</Badge>] : []),
-                            ]} />
-                        ))}
+                    <Table minWidth={stockView ? 540 : 400} head={["Rental item", ...(stockView ? ["Units owned"] : []), "Most needed", ...(stockView ? ["Status"] : []), <span key="d" style={{ position: "absolute", left: -9999 }}>Details</span>]}>
+                        {rentals.map((r) => {
+                            const top = [...r.months].sort((a, b) => b.need - a.need)[0];
+                            return (
+                                <DetailRow key={`${r.branchId}:${r.equipmentId}`} name={r.name}
+                                           cells={[
+                                               <ItemName key="n" name={r.name} detail={`${r.category}${multiBranch ? ` · ${r.branchName}` : ""}`} />,
+                                               ...(stockView ? [fmt(r.owned)] : []),
+                                               top ? <span key="t"><strong style={{ color: (top.shortage || 0) > 0 ? C.down : C.ink }}>{fmt(top.need)} in {monthShort(top.label)}</strong>
+                                                   <span style={{ display: "block", fontSize: 12, color: C.muted }}>{fmt(top.alreadyBookedPeakDay)} booked so far</span></span> : "–",
+                                               ...(stockView ? [r.status === "SHORT" ? <Badge key="s" tone="red">Short</Badge> : r.status === "TIGHT" ? <Badge key="s" tone="amber">Tight</Badge> : <Badge key="s" tone="green">Enough</Badge>] : []),
+                                           ]}
+                                           details={r.months.map((m) => (
+                                               <MonthBox key={m.month} title={m.label} lines={[
+                                                   <>Need <strong style={{ color: (m.shortage || 0) > 0 ? C.down : C.ink }}>{fmt(m.need)}</strong> on the busiest day</>,
+                                                   `Expected ${fmt(m.expectedPeakDay)} · booked ${fmt(m.alreadyBookedPeakDay)}`,
+                                                   ...(stockView && (m.shortage || 0) > 0 ? [<strong key="s" style={{ color: C.down }}>Short by {fmt(m.shortage)}</strong>] : []),
+                                               ]} />
+                                           ))} />
+                            );
+                        })}
                     </Table>
                 ) : <Empty>No rental bookings are expected in these months.</Empty>}
                 <ShowMore total={data.rentals.length} shown={rentals.length} onToggle={() => setAllRentals((v) => !v)} label="rental items" />
@@ -531,7 +840,7 @@ function EventCard({ f, canViewStock, onOpenStockPlan, open, onToggle }: { f: Ev
     const summary = !f.ready ? "Needs a past event to learn from"
         : [f.salesLift !== null && f.salesLift !== undefined ? `Sales ${pctText(f.salesLift)} last time` : "", canViewStock ? `${fmt(toPrepare)} product${toPrepare === 1 ? "" : "s"} to prepare` : ""].filter(Boolean).join(" · ");
     return (
-        <Card title={f.event.name}
+        <Card icon={<PartyPopper size={20} />} tone="pink" title={f.event.name}
               sub={`${TYPE_LABEL[f.event.type] || f.event.type} · ${f.event.label} (${fmt(f.event.days)} days)${open ? "" : ` · ${summary}`}`}
               action={
                   <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
@@ -616,7 +925,7 @@ export function EventsPanel({ branchId, canViewInventory, onOpenStockPlan }: { b
                 ))
                 : <Empty>No events coming up. Add one in the calendar below to get a plan for it.</Empty>)}
 
-            <Card title="Event calendar" sub="Past events teach the forecast. Upcoming events get a plan above."
+            <Card icon={<CalendarDays size={20} />} tone="blue" title="Event calendar" sub="Past events teach the forecast. Upcoming events get a plan above."
                   action={list.data?.canEdit && !editing ? <button type="button" style={buttonStyle(true)} onClick={() => setEditing({})}>Add event</button> : undefined}>
                 <div style={stack(12)}>
                     {editing && list.data && <EventForm initial={editing} types={list.data.types} onSaved={reloadAll} onCancel={() => setEditing(null)} />}
@@ -685,7 +994,7 @@ export function AccuracyPanel({ branchId }: { branchId: number | null }) {
     const first = data.testMonths[0]?.label, last = data.testMonths[data.testMonths.length - 1]?.label;
     return (
         <div style={{ ...stack(), opacity: loading ? 0.6 : 1 }}>
-            <Card title="How close the forecasts were"
+            <Card icon={<Target size={20} />} tone="green" title="How close the forecasts were"
                   sub={<>Each month from {first} to {last} was forecast using only the sales before it, then checked against what really sold.{" "}
                       <details style={{ display: "inline" }}><summary style={{ display: "inline", cursor: "pointer", color: C.accent, fontWeight: 600 }}>How this works</summary>
                           <span style={{ display: "block", marginTop: 6, color: C.text }}>{data.method}</span></details></>}>
@@ -698,7 +1007,7 @@ export function AccuracyPanel({ branchId }: { branchId: number | null }) {
                     </div>
                 ) : <Empty>Not enough sales history to test the forecasts yet.</Empty>}
             </Card>
-            <Card title="Forecast vs what sold" sub="Total units each month.">
+            <Card icon={<LineChartIcon size={20} />} title="Forecast vs what sold" sub="Total units each month.">
                 <LineChart ariaLabel="Units sold compared with the two forecasts" labels={data.perMonth.map((r) => monthShort(r.label))}
                            series={[
                                { name: "Sold", color: SERIES[0], values: data.perMonth.map((r) => r.actual) },
@@ -706,7 +1015,7 @@ export function AccuracyPanel({ branchId }: { branchId: number | null }) {
                                { name: "Product demand forecast", color: SERIES[1], values: data.perMonth.map((r) => r.shortTerm), dashed: true },
                            ]} />
             </Card>
-            <details style={{ border: `1px solid ${C.line}`, borderRadius: 14, background: "#fff", padding: "12px 16px" }}>
+            <details style={{ border: `1px solid ${C.line}`, borderRadius: 16, background: "#fff", padding: "12px 16px", boxShadow: CARD_SHADOW }}>
                 <summary style={{ cursor: "pointer", fontSize: 14, fontWeight: 700, color: C.ink }}>Accuracy by level</summary>
                 <p style={{ margin: "8px 0 10px", fontSize: 12, color: C.muted }}>Single products sell only a few units a month, so their forecasts miss by more. Plan with totals and categories; use product numbers as a guide.</p>
                 <Table minWidth={700} head={["Level", "Stock plan", "Off by (avg)", "Product demand", "Off by (avg)"]}>

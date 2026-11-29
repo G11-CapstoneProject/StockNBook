@@ -1,10 +1,24 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { RefreshCw } from "lucide-react";
+
+import {
+    Armchair,
+    BarChart3,
+    CalendarDays,
+    LineChart as LineChartIcon,
+    ListChecks,
+    Package,
+    Receipt,
+    Store,
+    Tag,
+    Trophy,
+    Wallet,
+} from "lucide-react";
 
 import { ModuleSkeleton } from "@/components/loading/ModuleSkeletons";
 import {
+    BarChart,
     BarList,
     BuyingTimes,
     C,
@@ -13,16 +27,18 @@ import {
     Empty,
     ErrorBox,
     ItemInsightSection,
-    Kpi,
-    LineChart,
     MonthComparisonSection,
     RentalMonthHeatmap,
     SERIES,
     Segmented,
+    ShareBreakdown,
+    StatCard,
+    StatRow,
+    StatStrip,
     Tabs,
-    buttonStyle,
     dateRangeText,
     fmt,
+    CARD_SHADOW,
     grid,
     inputStyle,
     peso,
@@ -124,15 +140,14 @@ type AnalyticsData = {
 };
 
 type Period = "month" | "3" | "6" | "12";
-type TabId = "sales" | "products" | "compare" | "bookings" | "rentals" | "item";
+type TabId = "sales" | "products" | "bookings" | "compare" | "item";
 
 const TABS: { id: TabId; label: string }[] = [
     { id: "sales", label: "Sales" },
     { id: "products", label: "Products" },
-    { id: "compare", label: "Compare months" },
-    { id: "bookings", label: "Bookings" },
-    { id: "rentals", label: "Rentals" },
-    { id: "item", label: "Look up an item" },
+    { id: "bookings", label: "Bookings & rentals" },
+    { id: "compare", label: "Compare with last year" },
+    { id: "item", label: "Find an item" },
 ];
 
 const PERIODS: { id: Period; label: string }[] = [
@@ -172,7 +187,9 @@ const TAB_KEY = "stocknbook-analytics-tab";
 function readSavedTab(): TabId {
     if (typeof window === "undefined") return "sales";
     try {
-        const saved = window.localStorage.getItem(TAB_KEY) as TabId | null;
+        const raw = window.localStorage.getItem(TAB_KEY);
+        // Bookings and Rentals are one tab now.
+        const saved = (raw === "rentals" ? "bookings" : raw) as TabId | null;
         return saved && TABS.some((t) => t.id === saved) ? saved : "sales";
     } catch {
         return "sales";
@@ -222,32 +239,35 @@ export function AnalyticsLoadingScreen() {
  * TABS
  * ------------------------------------------------------- */
 
+const STACK = { display: "grid", gap: 16, gridTemplateColumns: "minmax(0, 1fr)" } as const;
+
 function SalesTab({ data, isOwner, onPickBranch }: { data: AnalyticsData; isOwner: boolean; onPickBranch: (id: number) => void }) {
     const months = data.sales.monthlySales;
     const lastYear = data.sales.monthlyPreviousYear;
-    const summary = peakAndLow(months);
-    const branchRows = data.branches?.branches || [];
+    const summary = months.length > 1 ? peakAndLow(months) : null;
+    const branchRows = [...(data.branches?.branches || [])].sort((a, b) => b.totalSales - a.totalSales);
     const branchTotal = branchRows.reduce((sum, b) => sum + b.totalSales, 0);
+    const latestUp = summary?.before ? summary.latest.value >= summary.before.value : false;
     return (
-        <div style={{ display: "grid", gap: 16, gridTemplateColumns: "minmax(0, 1fr)" }}>
-            <Card title="Sales by month" sub="Completed POS sales. The dashed line is the same months last year.">
+        <div style={STACK}>
+
+            <Card icon={<LineChartIcon size={20} />} title="Sales by month" sub="Completed POS sales. The dashed line is the same months last year.">
                 {months.some((m) => m.value > 0) ? (
                     <>
-                        <LineChart ariaLabel="Sales per month this period and last year" format={peso}
-                                   labels={months.map((m) => m.label)}
-                                   series={[
-                                       { name: "This period", color: SERIES[0], values: months.map((m) => m.value) },
-                                       ...(lastYear.length === months.length ? [{ name: "Last year", color: SERIES[1], values: lastYear.map((m) => m.value), dashed: true }] : []),
-                                   ]} />
-                        {summary && months.length > 1 && (
-                            <div style={{ ...grid(150), marginTop: 12 }}>
-                                <Kpi label="Best month" value={peso(summary.best.value)} sub={summary.best.label} />
-                                <Kpi label="Slowest month" value={peso(summary.worst.value)} sub={summary.worst.label} />
-                                {summary.before && (
-                                    <Kpi label={`${summary.latest.label} vs ${summary.before.label}`}
-                                         value={`${summary.latest.value >= summary.before.value ? "+" : "−"}${peso(Math.abs(summary.latest.value - summary.before.value))}`}
-                                         sub={summary.latest.value >= summary.before.value ? "More than the month before" : "Less than the month before"} />
-                                )}
+                        <BarChart ariaLabel="Sales per month this period and last year" format={peso}
+                                  labels={months.map((m) => m.label)} barName="This period" values={months.map((m) => m.value)}
+                                  line={lastYear.length === months.length ? lastYear.map((m) => m.value) : undefined} lineName="Last year" />
+                        {summary && (
+                            <div style={{ marginTop: 14 }}>
+                                <StatStrip items={[
+                                    { label: "Best month", value: peso(summary.best.value), sub: summary.best.label, tone: "up" },
+                                    { label: "Slowest month", value: peso(summary.worst.value), sub: summary.worst.label, tone: "down" },
+                                    summary.before && {
+                                        label: `${summary.latest.label} vs ${summary.before.label}`,
+                                        value: `${latestUp ? "+" : "−"}${peso(Math.abs(summary.latest.value - summary.before.value))}`,
+                                        sub: latestUp ? "More than the month before" : "Less than the month before",
+                                    },
+                                ]} />
                             </div>
                         )}
                     </>
@@ -255,12 +275,10 @@ function SalesTab({ data, isOwner, onPickBranch }: { data: AnalyticsData; isOwne
             </Card>
 
             {isOwner && branchRows.length > 1 && (
-                <Card title="Sales by branch" sub="Click a branch to see only that branch.">
-                    <BarList format={peso} onPick={(key) => onPickBranch(Number(key))}
-                             items={[...branchRows].sort((a, b) => b.totalSales - a.totalSales).map((b) => ({
-                                 key: String(b.branchId), name: b.branchName, value: b.totalSales,
-                                 extra: <span style={{ color: C.muted }}>{branchTotal > 0 ? `${fmt((b.totalSales / branchTotal) * 100)}%` : ""}</span>,
-                             }))} />
+                <Card icon={<Store size={20} />} tone="blue" title="Sales by branch" sub="Each branch's share of sales. Click a branch to see only that branch.">
+                    <ShareBreakdown total={peso(branchTotal)} totalLabel="total sales" format={peso} pickLabel="Show only"
+                                    onPick={(key) => onPickBranch(Number(key))}
+                                    items={branchRows.map((b) => ({ key: String(b.branchId), name: b.branchName, value: b.totalSales }))} />
                 </Card>
             )}
         </div>
@@ -276,9 +294,9 @@ function ProductsTab({ data }: { data: AnalyticsData }) {
     );
     const ranked = view === "best" ? products.slice(0, 10) : [...products].reverse().slice(0, 10);
     return (
-        <div style={{ display: "grid", gap: 16, gridTemplateColumns: "minmax(0, 1fr)" }}>
+        <div style={STACK}>
             <div style={grid(340, 16)}>
-                <Card title="Best and slowest sellers"
+                <Card icon={<Trophy size={20} />} title="Best and slowest sellers"
                       sub={view === "slow" ? "Only products with at least one sale. Low sales can also mean the item was out of stock." : "Units sold. The % compares with the period before."}
                       action={<Segmented label="Show" value={view} onChange={setView} options={[{ id: "best", label: "Best" }, { id: "slow", label: "Slowest" }]} />}>
                     <select aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value)} style={{ ...inputStyle, width: "100%", marginBottom: 12 }}>
@@ -288,7 +306,7 @@ function ProductsTab({ data }: { data: AnalyticsData }) {
                     <BarList format={(v) => `${fmt(v)} units`} empty="No sales in this category."
                              items={ranked.map((p) => ({ key: p.key, name: p.name, value: p.units, extra: <ChangeChip change={p.change} compact /> }))} />
                 </Card>
-                <Card title="Categories" sub="Units sold. The % compares with the period before.">
+                <Card icon={<Tag size={20} />} tone="blue" title="Categories" sub="Units sold. The % compares with the period before.">
                     <BarList format={(v) => `${fmt(v)} units`} color={SERIES[3]}
                              items={data.products.categories.slice(0, 10).map((c) => ({ name: c.name, value: c.units, extra: <ChangeChip change={c.change} compact /> }))} />
                 </Card>
@@ -298,57 +316,62 @@ function ProductsTab({ data }: { data: AnalyticsData }) {
     );
 }
 
+/** Bookings and the rental items they include, in one tab. */
 function BookingsTab({ data }: { data: AnalyticsData }) {
     const packages = data.packages.packages;
+    const rentals = data.rentals;
+    const monthly = data.bookings.monthlyBookings;
+    const problems = rentals ? rentals.damagedUnits + rentals.missingUnits : 0;
+    // Only two types are shown, like the Bookings page: older "rental" bookings are Custom (rentals only).
+    const typeTotals = new Map<string, number>();
+    data.bookings.bookingTypes.forEach((t) => {
+        const name = /package/i.test(t.name) ? "Package" : "Custom";
+        typeTotals.set(name, (typeTotals.get(name) || 0) + t.count);
+    });
+    const bookingTypes = [...typeTotals.entries()].map(([name, value]) => ({
+        name, value, detail: name === "Custom" ? "Includes rentals-only bookings" : undefined,
+    })).sort((a, b) => b.value - a.value);
     return (
-        <div style={{ display: "grid", gap: 16, gridTemplateColumns: "minmax(0, 1fr)" }}>
-            <div style={grid(150)}>
-                <Kpi label="Bookings" value={fmt(data.bookings.totalBookings)} sub={<><ChangeChip change={data.bookings.change} /> vs the period before</>} />
-                <Kpi label="Package bookings" value={fmt(data.packages.totalPackageBookings)} sub={`${fmt(packages.length)} packages booked`} />
-                <Kpi label="Items booked" value={fmt(data.bookings.totalBookedItemUnits)} sub="Products and rental units" />
-            </div>
-            <Card title="Bookings by month" sub="Accepted bookings, counted on the event date.">
-                {data.bookings.monthlyBookings.some((m) => m.value > 0) ? (
-                    <LineChart ariaLabel="Bookings per month" labels={data.bookings.monthlyBookings.map((m) => m.label)}
-                               series={[
-                                   { name: "All bookings", color: SERIES[0], values: data.bookings.monthlyBookings.map((m) => m.value) },
-                                   ...(data.packages.monthlyPackageBookings.length === data.bookings.monthlyBookings.length
-                                       ? [{ name: "Package bookings", color: SERIES[2], values: data.packages.monthlyPackageBookings.map((m) => m.value) }] : []),
-                               ]} />
+        <div style={STACK}>
+
+            <Card icon={<CalendarDays size={20} />} title="Bookings by month" sub={`Accepted bookings, counted on the event date. ${fmt(data.packages.totalPackageBookings)} of ${fmt(data.bookings.totalBookings)} were packages · ${fmt(data.bookings.totalBookedItemUnits)} items booked.`}>
+                {monthly.some((m) => m.value > 0) ? (
+                    <BarChart ariaLabel="Bookings per month" labels={monthly.map((m) => m.label)} barName="All bookings" values={monthly.map((m) => m.value)}
+                              line={data.packages.monthlyPackageBookings.length === monthly.length ? data.packages.monthlyPackageBookings.map((m) => m.value) : undefined}
+                              lineName="Package bookings" lineColor={SERIES[2]} lineDashed={false} />
                 ) : <Empty>No bookings in this period.</Empty>}
             </Card>
+
             <div style={grid(340, 16)}>
-                <Card title="Popular packages" sub="The % compares with the period before.">
+                <Card icon={<Package size={20} />} title="Popular packages" sub="The % compares with the period before.">
                     <BarList format={(v) => `${fmt(v)} booked`} empty="No package bookings in this period."
                              items={packages.slice(0, 8).map((p) => ({ name: p.name, value: p.bookings, extra: <ChangeChip change={p.change} compact /> }))} />
                 </Card>
-                <Card title="Booking types">
-                    <BarList format={(v) => fmt(v)} color={SERIES[3]} empty="No bookings in this period."
-                             items={data.bookings.bookingTypes.map((t) => ({ name: t.name, value: t.count }))} />
+                <Card icon={<ListChecks size={20} />} tone="blue" title="Booking types" sub="Package or Custom (Build Your Own), the same two types as the Bookings page.">
+                    {bookingTypes.length ? (
+                        <ShareBreakdown total={fmt(bookingTypes.reduce((sum, t) => sum + t.value, 0))} totalLabel="bookings" items={bookingTypes} />
+                    ) : <Empty>No bookings in this period.</Empty>}
                 </Card>
             </div>
-        </div>
-    );
-}
 
-function RentalsTab({ data }: { data: AnalyticsData }) {
-    const rentals = data.rentals;
-    if (!rentals) return <Empty>No rental records in this period.</Empty>;
-    const problems = rentals.damagedUnits + rentals.missingUnits;
-    return (
-        <div style={{ display: "grid", gap: 16, gridTemplateColumns: "minmax(0, 1fr)" }}>
-            <div style={grid(150)}>
-                <Kpi label="Units booked" value={fmt(rentals.bookedUnits)} sub={`${fmt(rentals.bookingCount)} bookings with rentals`} />
-                <Kpi label="Units sent out" value={fmt(rentals.releasedUnits)} />
-                <Kpi label="Units returned" value={fmt(rentals.returnedUnits)} />
-                <Kpi label="Damaged or missing" value={fmt(problems)}
-                     sub={problems ? `${fmt(rentals.damagedUnits)} damaged · ${fmt(rentals.missingUnits)} missing` : "None"} />
-            </div>
-            <RentalMonthHeatmap data={rentals.equipmentByMonth} />
-            <Card title="Most booked rental items">
-                <BarList format={(v) => `${fmt(v)} units`} empty="No rental bookings in this period."
-                         items={rentals.topEquipment.slice(0, 10).map((e) => ({ name: e.name, value: e.units }))} />
-            </Card>
+            {rentals ? (
+                <>
+                    <RentalMonthHeatmap data={rentals.equipmentByMonth} />
+                    <Card icon={<Armchair size={20} />} tone="amber" title="Most booked rental items" sub={`${fmt(rentals.bookingCount)} bookings with rental items.`}>
+                        <div style={{ marginBottom: 16 }}>
+                            <StatStrip mid items={[
+                                { label: "Units booked", value: fmt(rentals.bookedUnits) },
+                                { label: "Units sent out", value: fmt(rentals.releasedUnits) },
+                                { label: "Units returned", value: fmt(rentals.returnedUnits) },
+                                { label: "Damaged or missing", value: fmt(problems), tone: problems ? "down" : undefined,
+                                    sub: problems ? `${fmt(rentals.damagedUnits)} damaged · ${fmt(rentals.missingUnits)} missing` : "None" },
+                            ]} />
+                        </div>
+                        <BarList format={(v) => `${fmt(v)} units`} empty="No rental bookings in this period."
+                                 items={rentals.topEquipment.slice(0, 10).map((e) => ({ name: e.name, value: e.units }))} />
+                    </Card>
+                </>
+            ) : <Empty>No rental records in this period.</Empty>}
         </div>
     );
 }
@@ -415,7 +438,7 @@ export function AnalyticsWorkspace({
     return (
         <div style={{ display: "grid", gap: 16, gridTemplateColumns: "minmax(0, 1fr)", color: C.ink }}>
             {/* Filters */}
-            <section style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", justifyContent: "space-between", gap: 12, border: `1px solid ${C.line}`, borderRadius: 14, background: "#fff", padding: "12px 16px" }}>
+            <section style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", justifyContent: "space-between", gap: 12, border: `1px solid ${C.line}`, borderRadius: 16, background: "#fff", padding: "12px 16px", boxShadow: CARD_SHADOW }}>
                 <div style={{ minWidth: 0 }}>
                     <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: C.ink }}>{scopeName}</p>
                     <p aria-live="polite" style={{ margin: "2px 0 0", fontSize: 13, color: C.muted }}>
@@ -441,11 +464,6 @@ export function AnalyticsWorkspace({
                             {PERIODS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
                         </select>
                     </label>
-                    <button type="button" onClick={reload} disabled={loading} aria-label="Refresh analytics"
-                            style={{ ...buttonStyle(true), height: 38, display: "inline-flex", alignItems: "center", gap: 6, opacity: loading ? 0.7 : 1 }}>
-                        <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
-                        Refresh
-                    </button>
                 </div>
             </section>
 
@@ -456,16 +474,16 @@ export function AnalyticsWorkspace({
             {data && (
                 <div style={{ display: "grid", gap: 16, gridTemplateColumns: "minmax(0, 1fr)", opacity: loading ? 0.6 : 1, transition: "opacity 150ms" }}>
                     {/* At a glance */}
-                    <div style={grid(150)}>
-                        <Kpi label="Sales" value={peso(data.sales.totalSales)}
-                             sub={<><ChangeChip change={data.sales.yearOverYearChange} /> vs same period last year</>} />
-                        <Kpi label="Orders" value={fmt(data.sales.orderCount)}
-                             sub={data.sales.orderCount ? `${peso(data.sales.totalSales / data.sales.orderCount)} per order` : "No orders"} />
-                        <Kpi label="Units sold" value={fmt(data.products.totalUnits)}
-                             sub={topProduct ? <>Top: <span title={topProduct.name}>{topProduct.name}</span></> : "No sales"} />
-                        <Kpi label="Bookings" value={fmt(data.bookings.totalBookings)}
-                             sub={<><ChangeChip change={data.bookings.change} /> vs {sameComparison ? "last year" : "the period before"}</>} />
-                    </div>
+                    <StatRow>
+                        <StatCard icon={<Wallet size={22} />} tone="green" title="Sales" value={peso(data.sales.totalSales)}
+                                  sub={<><ChangeChip change={data.sales.yearOverYearChange} compact /> vs same period last year</>} />
+                        <StatCard icon={<Receipt size={22} />} tone="blue" title="Orders" value={fmt(data.sales.orderCount)}
+                                  sub={data.sales.orderCount ? `${peso(data.sales.totalSales / data.sales.orderCount)} per order` : "No orders"} />
+                        <StatCard icon={<BarChart3 size={22} />} title="Units sold" value={fmt(data.products.totalUnits)}
+                                  sub={topProduct ? <>Top: <span title={topProduct.name}>{topProduct.name}</span></> : "No sales"} />
+                        <StatCard icon={<CalendarDays size={22} />} tone="amber" title="Bookings" value={fmt(data.bookings.totalBookings)}
+                                  sub={<><ChangeChip change={data.bookings.change} compact /> vs {sameComparison ? "last year" : "the period before"}</>} />
+                    </StatRow>
 
                     {!data.hasData && <Empty>No sales or bookings in this period yet. Try a longer period.</Empty>}
 
@@ -474,9 +492,8 @@ export function AnalyticsWorkspace({
                         <div id="analytics-panel" role="tabpanel" aria-labelledby={`analytics-tab-${tab}`} style={{ paddingTop: 16 }}>
                             {tab === "sales" && <SalesTab data={data} isOwner={isOwner} onPickBranch={(id) => setBranchId(id)} />}
                             {tab === "products" && <ProductsTab data={data} />}
-                            {tab === "compare" && <MonthComparisonSection branchId={isOwner ? branchId : null} />}
                             {tab === "bookings" && <BookingsTab data={data} />}
-                            {tab === "rentals" && <RentalsTab data={data} />}
+                            {tab === "compare" && <MonthComparisonSection branchId={isOwner ? branchId : null} />}
                             {tab === "item" && <ItemInsightSection branchId={isOwner ? branchId : null} popular={data.products.products.slice(0, 4).map((p) => p.name)} />}
                         </div>
                     </div>

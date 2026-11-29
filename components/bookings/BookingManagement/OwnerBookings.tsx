@@ -208,17 +208,17 @@ export default function OwnerBookings() {
     const summaryCards = [
         { title: "Booking Sales", value: peso(totals.sales), note: "All branches",
             tip: "Price of confirmed bookings and later, plus money kept from cancellations",
-            icon: <CircleDollarSign size={16} strokeWidth={1.9} />, tone: "bg-[#F0E9FF] text-[#5A35A5]" },
+            icon: <CircleDollarSign size={23} strokeWidth={1.9} />, tone: "bg-[#F0E9FF] text-[#5A35A5]" },
         { title: "Collected", value: peso(totals.collected), note: `${percent(totals.collected, totals.sales)}% of sales`,
             tip: "Paid so far on those sales, after refunds",
-            icon: <Wallet size={16} strokeWidth={1.9} />, tone: "bg-[#EAF8EF] text-[#168A48]" },
+            icon: <Wallet size={23} strokeWidth={1.9} />, tone: "bg-[#EAF8EF] text-[#168A48]" },
         { title: "To Collect", value: peso(totals.toCollect), note: "Still unpaid",
             tip: "Unpaid balance of active bookings",
-            icon: <BadgeCheck size={16} strokeWidth={1.9} />, tone: "bg-[#FFF3D8] text-[#9A6200]" },
+            icon: <BadgeCheck size={23} strokeWidth={1.9} />, tone: "bg-[#FFF3D8] text-[#9A6200]" },
         { title: "Cancellation Rate", value: `${percent(totals.cancelled, totals.decided)}%`,
             note: `${totals.cancelled} cancelled`,
             tip: "Cancelled bookings out of all bookings (rejected requests not counted)",
-            icon: <X size={16} strokeWidth={1.9} />, tone: "bg-[#FFF0F0] text-[#C32F2F]" },
+            icon: <X size={23} strokeWidth={1.9} />, tone: "bg-[#FFF0F0] text-[#C32F2F]" },
     ];
     const head = "px-3 py-3 text-xs font-semibold text-[#75657E]";
     const tone = (n: number, color: string) => (n > 0 ? color : "text-[#75657E]");
@@ -259,14 +259,20 @@ export default function OwnerBookings() {
                              style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 12 }}>
                             {summaryCards.map((card) => (
                                 <div key={card.title} title={card.tip}
-                                     className="flex items-center gap-3 rounded-[14px] border border-[#E6DDF0] bg-white shadow-sm"
-                                     style={{ padding: "12px 14px" }}>
-                                    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${card.tone}`}>{card.icon}</span>
-                                    <div className="min-w-0">
-                                        <p className="text-xs font-medium text-[#75657E]">{card.title}</p>
-                                        <p className="truncate text-lg font-bold text-[#1A1220]">{card.value}</p>
-                                        <p className="truncate text-[11px] text-[#8A7D90]">{card.note}</p>
-                                    </div>
+                                     className="flex min-h-[108px] min-w-0 w-full items-center gap-3 rounded-[16px] border border-[#E6DDF0] bg-white px-3.5 py-3 shadow-sm"                                     style={{ padding: "12px 14px" }}>
+<span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${card.tone}`}>
+    {card.icon}
+</span>                                    <div className="min-w-0 flex-1">
+                                    <p className="text-[12px] font-semibold leading-4 text-[#25153D]">
+                                        {card.title}
+                                    </p>
+                                    <p className="mt-1 break-words text-[24px] font-bold leading-none tabular-nums text-[#25153D]">
+                                        {card.value}
+                                    </p>
+                                    <p className="mt-1 text-[11px] leading-4 text-[#806A8C]">
+                                        {card.note}
+                                    </p>
+                                </div>
                                 </div>
                             ))}
                         </div>

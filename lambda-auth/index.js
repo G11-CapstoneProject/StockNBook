@@ -1024,6 +1024,97 @@ async function sendRecoveryMail(email, subject, content) {
         `Date: ${new Date().toUTCString()}`, "MIME-Version: 1.0", 'Content-Type: text/html; charset="UTF-8"', "", content,
     ].join("\r\n"), "account recovery");
 }
+// Self-service account actions: identity is derived exclusively from the verified JWT.
+async function selfAccountAction(connection, event, action, body, headers) {
+    const respond = payload => ({ statusCode: 200, headers, body: JSON.stringify(payload) });
+    const token = getBearerTokenFromEvent(event);
+    if (!token) throw securityError(401, "Please sign in again.", "ACCOUNT_SESSION_INVALID");
+    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ["HS256"] });
+    const role = String(decoded.role).toLowerCase();
+    if (!["owner", "manager", "staff"].includes(role)) throw securityError(403, "Access denied.", "ACCOUNT_FORBIDDEN");
+    const id = Number(role === "owner" ? decoded.user_id : role === "manager" ? decoded.manager_id : decoded.staff_id);
+    const storeId = Number(decoded.store_id);
+    await authLock(connection, `account:${String(decoded.email).toLowerCase()}`);
+    if (!(await isCurrentAccountSession(connection, decoded))) throw securityError(401, "Please sign in again.", "ACCOUNT_SESSION_INVALID");
+    const [rows] = await connection.execute("SELECT id, store_id, branch_id, full_name, email, role, auth_version FROM users WHERE id = ? AND store_id = ?", [id, storeId]);
+    const user = rows[0];
+    if (!user) throw securityError(401, "Please sign in again.", "ACCOUNT_SESSION_INVALID");
+    const profile = () => ({ full_name: user.full_name, email: user.email, role });
+    if (action === "self_account_get") return respond(profile());
+    // Employee identity is business-managed; only owners may self-edit name/email.
+    if (["self_account_name", "self_account_email_request", "self_account_email_confirm"].includes(action) && (role !== "owner" || user.role !== "owner")) {
+        throw securityError(403, "Your name and email are managed by the business. Contact your administrator.", "ACCOUNT_IDENTITY_FORBIDDEN");
+    }
+    const audit = async label => connection.execute(`INSERT INTO employee_actions (store_id,branch_id,user_id,user_name,user_role,module,action,entity_type,entity_id) VALUES (?,?,?,?,?,'settings',?,'user',?)`, [storeId,user.branch_id,id,user.full_name,role,label,id]);
+    const guard = " WHERE id = ? AND store_id = ? AND role = ? AND status = 'active' AND auth_version = ? AND email = ?";
+    const args = [id,storeId,role,user.auth_version,user.email];
+    const mutate = async (sql, values, label, after) => {
+        await connection.beginTransaction();
+        try {
+            const [result] = await connection.execute(sql + guard, [...values,...args]);
+            if (result.affectedRows !== 1) throw securityError(409,"Account changed. Sign in again and retry.","ACCOUNT_CHANGED");
+            if (after) await after();
+            await audit(label);
+            await connection.commit();
+        } catch (error) { await connection.rollback(); if (error.code === 'ER_DUP_ENTRY') throw securityError(409,"Email is already in use.","EMAIL_IN_USE"); throw error; }
+    };
+    if (action === "self_account_name") {
+        const name = typeof body.full_name === 'string' ? body.full_name.trim().replace(/\s+/g,' ') : '';
+        if (!name || Array.from(name).length > 150 || /[\x00-\x1f\x7f]/.test(name)) throw securityError(400,"Enter a valid full name (up to 150 characters).","INVALID_NAME");
+        if (name !== user.full_name) await mutate("UPDATE users SET full_name = ?",[name],"Updated personal name");
+        return respond({ ...profile(), full_name: name, message: "Name updated." });
+    }
+    const current = body.current_password;
+    if (typeof current !== 'string' || !current || Buffer.byteLength(current,'utf8') > 72) throw securityError(400,"Enter your current password.","PASSWORD_REQUIRED");
+    try {
+        const verified = await authenticateAccount(connection,"users",user.email,current);
+        if (!verified || Number(verified.id) !== id || Number(verified.auth_version) !== Number(decoded.auth_version)) throw securityError(403,"Current password is incorrect.","REAUTH_FAILED");
+    } catch (error) {
+        if (Number(error.statusCode) === 401) throw securityError(403,"Current password is incorrect.","REAUTH_FAILED");
+        throw error;
+    }
+    const invalidate = () => connection.execute("UPDATE otp_codes SET invalidated_at = UTC_TIMESTAMP(), used_at = COALESCE(used_at,UTC_TIMESTAMP()), reset_token_hash = NULL WHERE user_id = ? AND purpose IN ('password_reset','self_email_change','manager_email_change') AND invalidated_at IS NULL",[id]);
+    const notify = async (subject, content) => {
+        if (!LOCAL_OTP_CONSOLE_ONLY) try { await sendRecoveryMail(user.email,subject,content); } catch { securityEvent("self_account_notification_failed",{account_id:String(id)}); }
+    };
+    if (action === "self_account_password") {
+        const next = body.new_password;
+        if (!passwordPolicy(next)) throw securityError(400,passwordPolicyError(next),"PASSWORD_POLICY");
+        if (next !== body.confirm_password || next === current) throw securityError(400,"Use a different password and ensure both new passwords match.","PASSWORD_MISMATCH");
+        await mutate("UPDATE users SET password_hash = ?, password_changed_at = UTC_TIMESTAMP(), auth_version = auth_version + 1",[await bcrypt.hash(next,12)],"Changed personal password",invalidate);
+        await notify("StockNBook password changed","<p>Your password was changed. Contact your administrator if this was not you.</p>");
+        return respond({message:"Password changed. Please sign in again.",sign_in_required:true});
+    }
+    const newEmail = typeof body.new_email === 'string' ? body.new_email.trim().toLowerCase() : '';
+    if (newEmail.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail) || newEmail === String(user.email).toLowerCase()) throw securityError(400,"Enter a different valid email address.","INVALID_EMAIL");
+    await authLock(connection, `account:${newEmail}`);
+    const [existing] = await connection.execute("SELECT id FROM users WHERE email = ? UNION ALL SELECT id FROM platform_admins WHERE email = ? LIMIT 1",[newEmail,newEmail]);
+    if (existing.length) throw securityError(409,"Email is already in use.","EMAIL_IN_USE");
+    // Rate limit by account across destination changes; bind verification to account, address and session version.
+    const scope = { purpose:'self_email_change', key:`self_email_change:${id}`, where:'purpose = ? AND user_id = ? AND store_id = ? AND email = ? AND invite_token_hash = ?', params:['self_email_change',id,storeId,newEmail,String(user.auth_version)], rateWhere:'purpose = ? AND user_id = ?', rateParams:['self_email_change',id] };
+    if (action === 'self_account_email_request') {
+        await guardOtpSend(connection,scope);
+        const otp = generateOtp();
+        await connection.execute("UPDATE otp_codes SET invalidated_at = UTC_TIMESTAMP(), used_at = COALESCE(used_at,UTC_TIMESTAMP()) WHERE purpose = 'self_email_change' AND user_id = ? AND invalidated_at IS NULL",[id]);
+        const [insert] = await connection.execute("INSERT INTO otp_codes (purpose,email,store_id,user_id,invite_token_hash,otp_hash,expires_at,created_at) VALUES ('self_email_change',?,?,?,?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 5 MINUTE),UTC_TIMESTAMP())",[newEmail,storeId,id,String(user.auth_version),hashOtp(otp)]);
+        try {
+            if (LOCAL_OTP_CONSOLE_ONLY) deliverOtpToLocalTerminal('Account email change',newEmail,otp,300);
+            else await sendRecoveryMail(newEmail,'StockNBook email verification',`<p>Your verification code is <strong>${otp}</strong>. It expires in 5 minutes.</p>`);
+        } catch { await connection.execute('UPDATE otp_codes SET invalidated_at = UTC_TIMESTAMP(), used_at = UTC_TIMESTAMP() WHERE id = ?',[insert.insertId]); throw securityError(502,'Unable to send verification code.','OTP_DELIVERY_FAILED'); }
+        return respond({message:'Verification code sent. Check your new email.',expires_in:300});
+    }
+    if (action === 'self_account_email_confirm') {
+        const record = await checkOtp(connection,scope,String(body.otp || ''),false);
+        await mutate('UPDATE users SET email = ?, email_verified_at = UTC_TIMESTAMP(), auth_version = auth_version + 1',[newEmail],'Changed personal email',async () => {
+            await connection.execute('UPDATE otp_codes SET verified_at = UTC_TIMESTAMP(), used_at = UTC_TIMESTAMP() WHERE id = ?',[record.id]);
+            await invalidate();
+        });
+        await notify('StockNBook login email changed','<p>Your login email was changed. Contact your administrator if this was not you.</p>');
+        return respond({message:'Email updated. Please sign in with your new email.',sign_in_required:true});
+    }
+    throw securityError(400,'Unsupported account action.','INVALID_ACTION');
+}
+
 async function recoveryAction(connection, action, body, headers) {
     const respond = (statusCode, payload) => ({ statusCode, headers, body: JSON.stringify(payload) });
     const email = String(body.email || "").trim().toLowerCase();
@@ -3799,6 +3890,9 @@ module.exports.handler = async (event) => {
 
         if (["request_password_reset", "verify_password_reset_otp", "reset_password"].includes(action))
             return await recoveryAction(connection, action, body, headers);
+
+        if (["self_account_get", "self_account_name", "self_account_password", "self_account_email_request", "self_account_email_confirm"].includes(action))
+            return await selfAccountAction(connection, event, action, body, headers);
 
         let authenticatedAccount = null;
         if (action === "login" || action === "platform_admin_login") {
@@ -8914,7 +9008,7 @@ module.exports.handler = async (event) => {
             body: JSON.stringify({ error: "Invalid action" }),
         };
     } catch (err) {
-        const securityAction = /^(login|platform_admin_login|request_password_reset|verify_password_reset_otp|reset_password|send_signup_otp|verify_signup_otp|update_store_profile|send_manager_invite_otp|verify_manager_invite_otp|send_staff_invite_otp|verify_staff_invite_otp|send_payment_otp|verify_payment_otp|submit_subscription_payment|request_manager_email_change|confirm_manager_email_change)$/.test(String(action));
+        const securityAction = String(action).startsWith("self_account_") || /^(login|platform_admin_login|request_password_reset|verify_password_reset_otp|reset_password|send_signup_otp|verify_signup_otp|update_store_profile|send_manager_invite_otp|verify_manager_invite_otp|send_staff_invite_otp|verify_staff_invite_otp|send_payment_otp|verify_payment_otp|submit_subscription_payment|request_manager_email_change|confirm_manager_email_change)$/.test(String(action));
         if (!securityAction) {
             console.error("[stocknbook-auth] Error:", { action, message: err?.message, code: err?.code, stack: err?.stack });
             return { statusCode: Number(err?.statusCode) || 500, headers, body: JSON.stringify({ error: err?.message || "Internal server error", code: err?.code || "UNKNOWN_ERROR" }) };

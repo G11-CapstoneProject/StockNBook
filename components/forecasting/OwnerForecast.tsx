@@ -66,7 +66,7 @@ export default function OwnerForecast({
                                           bookingError,
                                           refresh,
                                       }: LiveForecastProps) {
-    const [activeTab, setActiveTab] = useState<ForecastTab>("plan");
+    const [activeTab, setActiveTab] = useState<ForecastTab>("inventory");
     const [selectedBranchId, setSelectedBranchId] = useState<number | null>(null);
     const branches = useMemo(() => (data ? buildBranchForecasts(data.items) : []), [data]);
 

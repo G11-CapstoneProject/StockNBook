@@ -272,10 +272,10 @@ export default function StaffBookingQueue({ search = "", date = "" }: { search?:
     });
     const visibleRows = searchedRows.filter(row => hasTask(row, filter));
     const summaryCards: Array<{ key: QueueFilter; title: string; helper: string; icon: React.ReactNode; tone: string }> = [
-        { key: "prepare", title: "To Prepare", helper: "Bookings with items to get ready", icon: <ClipboardList size={16} strokeWidth={1.9}/>, tone: "bg-[#F0E9FF] text-[#5A35A5]" },
-        { key: "handover", title: "Ready to Hand Over", helper: "Prepared, waiting for pickup or delivery", icon: <Truck size={16} strokeWidth={1.9}/>, tone: "bg-[#FFF3D8] text-[#9A6200]" },
-        { key: "return", title: "Equipment Out", helper: "Waiting for the equipment to come back", icon: <RotateCcw size={16} strokeWidth={1.9}/>, tone: "bg-[#EAF8EF] text-[#168A48]" },
-        { key: "inspect", title: "Checking Returns", helper: "Returned items still being checked", icon: <BadgeCheck size={16} strokeWidth={1.9}/>, tone: "bg-[#F0E9FF] text-[#5A35A5]" },
+        { key: "prepare", title: "To Prepare", helper: "Bookings with items to get ready", icon: <ClipboardList size={23} strokeWidth={1.9}/>, tone: "bg-[#F0E9FF] text-[#5A35A5]" },
+        { key: "handover", title: "Ready to Hand Over", helper: "Prepared, waiting for pickup or delivery", icon: <Truck size={23} strokeWidth={1.9}/>, tone: "bg-[#FFF3D8] text-[#9A6200]" },
+        { key: "return", title: "Equipment Out", helper: "Waiting for the equipment to come back", icon: <RotateCcw size={23} strokeWidth={1.9}/>, tone: "bg-[#EAF8EF] text-[#168A48]" },
+        { key: "inspect", title: "Checking Returns", helper: "Returned items still being checked", icon: <BadgeCheck size={23} strokeWidth={1.9}/>, tone: "bg-[#F0E9FF] text-[#5A35A5]" },
     ];
     const open = rows.find(row => row.reference === openRef) || null;
 
@@ -424,14 +424,25 @@ export default function StaffBookingQueue({ search = "", date = "" }: { search?:
                 return <button key={cardInfo.key} type="button" aria-pressed={selected}
                                onClick={() => setFilter(selected ? "all" : cardInfo.key)}
                                title={selected ? "Click to show all tasks." : "Click to show only these."}
-                               className="flex items-center gap-3 rounded-[14px] border border-[#E6DDF0] bg-white text-left shadow-sm transition hover:bg-[#FCF9FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C3AED]"
-                               style={{ padding: "12px 14px", ...(selected ? { borderColor: "#6C3AD6", boxShadow: "0 0 0 1px #6C3AD6" } : {}) }}>
-                    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${cardInfo.tone}`}>{cardInfo.icon}</span>
-                    <span className="block min-w-0">
-                        <span className="block text-xs font-medium text-[#75657E]">{cardInfo.title}</span>
-                        <span className="block truncate text-lg font-bold text-[#1A1220]">{loading && rows.length === 0 ? "—" : count}</span>
-                        <span className="block truncate text-[11px] text-[#8A7D90]">{cardInfo.helper}</span>
-                    </span>
+                               className="flex min-h-[108px] min-w-0 w-full items-center gap-3 rounded-[16px] border border-[#E6DDF0] bg-white px-3.5 py-3 text-left shadow-sm transition hover:bg-[#FCF9FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C3AED]"
+                               style={{ ...(selected ? { borderColor: "#6C3AD6", boxShadow: "0 0 0 1px #6C3AD6" } : {}) }}>
+    <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${cardInfo.tone}`}>
+        {cardInfo.icon}
+    </span>
+
+                    <span className="block min-w-0 flex-1">
+        <span className="block text-[12px] font-semibold leading-4 text-[#25153D]">
+            {cardInfo.title}
+        </span>
+
+        <span className="mt-1 block text-[24px] font-bold leading-none tabular-nums text-[#25153D]">
+            {loading && rows.length === 0 ? "—" : count}
+        </span>
+
+        <span className="mt-1 block text-[11px] leading-4 text-[#806A8C]">
+            {cardInfo.helper}
+        </span>
+    </span>
                 </button>;
             })}
         </div>

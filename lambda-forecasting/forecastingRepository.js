@@ -585,7 +585,12 @@ async function getUpcomingBookings(
             c.full_name AS customer_name,
             DATE_FORMAT(b.event_date, '%Y-%m-%d') AS event_date,
             COALESCE(TIME_FORMAT(b.event_time, '%H:%i'), '') AS event_time,
+            LOWER(COALESCE(b.handover_method, 'pickup')) AS handover_method,
+            DATE_FORMAT(COALESCE(b.handover_date, b.rental_start_date, b.event_date), '%Y-%m-%d') AS handover_date,
+            COALESCE(TIME_FORMAT(COALESCE(b.handover_time, b.event_time), '%H:%i'), '') AS handover_time,
+            DATE_FORMAT(b.rental_end_date, '%Y-%m-%d') AS return_date,
             b.status,
+            LOWER(b.booking_type) AS booking_type,
             CASE WHEN LOWER(b.booking_type) = 'package' THEN COALESCE(
                 (SELECT pi.item_name_snapshot FROM booking_items pi
                  WHERE pi.booking_id = b.id AND pi.store_id = b.store_id AND pi.item_type = 'package'
@@ -617,6 +622,8 @@ async function getUpcomingBookings(
             bi.booking_id,
             pv.product_id,
             bi.variant_id,
+            bi.item_type,
+            bi.equipment_id,
             CASE
                 WHEN bi.variant_name_snapshot IS NOT NULL AND bi.variant_name_snapshot <> ''
                     THEN CONCAT(bi.item_name_snapshot, ' / ', bi.variant_name_snapshot)
@@ -636,6 +643,8 @@ async function getUpcomingBookings(
             bi.booking_id,
             pv.product_id,
             bi.variant_id,
+            bi.item_type,
+            bi.equipment_id,
             item_name
         ORDER BY bi.booking_id ASC`,
         scope.params
@@ -656,6 +665,8 @@ async function getUpcomingBookings(
         current.push({
             productId: toPositiveInteger(row.product_id),
             variantId: toPositiveInteger(row.variant_id),
+            itemType: String(row.item_type || "").toLowerCase(),
+            equipmentId: toPositiveInteger(row.equipment_id),
             quantity,
             itemName: String(row.item_name || "").trim(),
         });
@@ -671,10 +682,15 @@ async function getUpcomingBookings(
         customerName: String(row.customer_name || "Customer"),
         eventDate: toDateOnly(row.event_date),
         eventTime: String(row.event_time || ""),
+        handoverMethod: row.handover_method === "delivery" ? "delivery" : "pickup",
+        handoverDate: toDateOnly(row.handover_date),
+        handoverTime: String(row.handover_time || ""),
+        returnDate: row.return_date ? toDateOnly(row.return_date) : "",
         status: String(row.status || ""),
         packageName:
             String(row.package_name || "").trim() ||
             "Custom / Unspecified",
+        bookingType: String(row.booking_type || "").toLowerCase(),
         allocations: allocationsByBooking.get(Number(row.id)) || [],
     }));
 }

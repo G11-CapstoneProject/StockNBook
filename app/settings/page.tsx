@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import MyAccount from "./MyAccount";
 import RoleSidebar from "@/components/sidebar/RoleSidebar";
 import { PolicyAccessLinks, isPolicyRole } from "@/components/landing/AuthModal";
 import { ModuleSkeleton } from "@/components/loading/ModuleSkeletons";
@@ -250,6 +251,7 @@ function formatCurrentDateTime(value: Date) {
 
 export default function SettingsPage() {
     const { user, refreshUser } = useCurrentUser();
+    const [settingsTab, setSettingsTab] = useState<"business" | "account">("business");
     const [origin, setOrigin] = useState("");
     const [draft, setDraft] = useState<string | null>(null);
     const [pendingName, setPendingName] = useState<string | null>(null);
@@ -481,7 +483,12 @@ export default function SettingsPage() {
                     </header>
 
                     <section className="space-y-4 px-6 py-4">
-                        {isOwner ? (
+                        <nav aria-label="Settings sections" className="flex gap-2 border-b border-[#E6DDF0]">
+                            {([ ["business", "Business Settings"], ["account", "My Account"] ] as const).map(([key,label]) => (
+                                <button key={key} type="button" aria-pressed={settingsTab === key} onClick={() => setSettingsTab(key)} className={`border-b-2 px-4 py-3 text-sm font-semibold ${settingsTab === key ? "border-[#5B2FC6] text-[#4E2C66]" : "border-transparent text-[#7A6A84]"}`}>{label}</button>
+                            ))}
+                        </nav>
+                        {settingsTab === "account" ? <MyAccount onNameChanged={() => refreshUser(true,true)} /> : isOwner ? (
                             <OwnerSettings
                                 storeName={editedName}
                                 setStoreName={value => { setDraft(value); setSaveError(""); }}

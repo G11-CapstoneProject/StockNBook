@@ -1,23 +1,42 @@
 "use client";
 
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+    AlertTriangle,
+    Armchair,
+    BarChart3,
+    CalendarClock,
+    CalendarDays,
+    Flame,
+    Hourglass,
+    Package,
+    ShoppingCart,
+    Star,
+    Store,
+    Target,
+    TrendingUp,
+} from "lucide-react";
 import { ModuleSkeleton } from "@/components/loading/ModuleSkeletons";
 import {
     AccuracyPanel,
     Badge,
+    BarChart,
     C,
+    CARD_SHADOW,
     Card,
     Empty,
     ErrorBox,
     EventsPanel,
     ItemName,
     Kpi,
-    LineChart,
     LinkButton,
     Loading,
     Row,
     SERIES,
+    ShareBreakdown,
     ShowMore,
+    StatCard,
+    StatRow,
     StockPlanPanel,
     Table,
     Tabs,
@@ -26,6 +45,7 @@ import {
     grid,
     inputStyle,
     monthText,
+    pctText,
     stack,
 } from "./_planning";
 
@@ -225,6 +245,10 @@ export type UpcomingBooking = {
     packageName: string;
     status: string;
     allocationCount: number;
+    /** "package", "custom" or "rental" (sent by the updated Forecasting Lambda). */
+    bookingType?: string;
+    /** Rental equipment in this booking (sent by the updated Forecasting Lambda). */
+    rentals?: { equipmentId: number | null; itemName: string; quantity: number }[];
 };
 
 export type BookingPackageDemand = {
@@ -1018,7 +1042,7 @@ export function ForecastTabButton({ active, onClick, label }: { active: boolean;
 /** Branch name, last update and (for the Owner) the branch picker. */
 function ScopeBar({ title, updated, right }: { title: string; updated: Date | null; right?: ReactNode }) {
     return (
-        <section style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12, border: `1px solid ${C.line}`, borderRadius: 14, background: "#fff", padding: "12px 16px" }}>
+        <section style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12, border: `1px solid ${C.line}`, borderRadius: 16, background: "#fff", padding: "12px 16px", boxShadow: CARD_SHADOW }}>
             <div style={{ minWidth: 0 }}>
                 <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: C.ink }}>{title}</p>
                 <p style={{ margin: "2px 0 0", fontSize: 13, color: C.muted }}>
@@ -1041,11 +1065,11 @@ export function ProductDemandSummaryCards({ data, canViewInventory = true }: {
     const actions = getStockActionItems(data.items).length;
     const days = data.scope.periodDays || 30;
     return (
-        <div style={grid(150)}>
-            <Kpi label={`Expected sales, next ${days} days`} value={`${formatNumber(Math.round(data.summary.projectedDemand))} units`} sub={`${formatNumber(demandItems.length)} products`} />
-            <Kpi label="High demand" value={`${formatNumber(high)} product${high === 1 ? "" : "s"}`} sub="Selling faster than most" />
-            {canViewInventory && <Kpi label="Need restocking" value={`${formatNumber(actions)} product${actions === 1 ? "" : "s"}`} sub={actions ? "See the list below" : "Stock looks fine"} tone={actions ? "warn" : undefined} />}
-        </div>
+        <StatRow>
+            <StatCard icon={<ShoppingCart size={22} />} title={`Expected sales, next ${days} days`} value={formatNumber(Math.round(data.summary.projectedDemand))} sub={`units · ${formatNumber(demandItems.length)} products`} />
+            <StatCard icon={<Flame size={22} />} tone="red" title="High demand" value={formatNumber(high)} sub="products selling faster than most" />
+            {canViewInventory && <StatCard icon={<AlertTriangle size={22} />} tone="amber" title="Need restocking" value={formatNumber(actions)} sub={actions ? "products · see the list below" : "Stock looks fine"} />}
+        </StatRow>
     );
 }
 
@@ -1070,37 +1094,35 @@ function InventoryForecastPanel({ data, canViewInventory, branches, onPickBranch
         return q ? demandItems.filter((item) => `${item.itemName} ${item.category}`.toLowerCase().includes(q)) : demandItems;
     }, [demandItems, query]);
     const multiBranch = new Set(data.items.map((item) => item.branchId)).size > 1;
-    const maxBranch = Math.max(1, ...(branches || []).map((b) => b.demand));
+    const high = demandItems.filter((item) => String(item.demandLevel || "").toUpperCase() === "HIGH").length;
+    const outNow = actionItems.filter((item) => String(item.timeAlert || "").toUpperCase() === "OUT_OF_STOCK").length;
+    const top = demandItems[0];
 
     return (
         <div style={stack()}>
-            <ProductDemandSummaryCards data={data} canViewInventory={canViewInventory} />
+            <StatRow>
+                <StatCard icon={<ShoppingCart size={22} />} title={`Expected sales, next ${days} days`} value={formatNumber(Math.round(data.summary.projectedDemand))}
+                          sub={`units · ${formatNumber(demandItems.length)} products`} />
+                {canViewInventory && (
+                    <StatCard icon={<AlertTriangle size={22} />} tone="amber" title="Need restocking" value={formatNumber(actionItems.length)}
+                              sub={actionItems.length ? (outNow ? `products · ${formatNumber(outNow)} out of stock now` : "products · none out of stock yet") : "Stock looks fine"} />
+                )}
+                <StatCard icon={<Flame size={22} />} tone="red" title="High demand" value={formatNumber(high)} sub="products selling faster than most" />
+                {top && <StatCard icon={<Star size={22} />} tone="blue" title="Most expected" value={top.itemName}
+                                  sub={`${formatNumber(Math.round(top.forecastedDemand))} units${multiBranch ? ` · ${top.branchName}` : ""}`} />}
+            </StatRow>
 
             {branches && branches.length > 1 && (
-                <Card title="By branch" sub={`Expected units in the next ${days} days. Click a branch to open it.`}>
-                    <ol style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 10 }}>
-                        {branches.map((branch) => (
-                            <li key={branch.id}>
-                                <button type="button" onClick={() => onPickBranch?.(branch.id)} title={`Open ${branch.name}`}
-                                        style={{ all: "unset", display: "block", width: "100%", cursor: "pointer", boxSizing: "border-box" }}>
-                                    <span style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 13 }}>
-                                        <span style={{ color: C.ink, fontWeight: 600 }}>{branch.name}
-                                            <span style={{ fontWeight: 400, color: C.muted }}> · {formatNumber(branch.alerts)} to restock · top: {branch.topItem}</span>
-                                        </span>
-                                        <strong style={{ color: C.ink, flexShrink: 0 }}>{formatNumber(Math.round(branch.demand))} units</strong>
-                                    </span>
-                                    <span aria-hidden style={{ display: "block", height: 8, borderRadius: 4, background: C.track, marginTop: 5, overflow: "hidden" }}>
-                                        <span style={{ display: "block", height: "100%", width: `${(branch.demand / maxBranch) * 100}%`, background: C.accent, borderRadius: 4 }} />
-                                    </span>
-                                </button>
-                            </li>
-                        ))}
-                    </ol>
+                <Card icon={<Store size={20} />} tone="blue" title="By branch" sub={`Each branch's share of expected units in the next ${days} days. Click a branch to open it.`}>
+                    <ShareBreakdown total={formatNumber(Math.round(branches.reduce((sum, b) => sum + b.demand, 0)))} totalLabel={`units expected, next ${days} days`}
+                                    format={(v) => `${formatNumber(Math.round(v))} units`} pickLabel="Open" onPick={(key) => onPickBranch?.(Number(key))}
+                                    items={branches.map((b) => ({ key: String(b.id), name: b.name, value: b.demand,
+                                        detail: `${canViewInventory ? `${formatNumber(b.alerts)} to restock · ` : ""}top: ${b.topItem}` }))} />
                 </Card>
             )}
 
             {canViewInventory && (
-                <Card title="Restock soon" sub="Products that may run out after expected sales and booked items.">
+                <Card icon={<AlertTriangle size={20} />} tone="amber" title="Restock soon" sub="Products that may run out after expected sales and booked items.">
                     {actionItems.length ? (
                         <>
                             <Table minWidth={760} textCols={[1]} head={["Product", "Status", "Available", "Runs out in", `Next ${days} days`, "Suggested order"]}>
@@ -1124,7 +1146,7 @@ function InventoryForecastPanel({ data, canViewInventory, branches, onPickBranch
                 </Card>
             )}
 
-            <Card title={`Expected demand, next ${days} days`} sub={`Based on the last ${formatNumber(data.scope.historyWeeks || 12)} weeks of POS sales. Trend compares the last 4 weeks with the 4 before.`}>
+            <Card icon={<TrendingUp size={20} />} title={`Expected demand, next ${days} days`} sub={`Based on the last ${formatNumber(data.scope.historyWeeks || 12)} weeks of POS sales. Trend compares the last 4 weeks with the 4 before.`}>
                 <input aria-label="Search products" placeholder="Search products" value={query} onChange={(e) => { setQuery(e.target.value); setShowAll(false); }}
                        style={{ ...inputStyle, width: "100%", marginBottom: 10 }} />
                 {filtered.length ? (
@@ -1190,7 +1212,7 @@ function SeasonalForecastPanel({ seasonalData, seasonalLoading, seasonalError, s
 
     if (!seasonal.isReady) {
         return (
-            <Card title="Busy and slow months" action={picker}
+            <Card icon={<BarChart3 size={20} />} tone="green" title="Busy and slow months" action={picker}
                   sub={`Shows after 12 months of POS sales. This branch has ${formatNumber(seasonal.historyMonthsAvailable)} so far.`}>
                 <Empty>Not enough sales history yet. Try a longer period, or check back later.</Empty>
             </Card>
@@ -1214,29 +1236,29 @@ function SeasonalForecastPanel({ seasonalData, seasonalLoading, seasonalError, s
 
     return (
         <div style={{ ...stack(), opacity: seasonalLoading ? 0.6 : 1 }}>
-            <Card title="Busy and slow months" sub={`Average units sold in each calendar month, ${period}.`} action={picker}>
+            <Card icon={<BarChart3 size={20} />} tone="green" title="Busy and slow months" sub={`What the plan above learns from: average units sold in each calendar month, ${period}.`} action={picker}>
                 {seasonalError && <div style={{ marginBottom: 10 }}><ErrorBox message={`Could not update the period. ${seasonalError}`} /></div>}
-                <LineChart ariaLabel="Average units sold per calendar month" labels={MONTH_SHORT}
-                           format={(v) => `${formatNumber(Math.round(v))} units`}
-                           series={[
-                               { name: "Average units", color: SERIES[0], values },
-                               { name: "Usual month", color: "#B9A7D8", values: MONTH_SHORT.map(() => usual), dashed: true },
-                           ]} />
+                <BarChart ariaLabel="Average units sold per calendar month" labels={MONTH_SHORT}
+                          format={(v) => `${formatNumber(Math.round(v))} units`} barName="Average units" values={values.map((v) => v ?? 0)}
+                          line={MONTH_SHORT.map(() => usual)} lineName="Usual month" lineColor="#A08BC4" />
                 {oneYearOnly && (
                     <p style={{ margin: "10px 0 0", fontSize: 13, color: C.text }}>
                         This uses one year of sales, so one unusual month can change the pattern.{" "}
                         {span < 36 && <LinkButton onClick={() => void onApplySeasonalRange(getLastMonthsRange(36))}>Use 3 years</LinkButton>}
                     </p>
                 )}
+                <div style={{ marginTop: 12 }}>
+                    <div style={grid(150)}>
+                        <Kpi label="Busiest months" value={busiest.map((r) => MONTH_SHORT[r.monthNumber - 1]).join(", ") || "–"}
+                             sub={busiest[0] ? <><Trend value={vsUsual(busiest[0].average)} /> vs a usual month</> : undefined} />
+                        <Kpi label="Slowest months" value={slowest.map((r) => MONTH_SHORT[r.monthNumber - 1]).join(", ") || "–"}
+                             sub={slowest[0] ? <><Trend value={vsUsual(slowest[0].average)} /> vs a usual month</> : undefined} />
+                        <Kpi label="Last 3 months" value={pctText(seasonal.recentTrendPercent ?? null, 1)} sub="vs the 3 months before"
+                             tone={(seasonal.recentTrendPercent ?? 0) > 0 ? "up" : (seasonal.recentTrendPercent ?? 0) < 0 ? "down" : undefined} />
+                    </div>
+                </div>
             </Card>
 
-            <div style={grid(150)}>
-                <Kpi label="Busiest months" value={busiest.map((r) => MONTH_SHORT[r.monthNumber - 1]).join(", ") || "–"}
-                     sub={busiest[0] ? <><Trend value={vsUsual(busiest[0].average)} /> vs a usual month</> : undefined} />
-                <Kpi label="Slowest months" value={slowest.map((r) => MONTH_SHORT[r.monthNumber - 1]).join(", ") || "–"}
-                     sub={slowest[0] ? <><Trend value={vsUsual(slowest[0].average)} /> vs a usual month</> : undefined} />
-                <Kpi label="Last 3 months" value={<Trend value={seasonal.recentTrendPercent ?? null} />} sub="vs the 3 months before" />
-            </div>
 
             {onOpenStockPlan && (
                 <p style={{ margin: 0, fontSize: 13, color: C.text }}>
@@ -1244,7 +1266,7 @@ function SeasonalForecastPanel({ seasonalData, seasonalLoading, seasonalError, s
                 </p>
             )}
 
-            <details style={{ border: `1px solid ${C.line}`, borderRadius: 14, background: "#fff", padding: "12px 16px" }}>
+            <details style={{ border: `1px solid ${C.line}`, borderRadius: 16, background: "#fff", padding: "12px 16px", boxShadow: CARD_SHADOW }}>
                 <summary style={{ cursor: "pointer", fontSize: 14, fontWeight: 700, color: C.ink }}>Month by month</summary>
                 <div style={{ marginTop: 10 }}>
                     <Table minWidth={480} head={["Month", "Average units", "vs usual", "Years"]}>
@@ -1274,6 +1296,7 @@ function BookingDemandPanel({ bookingData, bookingLoading, bookingError, onOpenS
     onOpenStockPlan?: () => void;
 }) {
     const [showAll, setShowAll] = useState(false);
+    const [showAllRentals, setShowAllRentals] = useState(false);
     if (bookingLoading && !bookingData) return <Loading label="bookings" />;
     if (bookingError && !bookingData) return <ErrorBox message={bookingError} />;
     const booking = bookingData?.booking;
@@ -1282,15 +1305,49 @@ function BookingDemandPanel({ bookingData, bookingLoading, bookingError, onOpenS
     const multiBranch = new Set(upcoming.map((b) => b.branchId)).size > 1;
     const unassigned = booking.allocationSummary?.bookingsWithoutAllocation || 0;
     const maxPackage = Math.max(1, ...booking.topPackages.map((p) => p.bookings));
+
+    // Rental equipment in these bookings: units per item and the first date it is needed.
+    const hasRentalInfo = upcoming.some((b) => Array.isArray(b.rentals));
+    const rentalUnitsOf = (b: UpcomingBooking) => (b.rentals || []).reduce((sum, r) => sum + numberValue(r.quantity), 0);
+    const rentalMap = new Map<string, { name: string; units: number; bookings: number; firstDate: string; firstLabel: string }>();
+    upcoming.forEach((b) => (b.rentals || []).forEach((r) => {
+        const key = String(r.equipmentId ?? r.itemName);
+        const row = rentalMap.get(key) || { name: r.itemName, units: 0, bookings: 0, firstDate: b.eventDate, firstLabel: b.eventDateLabel || b.eventDate };
+        row.units += numberValue(r.quantity);
+        row.bookings += 1;
+        if (b.eventDate && b.eventDate < row.firstDate) { row.firstDate = b.eventDate; row.firstLabel = b.eventDateLabel || b.eventDate; }
+        rentalMap.set(key, row);
+    }));
+    const rentalRows = [...rentalMap.values()].sort((a, b) => a.firstDate.localeCompare(b.firstDate) || b.units - a.units);
+    const rentalUnits = upcoming.reduce((sum, b) => sum + rentalUnitsOf(b), 0);
+    const withRentals = upcoming.filter((b) => rentalUnitsOf(b) > 0).length;
+    // Same as the Bookings page: only two types are shown (Package or Custom). Older "rental" bookings
+    // are custom bookings with only rentals, so they show as Custom with "Rentals only" underneath.
+    const typeLabel = (b: UpcomingBooking) => {
+        const type = String(b.bookingType || "").toLowerCase();
+        return type === "custom" || type === "rental" ? "Custom" : packageText(b.packageName);
+    };
+    const contentsLabel = (b: UpcomingBooking) => {
+        if (!Array.isArray(b.rentals)) return undefined;
+        const rentalLines = b.rentals.length;
+        const consumableLines = Math.max(0, numberValue(b.allocationCount) - rentalLines);
+        if (!rentalLines) return consumableLines ? "Consumables only" : undefined;
+        return consumableLines ? "Consumables + Rentals" : "Rentals only";
+    };
+
     return (
         <div style={stack()}>
-            <div style={grid(150)}>
-                <Kpi label={`Bookings, next ${booking.periodDays} days`} value={formatNumber(booking.expectedBookings)} />
-                <Kpi label="Confirmed" value={formatNumber(booking.confirmedBookings)} />
-                <Kpi label="Being prepared" value={formatNumber(booking.preparingBookings)} />
-                <Kpi label="Busiest date" value={booking.peakBookingDate ? booking.peakBookingDate.label : "–"}
-                     sub={booking.peakBookingDate ? `${formatNumber(booking.peakBookingDate.bookings)} booking${booking.peakBookingDate.bookings === 1 ? "" : "s"}` : undefined} />
-            </div>
+            <StatRow>
+                <StatCard icon={<CalendarDays size={22} />} title={`Bookings, next ${booking.periodDays} days`} value={formatNumber(booking.expectedBookings)}
+                          sub={`${formatNumber(booking.confirmedBookings)} confirmed`} />
+                <StatCard icon={<Hourglass size={22} />} tone="amber" title="Being prepared" value={formatNumber(booking.preparingBookings)} sub="Staff are preparing items" />
+                {hasRentalInfo && (
+                    <StatCard icon={<Armchair size={22} />} tone="teal" title="Rental units booked" value={formatNumber(rentalUnits)}
+                              sub={`in ${formatNumber(withRentals)} booking${withRentals === 1 ? "" : "s"}`} />
+                )}
+                <StatCard icon={<CalendarClock size={22} />} tone="blue" title="Busiest date" value={booking.peakBookingDate ? booking.peakBookingDate.label : "–"}
+                          sub={booking.peakBookingDate ? `${formatNumber(booking.peakBookingDate.bookings)} booking${booking.peakBookingDate.bookings === 1 ? "" : "s"}` : "No bookings yet"} />
+            </StatRow>
 
             {unassigned > 0 && (
                 <div role="status" style={{ border: "1px solid #F4D79A", background: "#FFF8E8", borderRadius: 12, padding: "10px 14px", fontSize: 13, color: "#8A5A06" }}>
@@ -1298,15 +1355,19 @@ function BookingDemandPanel({ bookingData, bookingLoading, bookingError, onOpenS
                 </div>
             )}
 
-            <Card title="Next bookings">
+            <Card icon={<CalendarClock size={20} />} tone="blue" title="Next bookings">
                 {upcoming.length ? (
                     <>
-                        <Table minWidth={560} textCols={[1, 2, 3]} head={["Date", "Customer", "Package", "Status"]}>
+                        <Table minWidth={hasRentalInfo ? 680 : 560} textCols={hasRentalInfo ? [1, 2, 4] : [1, 2, 3]}
+                               head={["Date", "Customer", "Booking", ...(hasRentalInfo ? ["Rental items"] : []), "Status"]}>
                             {(showAll ? upcoming : upcoming.slice(0, 8)).map((b) => (
-                                <Row key={b.id} textCols={[1, 2, 3]} cells={[
+                                <Row key={b.id} textCols={hasRentalInfo ? [1, 2, 4] : [1, 2, 3]} cells={[
                                     <ItemName key="d" name={b.eventDateLabel || b.eventDate} detail={[timeText(b.eventTime), multiBranch ? b.branchName : ""].filter(Boolean).join(" · ") || undefined} />,
                                     b.customerName || "–",
-                                    packageText(b.packageName),
+                                    <ItemName key="t" name={typeLabel(b)} detail={contentsLabel(b)} />,
+                                    ...(hasRentalInfo ? [rentalUnitsOf(b) > 0
+                                        ? <span key="r" title={(b.rentals || []).map((r) => `${r.itemName} × ${formatNumber(r.quantity)}`).join(", ")}>{formatNumber(rentalUnitsOf(b))} units</span>
+                                        : <span key="r" style={{ color: C.muted }}>–</span>] : []),
                                     <Badge key="s" tone={String(b.status).toLowerCase() === "preparing" ? "amber" : "green"}>{String(b.status || "").replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase())}</Badge>,
                                 ]} />
                             ))}
@@ -1320,7 +1381,29 @@ function BookingDemandPanel({ bookingData, bookingLoading, bookingError, onOpenS
                 ) : <Empty>No bookings in the next {booking.periodDays} days.</Empty>}
             </Card>
 
-            <Card title="Packages booked">
+            {hasRentalInfo && (
+                <Card icon={<Armchair size={20} />} tone="teal" title="Rental items to prepare"
+                      sub={`Rental equipment booked for events in the next ${booking.periodDays} days, by the first date it is needed.`}>
+                    {rentalRows.length ? (
+                        <>
+                            <Table minWidth={520} head={["Rental item", "Units booked", "Bookings", "First needed"]} textCols={[3]}>
+                                {(showAllRentals ? rentalRows : rentalRows.slice(0, 10)).map((r) => (
+                                    <Row key={r.name} textCols={[3]} cells={[
+                                        <strong key="n" style={{ color: C.ink, fontWeight: 600 }}>{r.name}</strong>,
+                                        <strong key="u" style={{ color: C.ink }}>{formatNumber(r.units)}</strong>,
+                                        formatNumber(r.bookings),
+                                        r.firstLabel,
+                                    ]} />
+                                ))}
+                            </Table>
+                            <ShowMore total={rentalRows.length} shown={showAllRentals ? rentalRows.length : Math.min(10, rentalRows.length)}
+                                      onToggle={() => setShowAllRentals((v) => !v)} label="rental items" />
+                        </>
+                    ) : <Empty>No rental items booked in the next {booking.periodDays} days.</Empty>}
+                </Card>
+            )}
+
+            <Card icon={<Package size={20} />} title="Packages booked">
                 {booking.topPackages.length ? (
                     <ol style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 10 }}>
                         {booking.topPackages.slice(0, 8).map((p) => (
@@ -1340,9 +1423,31 @@ function BookingDemandPanel({ bookingData, bookingLoading, bookingError, onOpenS
 
             {onOpenStockPlan && (
                 <p style={{ margin: 0, fontSize: 13, color: C.text }}>
-                    Need to know if there are enough rental items? <LinkButton onClick={onOpenStockPlan}>Check the stock plan</LinkButton>
+                    Enough rental items for these? <LinkButton onClick={onOpenStockPlan}>Check the stock plan</LinkButton>
                 </p>
             )}
+        </div>
+    );
+}
+
+/* -------------------------------------------------------
+ * HOW ACCURATE IS THIS FORECAST? (inside "Stock plan")
+ * ------------------------------------------------------- */
+
+// Closed by default: the accuracy test is the heaviest query on the page, so it runs only when opened.
+function AccuracySection({ branchId }: { branchId: number | null }) {
+    const [open, setOpen] = useState(false);
+    return (
+        <div style={stack()}>
+            <Card icon={<Target size={20} />} tone="green" title="How accurate is this forecast?"
+                  sub="See how close past forecasts were to what really sold."
+                  action={
+                      <button type="button" aria-expanded={open} aria-controls="forecast-accuracy" onClick={() => setOpen((v) => !v)}
+                              style={{ ...buttonStyle(), height: 38, color: C.accent }}>
+                          {open ? "Hide results" : "Show results"}
+                      </button>
+                  } />
+            {open && <div id="forecast-accuracy"><AccuracyPanel branchId={branchId} /></div>}
         </div>
     );
 }
@@ -1352,11 +1457,11 @@ function BookingDemandPanel({ bookingData, bookingLoading, bookingError, onOpenS
  * ------------------------------------------------------- */
 
 const TAB_LABELS: Record<ForecastTab, string> = {
-    plan: "Stock plan",
     inventory: "Product demand",
-    seasonal: "Busy months",
+    plan: "Stock plan",
+    seasonal: "Stock plan",
     events: "Events",
-    booking: "Bookings",
+    booking: "Upcoming bookings",
     accuracy: "Accuracy",
 };
 
@@ -1401,22 +1506,26 @@ export function ForecastDetails({
     onPickBranch?: (branchId: number) => void;
     showAccuracy?: boolean;
 }) {
-    const order: ForecastTab[] = ["plan", "inventory", "seasonal", "events", "booking", ...(showAccuracy ? ["accuracy" as const] : [])];
-    const tab = order.includes(activeTab) ? activeTab : order[0];
+    // Busy months and the accuracy check are part of "Stock plan" (what the plan learns from, and how close it was).
+    const order: ForecastTab[] = ["inventory", "plan", "events", "booking"];
+    const wanted = activeTab === "seasonal" || activeTab === "accuracy" ? "plan" : activeTab;
+    const tab = order.includes(wanted) ? wanted : order[0];
     const openPlan = () => onTabChange("plan");
     return (
         <div>
             <Tabs label="Forecast sections" idPrefix="forecast" value={tab} onChange={onTabChange} tabs={order.map((id) => ({ id, label: TAB_LABELS[id] }))} />
             <div id="forecast-panel" role="tabpanel" aria-labelledby={`forecast-tab-${tab}`} style={{ paddingTop: 16 }}>
-                {tab === "plan" && <StockPlanPanel branchId={scopeBranchId} />}
                 {tab === "inventory" && <InventoryForecastPanel data={data} canViewInventory={canViewInventory} branches={branches} onPickBranch={onPickBranch} />}
-                {tab === "seasonal" && (
-                    <SeasonalForecastPanel seasonalData={seasonalData} seasonalLoading={seasonalLoading} seasonalError={seasonalError}
-                                           seasonalRange={seasonalRange} onApplySeasonalRange={applySeasonalRange} onOpenStockPlan={openPlan} />
+                {tab === "plan" && (
+                    <div style={stack()}>
+                        <StockPlanPanel branchId={scopeBranchId} />
+                        <SeasonalForecastPanel seasonalData={seasonalData} seasonalLoading={seasonalLoading} seasonalError={seasonalError}
+                                               seasonalRange={seasonalRange} onApplySeasonalRange={applySeasonalRange} />
+                        {showAccuracy && <AccuracySection branchId={scopeBranchId} />}
+                    </div>
                 )}
                 {tab === "events" && <EventsPanel branchId={scopeBranchId} canViewInventory={canViewInventory} onOpenStockPlan={openPlan} />}
                 {tab === "booking" && <BookingDemandPanel bookingData={bookingData} bookingLoading={bookingLoading} bookingError={bookingError} onOpenStockPlan={openPlan} />}
-                {tab === "accuracy" && <AccuracyPanel branchId={scopeBranchId} />}
             </div>
         </div>
     );
@@ -1447,8 +1556,8 @@ export function BranchForecastWorkspace({
     description?: string;
     canViewInventory: boolean;
 }) {
-    // Managers start on the stock plan; Staff (no stock figures) start on product demand.
-    const [activeTab, setActiveTab] = useState<ForecastTab>(canViewInventory ? "plan" : "inventory");
+    // Everyone starts on the first tab: Product demand (the next 30 days).
+    const [activeTab, setActiveTab] = useState<ForecastTab>("inventory");
 
     if (loading && !data) return <ForecastLoadingState />;
     if (error && !data) return <ForecastErrorState message={error} onRetry={() => void refresh()} />;

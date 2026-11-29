@@ -54,11 +54,11 @@ export default function DashboardPage() {
                     backgroundColor: "#FDFAF4",
                     fontFamily: "Georgia, 'Times New Roman', serif",
                 }}
-                className="flex min-h-screen overflow-x-hidden text-[#1A1220]"
+                className="flex min-h-screen overflow-x-clip text-[#1A1220]"
             >
                 <RoleSidebar />
 
-                <div className="min-w-0 flex-1 overflow-x-hidden stocknbook-dashboard-content">
+                <div className="min-w-0 flex-1 overflow-x-clip stocknbook-dashboard-content">
                     {user.role === "owner" && <OwnerDashboard />}
                     {user.role === "manager" && <ManagerDashboard />}
                     {user.role === "staff" && <StaffDashboard />}

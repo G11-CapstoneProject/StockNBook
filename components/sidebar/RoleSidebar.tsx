@@ -776,8 +776,7 @@ export default function RoleSidebar() {
                 id="stocknbook-business-navigation"
                 data-stocknbook-sidebar
                 aria-label="Business navigation"
-                className={`fixed inset-y-0 left-0 z-[35] flex max-h-dvh w-[min(85vw,280px)] shrink-0 flex-col overflow-y-auto bg-[#1E1035] font-sans text-white shadow-[2px_0_12px_rgba(19,8,44,0.10)] transition-transform duration-200 lg:static lg:z-auto lg:min-h-screen lg:max-h-none lg:w-[216px] lg:translate-x-0 lg:overflow-y-visible ${mobileMenuOpen ? "visible translate-x-0" : "invisible -translate-x-full lg:visible"}`}
-            >
+                className={`fixed inset-y-0 left-0 z-[35] flex max-h-dvh w-[min(85vw,280px)] shrink-0 flex-col overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden bg-[#1E1035] font-sans text-white shadow-[2px_0_12px_rgba(19,8,44,0.10)] transition-transform duration-200 lg:sticky lg:top-0 lg:self-start lg:z-auto lg:h-dvh lg:w-[216px] lg:translate-x-0 ${mobileMenuOpen ? "visible translate-x-0" : "invisible -translate-x-full lg:visible"}`}            >
                 <button
                     type="button"
                     onClick={() => setMobileMenuOpen(false)}

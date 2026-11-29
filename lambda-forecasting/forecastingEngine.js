@@ -869,6 +869,11 @@ function buildBookingForecast(bookings = [], { periodDays = 30 } = {}) {
 
             allocatedUnits += quantity;
 
+            // Rental equipment has no product; it is listed per booking below.
+            if (allocation.itemType === "rental" || allocation.equipmentId) {
+                return;
+            }
+
             const productId = Number(allocation.productId || 0);
 
             const variantId =
@@ -958,6 +963,12 @@ function buildBookingForecast(bookings = [], { periodDays = 30 } = {}) {
             eventDate: toDateKey(booking.eventDate),
             eventDateLabel: formatDateLabel(booking.eventDate),
             eventTime: String(booking.eventTime || ""),
+            handoverMethod: booking.handoverMethod === "delivery" ? "delivery" : "pickup",
+            handoverDate: toDateKey(booking.handoverDate || booking.eventDate),
+            handoverDateLabel: formatDateLabel(booking.handoverDate || booking.eventDate),
+            handoverTime: String(booking.handoverTime || ""),
+            returnDate: booking.returnDate ? toDateKey(booking.returnDate) : "",
+            returnDateLabel: booking.returnDate ? formatDateLabel(booking.returnDate) : "",
             customerName: String(booking.customerName || "Customer"),
             packageName:
                 String(booking.packageName || "").trim() ||
@@ -966,6 +977,15 @@ function buildBookingForecast(bookings = [], { periodDays = 30 } = {}) {
             allocationCount: Array.isArray(booking.allocations)
                 ? booking.allocations.length
                 : 0,
+            bookingType: String(booking.bookingType || "").toLowerCase(),
+            rentals: (Array.isArray(booking.allocations) ? booking.allocations : [])
+                .filter((allocation) => allocation.itemType === "rental" || allocation.equipmentId)
+                .map((allocation) => ({
+                    equipmentId: Number(allocation.equipmentId || 0) || null,
+                    itemName: String(allocation.itemName || "").trim() || "Rental item",
+                    quantity: Math.max(0, toSafeNumber(allocation.quantity)),
+                }))
+                .filter((rental) => rental.quantity > 0),
         })),
         allocationSummary: {
             allocatedUnits,

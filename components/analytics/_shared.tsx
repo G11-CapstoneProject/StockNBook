@@ -111,6 +111,8 @@ type AnalyticsData = {
         change: Change;
         monthlyBookings: MonthlyPoint[];
         bookingTypes: { name: string; count: number }[];
+        /** What is inside each booking, per type (sent by the updated Analytics Lambda). */
+        bookingTypeContents?: { name: string; count: number; consumablesOnly: number; consumablesAndRentals: number; rentalsOnly: number; noItems: number }[];
         bookedItems: { name: string; units: number }[];
         totalBookedItemUnits: number;
     };
@@ -274,13 +276,142 @@ function SalesTab({ data, isOwner, onPickBranch }: { data: AnalyticsData; isOwne
                 ) : <Empty>No sales in this period.</Empty>}
             </Card>
 
+
+
             {isOwner && branchRows.length > 1 && (
-                <Card icon={<Store size={20} />} tone="blue" title="Sales by branch" sub="Each branch's share of sales. Click a branch to see only that branch.">
-                    <ShareBreakdown total={peso(branchTotal)} totalLabel="total sales" format={peso} pickLabel="Show only"
-                                    onPick={(key) => onPickBranch(Number(key))}
-                                    items={branchRows.map((b) => ({ key: String(b.branchId), name: b.branchName, value: b.totalSales }))} />
+                <Card
+                    icon={<Store size={20} />}
+                    title="Sales by branch"
+                    sub="Each branch's share of sales. Click a branch to see only that branch."
+                >
+                    <div style={{
+                        display: "flex",
+                        alignItems: "baseline",
+                        gap: 8,
+                        marginBottom: 12,
+                    }}>
+            <span style={{
+                fontSize: 26,
+                fontWeight: 700,
+                color: "#25153D",
+                lineHeight: 1.2,
+                fontVariantNumeric: "tabular-nums",
+            }}>
+                {peso(branchTotal)}
+            </span>
+
+                        <span style={{
+                            fontSize: 12,
+                            color: C.muted,
+                        }}>
+                total sales
+            </span>
+                    </div>
+
+                    <div style={{ overflowX: "auto" }}>
+                        <div style={{ minWidth: 480 }}>
+                            {branchRows.map((branch, index) => {
+                                const share = branchTotal > 0
+                                    ? (branch.totalSales / branchTotal) * 100
+                                    : 0;
+
+                                return (
+                                    <button
+                                        key={branch.branchId}
+                                        type="button"
+                                        onClick={() => onPickBranch(branch.branchId)}
+                                        title={`Show only ${branch.branchName}`}
+                                        aria-label={`Show only ${branch.branchName}, ${peso(branch.totalSales)}, ${Math.round(share)} percent of total sales`}
+                                        style={{
+                                            display: "grid",
+                                            gridTemplateColumns:
+                                                "minmax(100px, 20%) minmax(80px, 1fr) minmax(100px, 20%) 48px",
+                                            alignItems: "center",
+                                            gap: 14,
+                                            width: "100%",
+                                            minHeight: 40,
+                                            padding: "8px 4px",
+                                            margin: 0,
+                                            border: 0,
+                                            borderBottom:
+                                                index < branchRows.length - 1
+                                                    ? "1px solid #EEE7F3"
+                                                    : "none",
+                                            borderRadius: 0,
+                                            background: "transparent",
+                                            boxShadow: "none",
+                                            cursor: "pointer",
+                                            textAlign: "left",
+                                            fontFamily: "inherit",
+                                            boxSizing: "border-box",
+                                        }}
+                                    >
+                                        {/* Branch name */}
+                                        <span style={{
+                                            fontSize: 13,
+                                            fontWeight: 500,
+                                            color: "#2B174C",
+                                            lineHeight: 1.4,
+                                            overflowWrap: "anywhere",
+                                        }}>
+                                {branch.branchName}
+                            </span>
+
+                                        {/* Sales bar */}
+                                        <span
+                                            aria-hidden="true"
+                                            style={{
+                                                display: "block",
+                                                width: "100%",
+                                                height: 9,
+                                                background: "#E9DFF4",
+                                                borderRadius: 999,
+                                                overflow: "hidden",
+                                            }}
+                                        >
+                                <span style={{
+                                    display: "block",
+                                    height: "100%",
+                                    width: `${Math.min(100, Math.max(0, share))}%`,
+                                    background: "#6C3AD6",
+                                    borderRadius: 999,
+                                }} />
+                            </span>
+
+                                        {/* Sales amount */}
+                                        <span style={{
+                                            fontSize: 13,
+                                            fontWeight: 700,
+                                            color: "#25153D",
+                                            textAlign: "right",
+                                            whiteSpace: "nowrap",
+                                            fontVariantNumeric: "tabular-nums",
+                                        }}>
+                                {peso(branch.totalSales)}
+                            </span>
+
+                                        {/* Percentage */}
+                                        <span style={{
+                                            display: "block",
+                                            padding: "3px 0",
+                                            borderRadius: 999,
+                                            background: "#F0E9FF",
+                                            color: "#5A35A5",
+                                            fontSize: 11,
+                                            fontWeight: 600,
+                                            textAlign: "center",
+                                            lineHeight: "16px",
+                                        }}>
+                                {Math.round(share)}%
+                            </span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
                 </Card>
             )}
+
         </div>
     );
 }
@@ -328,9 +459,16 @@ function BookingsTab({ data }: { data: AnalyticsData }) {
         const name = /package/i.test(t.name) ? "Package" : "Custom";
         typeTotals.set(name, (typeTotals.get(name) || 0) + t.count);
     });
+    const contents = data.bookings.bookingTypeContents;
     const bookingTypes = [...typeTotals.entries()].map(([name, value]) => ({
-        name, value, detail: name === "Custom" ? "Includes rentals-only bookings" : undefined,
+        name, value, detail: !contents && name === "Custom" ? "Includes rentals-only bookings" : undefined,
     })).sort((a, b) => b.value - a.value);
+    // Same labels as the Bookings page.
+    const insideColumns = [
+        { key: "consumablesOnly", label: "Consumables only" },
+        { key: "consumablesAndRentals", label: "Consumables + Rentals" },
+        { key: "rentalsOnly", label: "Rentals only" },
+    ] as const;
     return (
         <div style={STACK}>
 
@@ -349,7 +487,42 @@ function BookingsTab({ data }: { data: AnalyticsData }) {
                 </Card>
                 <Card icon={<ListChecks size={20} />} tone="blue" title="Booking types" sub="Package or Custom (Build Your Own), the same two types as the Bookings page.">
                     {bookingTypes.length ? (
-                        <ShareBreakdown total={fmt(bookingTypes.reduce((sum, t) => sum + t.value, 0))} totalLabel="bookings" items={bookingTypes} />
+                        <>
+                            <ShareBreakdown total={fmt(bookingTypes.reduce((sum, t) => sum + t.value, 0))} totalLabel="bookings" items={bookingTypes} />
+                            {contents && contents.length > 0 && (
+                                <div style={{ marginTop: 14 }}>
+                                    <p style={{ margin: "0 0 4px", fontSize: 13, fontWeight: 600, color: C.ink }}>What&apos;s inside</p>
+                                    <div style={{ overflowX: "auto" }}>
+                                        <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 380 }}>
+                                            <thead>
+                                            <tr>
+                                                <th scope="col" style={{ textAlign: "left", padding: "8px 8px 8px 0", fontSize: 12, fontWeight: 600, color: C.muted }}>Type</th>
+                                                {insideColumns.map((c) => (
+                                                    <th key={c.key} scope="col" style={{ textAlign: "right", padding: "8px 0 8px 8px", fontSize: 12, fontWeight: 600, color: C.muted, whiteSpace: "nowrap" }}>{c.label}</th>
+                                                ))}
+                                            </tr>
+                                            </thead>
+                                            <tbody>
+                                            {contents.map((t) => (
+                                                <tr key={t.name}>
+                                                    <th scope="row" style={{ textAlign: "left", padding: "9px 8px 9px 0", fontSize: 13, fontWeight: 600, color: "#25153D", borderTop: `1px solid ${C.track}` }}>{t.name}</th>
+                                                    {insideColumns.map((c) => (
+                                                        <td key={c.key} style={{ textAlign: "right", padding: "9px 0 9px 8px", fontSize: 13, borderTop: `1px solid ${C.track}`,
+                                                            color: t[c.key] ? "#25153D" : C.muted, fontWeight: t[c.key] ? 600 : 400 }}>{t[c.key] ? fmt(t[c.key]) : "–"}</td>
+                                                    ))}
+                                                </tr>
+                                            ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                    {contents.some((t) => t.noItems > 0) && (
+                                        <p style={{ margin: "6px 0 0", fontSize: 12, color: C.muted }}>
+                                            {fmt(contents.reduce((sum, t) => sum + t.noItems, 0))} booking(s) have no items listed yet.
+                                        </p>
+                                    )}
+                                </div>
+                            )}
+                        </>
                     ) : <Empty>No bookings in this period.</Empty>}
                 </Card>
             </div>

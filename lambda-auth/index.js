@@ -1036,34 +1036,68 @@ async function selfAccountAction(connection, event, action, body, headers) {
     const storeId = Number(decoded.store_id);
     await authLock(connection, `account:${String(decoded.email).toLowerCase()}`);
     if (!(await isCurrentAccountSession(connection, decoded))) throw securityError(401, "Please sign in again.", "ACCOUNT_SESSION_INVALID");
-    const [rows] = await connection.execute("SELECT id, store_id, branch_id, full_name, email, role, auth_version FROM users WHERE id = ? AND store_id = ?", [id, storeId]);
+    const [rows] = await connection.execute("SELECT id, store_id, branch_id, full_name, email, phone, role, auth_version FROM users WHERE id = ? AND store_id = ?", [id, storeId]);
     const user = rows[0];
-    if (!user) throw securityError(401, "Please sign in again.", "ACCOUNT_SESSION_INVALID");
-    const profile = () => ({ full_name: user.full_name, email: user.email, role });
+    if (!user || String(user.role).toLowerCase() !== role) throw securityError(401, "Please sign in again.", "ACCOUNT_SESSION_INVALID");
+    // The mobile number is returned only to the signed-in account itself.
+    const profile = () => ({ full_name: user.full_name, email: user.email, phone: user.phone || "", role });
     if (action === "self_account_get") return respond(profile());
-    // Employee identity is business-managed; only owners may self-edit name/email.
-    if (["self_account_name", "self_account_email_request", "self_account_email_confirm"].includes(action) && (role !== "owner" || user.role !== "owner")) {
-        throw securityError(403, "Your name and email are managed by the business. Contact your administrator.", "ACCOUNT_IDENTITY_FORBIDDEN");
-    }
-    const audit = async label => connection.execute(`INSERT INTO employee_actions (store_id,branch_id,user_id,user_name,user_role,module,action,entity_type,entity_id) VALUES (?,?,?,?,?,'settings',?,'user',?)`, [storeId,user.branch_id,id,user.full_name,role,label,id]);
+    // ===== MY ACCOUNT: Owner, Manager and Staff edit their OWN details BEGIN =====
+    // Every action here changes only the account in the verified session (the
+    // ID comes from the JWT, never from the request body). The role is never
+    // changed. Name, mobile and email changes are recorded in Audit Logs, and
+    // an email change still needs the current password + a code sent to the
+    // new address, signs the user out, and notifies the old address.
+    const audit = async (label, details = null) => connection.execute(`INSERT INTO employee_actions (store_id,branch_id,user_id,user_name,user_role,module,action,entity_type,entity_id,details) VALUES (?,?,?,?,?,'settings',?,'user',?,?)`, [storeId,user.branch_id,id,user.full_name,role,label,id,details ? JSON.stringify(details) : null]);
     const guard = " WHERE id = ? AND store_id = ? AND role = ? AND status = 'active' AND auth_version = ? AND email = ?";
     const args = [id,storeId,role,user.auth_version,user.email];
-    const mutate = async (sql, values, label, after) => {
+    const mutate = async (sql, values, label, after, details = null) => {
         await connection.beginTransaction();
         try {
             const [result] = await connection.execute(sql + guard, [...values,...args]);
             if (result.affectedRows !== 1) throw securityError(409,"Account changed. Sign in again and retry.","ACCOUNT_CHANGED");
             if (after) await after();
-            await audit(label);
+            await audit(label, details);
             await connection.commit();
         } catch (error) { await connection.rollback(); if (error.code === 'ER_DUP_ENTRY') throw securityError(409,"Email is already in use.","EMAIL_IN_USE"); throw error; }
     };
+    // Audit Logs show only the last 4 digits / a masked email.
+    const maskPhone = value => value ? `*******${String(value).slice(-4)}` : null;
+    // Personal details: full name + mobile number. The action name is kept so
+    // the /api/auth route needs no change. "phone" is optional in the request.
     if (action === "self_account_name") {
         const name = typeof body.full_name === 'string' ? body.full_name.trim().replace(/\s+/g,' ') : '';
         if (!name || Array.from(name).length > 150 || /[\x00-\x1f\x7f]/.test(name)) throw securityError(400,"Enter a valid full name (up to 150 characters).","INVALID_NAME");
-        if (name !== user.full_name) await mutate("UPDATE users SET full_name = ?",[name],"Updated personal name");
-        return respond({ ...profile(), full_name: name, message: "Name updated." });
+        const phoneSent = Object.prototype.hasOwnProperty.call(body, "phone");
+        const rawPhone = phoneSent ? String(body.phone ?? "").trim() : "";
+        const phone = rawPhone ? normalizePhilippineMobile(rawPhone) : null;
+        if (rawPhone && !phone) throw securityError(400,"Enter a valid 11-digit Philippine mobile number starting with 09.","INVALID_PHONE");
+        // Signup and invitations require a mobile number, so it cannot be removed.
+        if (phoneSent && !rawPhone && user.phone) throw securityError(400,"Enter your mobile number. It cannot be left blank.","PHONE_REQUIRED");
+        const savedPhone = normalizePhilippineMobile(user.phone);
+        const nameChanged = name !== user.full_name;
+        const phoneChanged = Boolean(phone) && phone !== (savedPhone || user.phone);
+        // Same rule as signup/invitations: a mobile number cannot belong to
+        // accounts with different names, or twice in the same business.
+        const checkPhone = phoneChanged ? phone : (nameChanged ? savedPhone : null);
+        if (checkPhone) {
+            await authLock(connection, `phone:${checkPhone}`);
+            const conflict = await accountPhoneConflict(connection, checkPhone, name, phoneChanged ? storeId : null, id);
+            if (conflict) {
+                throw securityError(409, phoneChanged ? conflict.error : "Your mobile number is registered under a different name on another account. Change your mobile number too, or keep your current name.", conflict.code);
+            }
+        }
+        if (nameChanged || phoneChanged) {
+            const sets = [], values = [], details = {};
+            if (nameChanged) { sets.push("full_name = ?"); values.push(name); details.name = { from: user.full_name, to: name }; }
+            if (phoneChanged) { sets.push("phone = ?"); values.push(phone); details.phone = { from: maskPhone(user.phone), to: maskPhone(phone) }; }
+            const label = nameChanged && phoneChanged ? "Updated personal name and mobile number" : nameChanged ? "Updated personal name" : "Updated personal mobile number";
+            await mutate(`UPDATE users SET ${sets.join(", ")}`, values, label, null, details);
+        }
+        const message = nameChanged && phoneChanged ? "Name and mobile number updated." : nameChanged ? "Name updated." : phoneChanged ? "Mobile number updated." : "No changes to save.";
+        return respond({ ...profile(), full_name: name, phone: phoneChanged ? phone : (user.phone || ""), message });
     }
+    // ===== MY ACCOUNT: Owner, Manager and Staff edit their OWN details END =====
     const current = body.current_password;
     if (typeof current !== 'string' || !current || Buffer.byteLength(current,'utf8') > 72) throw securityError(400,"Enter your current password.","PASSWORD_REQUIRED");
     try {
@@ -1108,8 +1142,9 @@ async function selfAccountAction(connection, event, action, body, headers) {
         await mutate('UPDATE users SET email = ?, email_verified_at = UTC_TIMESTAMP(), auth_version = auth_version + 1',[newEmail],'Changed personal email',async () => {
             await connection.execute('UPDATE otp_codes SET verified_at = UTC_TIMESTAMP(), used_at = UTC_TIMESTAMP() WHERE id = ?',[record.id]);
             await invalidate();
-        });
-        await notify('StockNBook login email changed','<p>Your login email was changed. Contact your administrator if this was not you.</p>');
+        }, { email: { from: maskEmailAddress(user.email), to: maskEmailAddress(newEmail) } });
+        // user.email is still the OLD address here: tell its owner about the change.
+        await notify('StockNBook login email changed',`<p>The login email for your StockNBook account was changed to ${escapeHtml(maskEmailAddress(newEmail))}.</p><p>If you did not make this change, contact ${role === "owner" ? "StockNBook support" : "your store owner"} right away.</p>`);
         return respond({message:'Email updated. Please sign in with your new email.',sign_in_required:true});
     }
     throw securityError(400,'Unsupported account action.','INVALID_ACTION');
@@ -1319,6 +1354,23 @@ async function getManagerInviteRecord(connection, inviteToken) {
             permissions: effectiveEmployeePermissions(manager.permissions, "manager"),
         },
     };
+}
+
+async function getActivatedInviteAuthVersion(connection, { id, storeId, branchId, role, email, passwordHash }) {
+    const [rows] = await connection.execute(
+        `SELECT auth_version FROM users
+         WHERE id = ? AND store_id = ? AND branch_id = ?
+           AND role = ? AND email = ? AND status = 'active'
+           AND password_hash = ?
+             LIMIT 1`,
+        [id, storeId, branchId, role, email, passwordHash]
+    );
+    const authVersion = rows[0]?.auth_version;
+    const version = Number(authVersion);
+    if (authVersion == null || !Number.isSafeInteger(version) || version < 0) {
+        throw securityError(409, "Your account was activated, but a new session could not be created. Please log in with your new password.", "ACCOUNT_SESSION_INVALID");
+    }
+    return version;
 }
 
 async function requireVerifiedManagerInvite(connection, inviteToken, email) {
@@ -2601,9 +2653,13 @@ const dbPool = mysql.createPool({
 // Session revocation is enforced against existing users/platform_admins.auth_version.
 // Every newly issued account JWT includes this claim; tokens from prior builds
 // are intentionally rejected, so users must sign in once after deployment.
-async function isCurrentAccountSession(connection, decoded) {
+async function isCurrentAccountSession(connection, decoded, onRejected = () => {}) {
+    const reject = (reason) => {
+        onRejected(reason);
+        return false;
+    };
     const version = decoded?.auth_version;
-    if (!Number.isSafeInteger(version) || version < 0) return false;
+    if (!Number.isSafeInteger(version) || version < 0) return reject("invalid_auth_version_claim");
     const role = String(decoded?.role || "").trim().toLowerCase();
     if (role === "platform_admin") {
         const adminId = Number(decoded.platform_admin_id);
@@ -2616,22 +2672,27 @@ async function isCurrentAccountSession(connection, decoded) {
             Number(admin.auth_version) === version &&
             String(admin.email).toLowerCase() === String(decoded.email || "").toLowerCase();
     }
-    if (!["owner", "manager", "staff"].includes(role)) return false;
+    if (!["owner", "manager", "staff"].includes(role)) return reject("invalid_role");
     const accountId = Number(role === "owner" ? decoded.user_id :
         role === "manager" ? decoded.manager_id : decoded.staff_id);
     const storeId = Number(decoded.store_id);
     if (!Number.isSafeInteger(accountId) || accountId < 1 ||
-        !Number.isSafeInteger(storeId) || storeId < 1) return false;
+        !Number.isSafeInteger(storeId) || storeId < 1) return reject("invalid_account_or_store_id");
     const [rows] = await connection.execute(
         "SELECT auth_version, email, status, role, store_id, branch_id FROM users WHERE id = ? LIMIT 1", [accountId]);
     const user = rows[0];
-    if (!user || String(user.status).toLowerCase() !== "active" ||
-        String(user.role).toLowerCase() !== role ||
-        Number(user.store_id) !== storeId || Number(user.auth_version) !== version ||
-        String(user.email).toLowerCase() !== String(decoded.email || "").toLowerCase()) return false;
-    return role === "owner" ||
-        (Number.isSafeInteger(Number(decoded.branch_id)) &&
-            Number(decoded.branch_id) > 0 && Number(user.branch_id) === Number(decoded.branch_id));
+    if (!user) return reject("account_not_found");
+    if (String(user.status).toLowerCase() !== "active") return reject("account_not_active");
+    if (String(user.role).toLowerCase() !== role) return reject("account_role_mismatch");
+    if (Number(user.store_id) !== storeId) return reject("store_mismatch");
+    if (Number(user.auth_version) !== version) return reject("auth_version_mismatch");
+    if (String(user.email).toLowerCase() !== String(decoded.email || "").toLowerCase()) return reject("account_email_mismatch");
+    if (role !== "owner" &&
+        (!Number.isSafeInteger(Number(decoded.branch_id)) ||
+            Number(decoded.branch_id) <= 0 || Number(user.branch_id) !== Number(decoded.branch_id))) {
+        return reject("branch_mismatch");
+    }
+    return true;
 }
 
 function getBearerTokenFromEvent(event) {
@@ -3882,8 +3943,13 @@ module.exports.handler = async (event) => {
             let accountSession;
             try { accountSession = jwt.verify(presentedToken, JWT_SECRET, { algorithms: ["HS256"] }); }
             catch { throw securityError(401, "Your session has expired. Please log in again.", "ACCOUNT_SESSION_INVALID"); }
-            if (!(await isCurrentAccountSession(connection, accountSession))) {
-                securityEvent("revoked_session_rejected", { role: String(accountSession.role || "unknown") });
+            let rejectionReason = "account_state_mismatch";
+            if (!(await isCurrentAccountSession(connection, accountSession, reason => { rejectionReason = reason; }))) {
+                securityEvent("revoked_session_rejected", {
+                    role: String(accountSession.role || "unknown"),
+                    action: String(action || "unknown"),
+                    reason: rejectionReason,
+                });
                 throw securityError(401, "Your session has expired. Please log in again.", "ACCOUNT_SESSION_INVALID");
             }
         }
@@ -5580,6 +5646,17 @@ module.exports.handler = async (event) => {
                     ]
                 );
 
+                // Read the committed account version after activation. Never sign
+                // a session from the pending account's pre-activation snapshot.
+                const authVersion = await getActivatedInviteAuthVersion(connection, {
+                    id: manager.manager_id,
+                    storeId: manager.store_id,
+                    branchId: manager.branch_id,
+                    role: "manager",
+                    email: manager.manager_email,
+                    passwordHash: hashedPassword,
+                });
+
                 const sessionToken = jwt.sign(
                     {
                         manager_id: manager.manager_id,
@@ -5587,11 +5664,13 @@ module.exports.handler = async (event) => {
                         branch_id: manager.branch_id,
                         email: manager.manager_email,
                         role: "manager",
-                        auth_version: Number(manager.auth_version),
+                        auth_version: authVersion,
                     },
                     JWT_SECRET,
                     { expiresIn: "7d" }
                 );
+
+                securityEvent("invitation_dashboard_fix_v3", { role: "manager", outcome: "activation_complete" });
 
                 return {
                     statusCode: 200,
@@ -5617,7 +5696,7 @@ module.exports.handler = async (event) => {
                     statusCode: inviteError?.statusCode || 500,
                     headers,
                     body: JSON.stringify({
-                        ...(String(inviteError?.code || "").startsWith("POLICY_") ? { code: inviteError.code } : {}),
+                        ...(String(inviteError?.code || "").startsWith("POLICY_") || inviteError?.code === "ACCOUNT_SESSION_INVALID" ? { code: inviteError.code } : {}),
                         error:
                             inviteError?.message ||
                             "Unable to activate the manager account.",
@@ -6589,6 +6668,17 @@ module.exports.handler = async (event) => {
                     ]
                 );
 
+                // Read the committed account version after activation. Never sign
+                // a session from the pending account's pre-activation snapshot.
+                const authVersion = await getActivatedInviteAuthVersion(connection, {
+                    id: staff.staff_id,
+                    storeId: staff.store_id,
+                    branchId: staff.branch_id,
+                    role: "staff",
+                    email: staff.staff_email,
+                    passwordHash: hashedPassword,
+                });
+
                 const sessionToken = jwt.sign(
                     {
                         staff_id: staff.staff_id,
@@ -6597,11 +6687,13 @@ module.exports.handler = async (event) => {
                         branch_id: staff.branch_id,
                         email: staff.staff_email,
                         role: "staff",
-                        auth_version: Number(staff.auth_version),
+                        auth_version: authVersion,
                     },
                     JWT_SECRET,
                     { expiresIn: "7d" }
                 );
+
+                securityEvent("invitation_dashboard_fix_v3", { role: "staff", outcome: "activation_complete" });
 
                 return {
                     statusCode: 200,
@@ -6629,7 +6721,7 @@ module.exports.handler = async (event) => {
                     statusCode: inviteError?.statusCode || 500,
                     headers,
                     body: JSON.stringify({
-                        ...(String(inviteError?.code || "").startsWith("POLICY_") ? { code: inviteError.code } : {}),
+                        ...(String(inviteError?.code || "").startsWith("POLICY_") || inviteError?.code === "ACCOUNT_SESSION_INVALID" ? { code: inviteError.code } : {}),
                         error:
                             inviteError?.message ||
                             "Unable to activate the staff account.",

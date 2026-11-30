@@ -1,5 +1,5 @@
 import { CalendarDays, ChevronDown, Download, Package2, RefreshCw, Search, Truck, X } from "lucide-react";
-import { type FormEvent, type ReactNode, useEffect, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -1763,11 +1763,16 @@ export function PackageFormModal({
 export function usePackageForm(
     storeId: number | null,
     branchId: number | null,
-    onSuccess: () => Promise<void>
+    onSuccess: () => Promise<void>,
+    options?: {
+        confirmUpdate?: (packageName: string) => Promise<boolean>;
+        onUpdated?: (packageName: string) => void;
+    }
 ) {
     const [showForm, setShowForm] = useState(false);
     const [editingId, setEditingId] = useState<number | null>(null);
     const [submitting, setSubmitting] = useState(false);
+    const submitInFlight = useRef(false);
     const [error, setError] = useState("");
 
     const [name, setName] = useState("");
@@ -2034,6 +2039,7 @@ export function usePackageForm(
 
     async function handleSubmit(e: FormEvent<HTMLFormElement>) {
         e.preventDefault();
+        if (submitInFlight.current) return;
 
         if (!storeId) {
             setError("Missing store_id.");
@@ -2091,9 +2097,15 @@ export function usePackageForm(
             return;
         }
 
-        setSubmitting(true);
+        submitInFlight.current = true;
 
         try {
+            // Managers confirm only after the existing form validation passes.
+            if (editingId && options?.confirmUpdate &&
+                !(await options.confirmUpdate(name.trim()))) return;
+
+            setSubmitting(true);
+            setError("");
             const res = await fetch("/api/packages", {
                 method: "POST",
                 headers: {
@@ -2121,7 +2133,7 @@ export function usePackageForm(
 
             const data = await res.json();
 
-            if (!res.ok) {
+            if (!res.ok || data.success === false) {
                 setError(data.error || "Failed to save package.");
                 return;
             }
@@ -2129,18 +2141,25 @@ export function usePackageForm(
             await onSuccess();
             reset();
             setShowForm(false);
+            if (editingId) options?.onUpdated?.(name.trim());
         } catch {
             setError("Failed to save package. Please try again.");
         } finally {
+            submitInFlight.current = false;
             setSubmitting(false);
         }
     }
 
-    async function handleDelete(id: number) {
-        if (!confirm("Delete this package? This action cannot be undone.")) return;
+    async function handleDelete(id: number, options?: {
+        confirmed: boolean;
+        onError: (message: string) => void;
+    }) {
+        // The Manager has its own styled confirmation. Preserve other callers.
+        if (!options?.confirmed && !confirm("Delete this package? This action cannot be undone.")) return;
+        const reportError = options?.onError ?? ((message: string) => alert(message));
 
         if (!branchId) {
-            alert("Missing branch_id.");
+            reportError("Missing branch_id.");
             return;
         }
 
@@ -2158,14 +2177,15 @@ export function usePackageForm(
                 }),
             });
 
-            if (!res.ok) {
-                alert("Failed to delete package.");
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || data.success === false) {
+                reportError(data.error || "Failed to delete package.");
                 return;
             }
 
             return id;
         } catch {
-            alert("Failed to delete package.");
+            reportError("Failed to delete package. Please try again.");
         }
     }
 

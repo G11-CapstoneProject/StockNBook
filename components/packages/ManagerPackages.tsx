@@ -1,8 +1,8 @@
 "use client";
 
-import { Boxes, CheckCircle2, CircleOff, Download, RefreshCw, Search } from "lucide-react";
+import { Boxes, CheckCircle2, CircleOff, Download, RefreshCw, Search, XCircle } from "lucide-react";
 import { ModuleSkeleton } from "@/components/loading/ModuleSkeletons";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     getToken,
     downloadPackagesPdf,
@@ -39,6 +39,115 @@ function formatCurrentDateTime(value: Date) {
     return `${dateLabel} | ${timeLabel}`;
 }
 
+type PackageConfirmation = {
+    action: "edit" | "delete";
+    packageName: string;
+};
+
+type PackageToast = {
+    title: string;
+    message: string;
+    type: "success" | "error";
+};
+
+// Native dialog provides modal focus containment and Escape handling, styled
+// to match StockNBook rather than the browser's built-in confirmation prompt.
+function PackageConfirmationDialog({ confirmation, onResolve }: {
+    confirmation: PackageConfirmation;
+    onResolve: (confirmed: boolean) => void;
+}) {
+    const dialogRef = useRef<HTMLDialogElement>(null);
+    const isDelete = confirmation.action === "delete";
+
+    useEffect(() => {
+        const dialog = dialogRef.current;
+        if (!dialog) return;
+        dialog.showModal();
+        return () => { if (dialog.open) dialog.close(); };
+    }, []);
+
+    return (
+        <dialog
+            ref={dialogRef}
+            aria-labelledby="package-confirmation-title"
+            aria-describedby="package-confirmation-description"
+            onCancel={(event) => { event.preventDefault(); onResolve(false); }}
+            className="fixed inset-0 m-auto max-h-[90vh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-2xl border-0 bg-white p-5 font-sans shadow-xl backdrop:bg-black/40 backdrop:backdrop-blur-sm sm:p-6"
+        >
+            <div className="mb-3 flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                    <h3 id="package-confirmation-title" className="text-[19px] font-bold text-[#1A1220]">
+                        {isDelete ? "Delete Package" : "Update Package"}
+                    </h3>
+                    <p id="package-confirmation-description" className="mt-1 break-words text-sm text-[#6A5D6F]">
+                        {isDelete
+                            ? <>Are you sure you want to delete <span className="font-semibold text-[#1A1220]">{confirmation.packageName}</span>? This action cannot be undone.</>
+                            : "Are you sure you want to save this package?"}
+                    </p>
+                </div>
+                <button
+                    type="button"
+                    onClick={() => onResolve(false)}
+                    aria-label="Close package confirmation"
+                    className="shrink-0 text-[#9B8AAA] hover:text-[#1A1220]"
+                >
+                    ✕
+                </button>
+            </div>
+
+            <div className="mt-4 flex justify-end gap-2">
+                <button
+                    type="button"
+                    autoFocus
+                    onClick={() => onResolve(false)}
+                    className="rounded-xl border border-[#E6DDF0] bg-white px-4 py-2 text-sm font-medium text-[#6A5D6F] hover:bg-[#F7F1FF]"
+                >
+                    Cancel
+                </button>
+                <button
+                    type="button"
+                    onClick={() => onResolve(true)}
+                    className={`rounded-xl px-4 py-2 text-sm font-semibold text-white ${isDelete ? "bg-red-600 hover:bg-red-700" : "bg-[#2B174C] hover:bg-[#1B0D31]"}`}
+                >
+                    {isDelete ? "Delete Package" : "Update Package"}
+                </button>
+            </div>
+        </dialog>
+    );
+}
+
+// Match the Staff POS notification position, size, appearance, and timeout.
+function PackageNotification({ toast, onClose }: {
+    toast: PackageToast | null;
+    onClose: () => void;
+}) {
+    useEffect(() => {
+        if (!toast) return;
+        const timer = window.setTimeout(onClose, 5600);
+        return () => window.clearTimeout(timer);
+    }, [toast, onClose]);
+
+    if (!toast) return null;
+
+    const isError = toast.type === "error";
+    return (
+        <div role={isError ? "alert" : "status"} aria-live={isError ? "assertive" : "polite"}
+             className={`fixed bottom-5 right-5 z-[140] flex w-[min(360px,calc(100vw-2.5rem))] items-start gap-3 rounded-2xl border bg-white p-4 shadow-[0_18px_42px_rgba(43,23,76,0.22)] ${isError ? "border-[#F3C4C4]" : "border-[#BCE8CA]"}`}>
+            <span className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${isError ? "bg-[#FEECEC] text-red-600" : "bg-[#E5F8EC] text-[#23834A]"}`}>
+                {isError ? <XCircle size={20} strokeWidth={2.4} /> : <CheckCircle2 size={20} strokeWidth={2.4} />}
+            </span>
+            <div className="min-w-0 flex-1">
+                <p className="text-sm font-bold text-[#1A1220]">{toast.title}</p>
+                <p className="mt-0.5 break-words text-xs leading-5 text-[#6A5D6F]">{toast.message}</p>
+            </div>
+            <button type="button" onClick={onClose} aria-label="Dismiss notification"
+                    className="shrink-0 text-lg leading-none text-[#9B8AAA] transition hover:text-[#2B174C]">
+                ×
+            </button>
+        </div>
+    );
+}
+
 export default function ManagerPackages() {
     const [branchName, setBranchName] = useState("Branch");
     const [storeId, setStoreId] = useState<number | null>(null);
@@ -53,9 +162,42 @@ export default function ManagerPackages() {
     const [error, setError] = useState("");
     const [currentDateTime, setCurrentDateTime] = useState<Date | null>(null);
     const [isRefreshing, setIsRefreshing] = useState(false);
+    const [confirmation, setConfirmation] = useState<PackageConfirmation | null>(null);
+    const [toast, setToast] = useState<PackageToast | null>(null);
+    const confirmResolver = useRef<((confirmed: boolean) => void) | null>(null);
+    const deleteInFlight = useRef(false);
+
+    const closeToast = useCallback(() => setToast(null), []);
+
+    function requestConfirmation(action: PackageConfirmation["action"], packageName: string) {
+        if (confirmResolver.current) return Promise.resolve(false);
+        return new Promise<boolean>((resolve) => {
+            confirmResolver.current = resolve;
+            setConfirmation({ action, packageName });
+        });
+    }
+
+    function resolveConfirmation(confirmed: boolean) {
+        const resolve = confirmResolver.current;
+        confirmResolver.current = null;
+        setConfirmation(null);
+        resolve?.(confirmed);
+    }
+
+    useEffect(() => () => {
+        confirmResolver.current?.(false);
+        confirmResolver.current = null;
+    }, []);
 
     const form = usePackageForm(storeId, branchId, async () => {
         if (branchId) await fetchPackages(branchId);
+    }, {
+        confirmUpdate: (packageName) => requestConfirmation("edit", packageName),
+        onUpdated: (packageName) => setToast({
+            type: "success",
+            title: "Package updated",
+            message: `${formatText(packageName)} was updated successfully.`,
+        }),
     });
 
     const packageProducts = useMemo(
@@ -161,11 +303,32 @@ export default function ManagerPackages() {
         }
     }
 
-    async function handleDelete(id: number) {
-        const deletedId = await form.handleDelete(id);
+    async function handleDelete(pkg: PackageItem) {
+        if (deleteInFlight.current) return;
+        deleteInFlight.current = true;
+        const packageName = formatText(pkg.name);
 
-        if (deletedId) {
-            setPackages((prev) => prev.filter((pkg) => pkg.id !== deletedId));
+        try {
+            if (!(await requestConfirmation("delete", packageName))) return;
+            const deletedId = await form.handleDelete(pkg.id, {
+                confirmed: true,
+                onError: (message) => setToast({
+                    type: "error",
+                    title: "Unable to delete package",
+                    message,
+                }),
+            });
+
+            if (deletedId) {
+                setPackages((prev) => prev.filter((item) => item.id !== deletedId));
+                setToast({
+                    type: "success",
+                    title: "Package deleted",
+                    message: `${packageName} was deleted successfully.`,
+                });
+            }
+        } finally {
+            deleteInFlight.current = false;
         }
     }
 
@@ -339,7 +502,7 @@ export default function ManagerPackages() {
                                             canManage
                                             branchName={branchName}
                                             onEdit={() => form.openEdit(pkg)}
-                                            onDelete={() => handleDelete(pkg.id)}
+                                            onDelete={() => void handleDelete(pkg)}
                                         />
                                     ))}
                                 </div>
@@ -387,10 +550,19 @@ export default function ManagerPackages() {
                 onRemoveInclusion={form.removeInclusion}
                 onSubmit={form.handleSubmit}
                 onClose={() => {
+                    if (form.submitting) return;
                     form.reset();
                     form.setShowForm(false);
                 }}
             />
+
+            {confirmation && (
+                <PackageConfirmationDialog
+                    confirmation={confirmation}
+                    onResolve={resolveConfirmation}
+                />
+            )}
+            <PackageNotification toast={toast} onClose={closeToast} />
         </>
     );
 }

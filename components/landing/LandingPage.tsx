@@ -555,7 +555,6 @@ const INTRO_PRELOAD_SCRIPT = [
  */
 const LANDING_ANIMATION_STYLES = `
 .snb-intro,
-.snb-skip-intro,
 .snb-screen,
 .snb-intro-clock {
     display: none;
@@ -690,11 +689,6 @@ main[data-snb-intro="short"] .snb-intro {
 
 main[data-snb-intro="play"] .snb-nav-brand {
     animation: snbAppear 1ms linear 1620ms both;
-}
-
-main[data-snb-intro="play"] .snb-skip-intro {
-    display: inline-flex;
-    animation: snbSkipLife ${INTRO_TOTAL_MS}ms linear both;
 }
 
 /* ---------- Scene 3: homepage reveal ---------- */
@@ -1123,7 +1117,6 @@ main[data-snb-intro="short"] .snb-in-card {
 
 @media (prefers-reduced-motion: reduce) {
     .snb-intro,
-    .snb-skip-intro,
     .snb-screen {
         display: none !important;
     }
@@ -1151,7 +1144,6 @@ main[data-snb-intro="short"] .snb-in-card {
 
 @media print {
     .snb-intro,
-    .snb-skip-intro,
     .snb-screen {
         display: none !important;
     }
@@ -1216,13 +1208,6 @@ main[data-snb-intro="short"] .snb-in-card {
 @keyframes snbAppear {
     from { opacity: 0; }
     to { opacity: 1; }
-}
-
-@keyframes snbSkipLife {
-    0%, 8% { opacity: 0; }
-    17% { opacity: 1; }
-    92% { opacity: 1; visibility: visible; }
-    100% { opacity: 0; visibility: hidden; }
 }
 
 @keyframes snbNavIn {
@@ -1506,10 +1491,6 @@ export default function LandingPage({
     const finishIntro = useCallback(() => {
         setIntroPhase("done");
     }, []);
-
-    const handleSkipIntro = () => {
-        finishIntro();
-    };
 
     const handleIntroAnimationEnd = (event: ReactAnimationEvent<HTMLElement>) => {
         // elapsedTime is 0 when an animation is rewound past its start (for
@@ -2105,16 +2086,6 @@ export default function LandingPage({
                         </div>
                     </div>
 
-                    {introPhase === "play" && (
-                        <button
-                            type="button"
-                            onClick={handleSkipIntro}
-                            className="snb-skip-intro fixed bottom-5 right-5 z-[130] items-center gap-1.5 rounded-full border border-white/20 bg-[#1D1031]/55 px-4 py-2 text-xs font-medium tracking-wide text-white/80 shadow-[0_8px_24px_rgba(0,0,0,0.25)] backdrop-blur-md transition-colors hover:border-[#F5E8C0]/60 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F1C85C]/70 sm:bottom-6 sm:right-6"
-                        >
-                            Skip intro
-                            <ArrowRight className="h-3.5 w-3.5" />
-                        </button>
-                    )}
                 </>
             )}
 

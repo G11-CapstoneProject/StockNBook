@@ -560,23 +560,98 @@ function AcceptStaffInviteContent() {
             setDetails(data);
             setCurrentStep(5);
 
-            sessionStorage.setItem("token", data.token);
-            sessionStorage.setItem("role", "staff");
-            sessionStorage.setItem("staff_id", String(data.staff_id));
-            sessionStorage.setItem("staff_name", data.staff_name);
-            sessionStorage.setItem("staff_email", data.staff_email);
-            sessionStorage.setItem("store_id", String(data.store_id));
-            sessionStorage.setItem("store_name", data.store_name);
-            sessionStorage.setItem("branch_id", String(data.branch_id));
-            sessionStorage.setItem("branch_name", data.branch_name);
-            sessionStorage.setItem("permissions", JSON.stringify(data.permissions || {}));
-            sessionStorage.setItem("isLoggedIn", "true");
+            // As on ordinary login, discard any credentials from the previous account.
+            sessionStorage.clear();
+            localStorage.removeItem("token");
         } catch (activateError) {
             setError(
                 activateError instanceof Error
                     ? activateError.message
                     : "Unable to activate your staff account."
             );
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
+    const handleGoToDashboard = async () => {
+        if (!activation || submitting) return;
+
+        setError("");
+        setSubmitting(true);
+
+        try {
+            // Sign in with the newly created password through the same endpoint
+            // as the regular login modal. Do not reuse the activation response token.
+            const loginResponse = await fetch("/api/auth", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                cache: "no-store",
+                body: JSON.stringify({
+                    action: "login",
+                    email: activation.staff_email,
+                    password,
+                }),
+            });
+            const login = await loginResponse.json();
+
+            if (!loginResponse.ok || typeof login.token !== "string" || !login.token) {
+                throw new Error(login.error || "Your account is active, but sign-in failed. Please try again.");
+            }
+            if (login.role !== "staff" ||
+                String(login.staff_id) !== String(activation.staff_id) ||
+                String(login.store_id) !== String(activation.store_id) ||
+                String(login.branch_id) !== String(activation.branch_id)) {
+                throw new Error("Your account assignment has changed. Please sign in again.");
+            }
+
+            const token = login.token;
+            const response = await fetch("/api/current-user?refresh=1", {
+                method: "GET",
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                    Accept: "application/json",
+                },
+                cache: "no-store",
+            });
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.error || "Your account is active, but the new session could not be verified. Please try again.");
+            }
+            if (data.role !== "staff" ||
+                String(data.staff_id) !== String(activation.staff_id) ||
+                String(data.store_id) !== String(activation.store_id) ||
+                String(data.branch_id) !== String(activation.branch_id)) {
+                throw new Error("Unable to verify your staff account assignment. Please sign in again.");
+            }
+
+            // Match the existing login session format using the server-verified identity.
+            sessionStorage.clear();
+            localStorage.removeItem("token");
+            sessionStorage.setItem("token", token);
+            sessionStorage.setItem("role", "staff");
+            sessionStorage.setItem("staff_id", String(data.staff_id));
+            sessionStorage.setItem("staff_name", data.staff_name || "");
+            sessionStorage.setItem("staff_email", data.staff_email || "");
+            sessionStorage.setItem("store_id", String(data.store_id));
+            sessionStorage.setItem("store_name", data.store_name || "");
+            if (data.store_slug) {
+                sessionStorage.setItem("store_slug", data.store_slug);
+            }
+            sessionStorage.setItem("branch_id", String(data.branch_id));
+            sessionStorage.setItem("branch_name", data.branch_name || "");
+            sessionStorage.setItem("permissions", JSON.stringify(data.permissions || {}));
+            sessionStorage.setItem("packages_manage", String(Boolean(data.permissions?.packages_manage)));
+            sessionStorage.setItem("isLoggedIn", "true");
+
+            // A fresh document discards any old dashboard React state or
+            // in-flight client navigation. sessionStorage survives this same-tab load.
+            window.location.replace("/dashboard");
+        } catch (dashboardError) {
+            setError(dashboardError instanceof Error
+                ? dashboardError.message
+                : "Unable to open your dashboard. Please try again.");
         } finally {
             setSubmitting(false);
         }
@@ -665,13 +740,20 @@ function AcceptStaffInviteContent() {
 
                     <button
                         type="button"
-                        onClick={() => router.replace("/dashboard")}
+                        onClick={handleGoToDashboard}
+                        disabled={submitting}
                         className="mt-6 flex w-full items-center justify-center gap-3 rounded-xl bg-gradient-to-r from-[#2D1B4E] to-[#3D2560] px-5 py-4 font-bold text-white shadow-lg shadow-[#2D1B4E]/20"
                     >
                         <LayoutDashboard className="h-5 w-5" />
-                        Go to Dashboard
+                        {submitting ? "Opening dashboard…" : "Go to Dashboard"}
                         <ArrowRight className="h-5 w-5" />
                     </button>
+
+                    {error && (
+                        <p role="alert" className="mt-3 text-center text-sm font-medium text-red-600">
+                            {error}
+                        </p>
+                    )}
 
                     {activation?.message && (
                         <p className="mt-3 text-center text-xs text-[#81758C]">

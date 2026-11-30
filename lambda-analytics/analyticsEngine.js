@@ -695,6 +695,32 @@ function buildBookingAnalytics(
         currentBookingIds.has(String(row.bookingId))
     );
 
+    // What is inside each booking, the same labels as the Bookings page:
+    // Consumables only / Consumables + Rentals / Rentals only. Only two types are shown
+    // (Package or Custom); older "rental" bookings are Custom bookings with only rentals.
+    const insideByBooking = new Map();
+    bookingItems.forEach(row => {
+        const key = String(row.bookingId);
+        const inside = insideByBooking.get(key) || { consumables: false, rentals: false };
+        if (row.category === "Rental equipment") inside.rentals = true;
+        else inside.consumables = true;
+        insideByBooking.set(key, inside);
+    });
+    const contentsByType = new Map();
+    current.forEach(row => {
+        const name = /package/i.test(String(row.bookingType || "")) ? "Package" : "Custom";
+        const entry = contentsByType.get(name) || {
+            name, count: 0, consumablesOnly: 0, consumablesAndRentals: 0, rentalsOnly: 0, noItems: 0,
+        };
+        const inside = insideByBooking.get(String(row.bookingId));
+        entry.count += 1;
+        if (!inside) entry.noItems += 1;
+        else if (inside.consumables && inside.rentals) entry.consumablesAndRentals += 1;
+        else if (inside.rentals) entry.rentalsOnly += 1;
+        else entry.consumablesOnly += 1;
+        contentsByType.set(name, entry);
+    });
+
     const itemDemand = groupSum(
         bookingItems,
         row => normalizeText(row.productName) ||
@@ -723,6 +749,8 @@ function buildBookingAnalytics(
                 name,
                 count,
             }))
+            .sort((a, b) => b.count - a.count),
+        bookingTypeContents: Array.from(contentsByType.values())
             .sort((a, b) => b.count - a.count),
         bookedItems: Array.from(itemDemand.entries())
             .map(([name, units]) => ({

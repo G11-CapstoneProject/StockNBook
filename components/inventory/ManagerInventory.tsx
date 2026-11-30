@@ -286,6 +286,14 @@ type ProductDeletionActivityRecord = {
     productNumber?: string | null;
 };
 
+type BookingStockActivityRecord = {
+    id: number;
+    recordedAt: string;
+    productName: string;
+    quantity: number;
+    bookingReference: string;
+};
+
 type RecentStockMovement = {
     id: string;
     productId: string;
@@ -294,7 +302,7 @@ type RecentStockMovement = {
     date: Date | null;
     hasRecordedTime?: boolean;
     movement: "Stock In" | "Stock Out" | "Disposed";
-    source: "Added" | "Restock" | "POS Sale" | "Expired Disposal" | "Product Deletion";
+    source: "Added" | "Restock" | "POS Sale" | "Expired Disposal" | "Product Deletion" | "Booking";
     referenceNumber?: string;
 };
 
@@ -763,6 +771,7 @@ function buildRecentStockMovements({
                                        branchId,
                                        disposalRecords,
                                        deletionRecords,
+                                       bookingRecords,
                                    }: {
     salesMovements: SalesMovement[];
     restockRecords: RestockHistoryRecord[];
@@ -770,6 +779,7 @@ function buildRecentStockMovements({
     branchId?: number;
     disposalRecords: ExpiredDisposalActivityRecord[];
     deletionRecords: ProductDeletionActivityRecord[];
+    bookingRecords: BookingStockActivityRecord[];
 }) {
     // Added and restocked stock both come from the recorded stock-in movements,
     // one row per product or variant, so each stock-in appears exactly once.
@@ -793,7 +803,19 @@ function buildRecentStockMovements({
         })
     );
 
+    const bookingMovements: RecentStockMovement[] = bookingRecords.map<RecentStockMovement>(record => ({
+        id: `booking-stock-${record.id}`,
+        productId: "",
+        productName: record.productName,
+        quantity: Number(record.quantity),
+        date: parseStockActivityDateTime(record.recordedAt),
+        movement: "Stock Out",
+        source: "Booking",
+        referenceNumber: record.bookingReference,
+    })).filter(record => record.quantity > 0);
+
     return [
+        ...bookingMovements,
         ...restockMovements,
         ...stockOutMovements,
         ...buildExpiredDisposalMovements(disposalRecords),
@@ -1652,6 +1674,7 @@ export default function ManagerInventory() {
         RestockHistoryRecord[]
     >([]);
     const [expiredDisposalActivity, setExpiredDisposalActivity] = React.useState<ExpiredDisposalActivityRecord[]>([]);
+    const [bookingStockActivity, setBookingStockActivity] = React.useState<BookingStockActivityRecord[]>([]);
     const [productDeletionActivity, setProductDeletionActivity] = React.useState<ProductDeletionActivityRecord[]>([]);
     const [inventoryEmployeeActions, setInventoryEmployeeActions] =
         React.useState<InventoryEmployeeAction[]>([]);
@@ -1940,7 +1963,7 @@ export default function ManagerInventory() {
         const loadExpiredDisposals = async () => {
             const token = sessionStorage.getItem("token");
             if (!token || !Number.isSafeInteger(managerBranchId) || managerBranchId <= 0) {
-                if (!cancelled) { setExpiredDisposalActivity([]); setProductDeletionActivity([]); }
+                if (!cancelled) { setExpiredDisposalActivity([]); setProductDeletionActivity([]); setBookingStockActivity([]); }
                 return;
             }
             try {
@@ -1955,6 +1978,7 @@ export default function ManagerInventory() {
                     throw new Error(result.error || "Unable to load expired-stock disposal activity.");
                 }
                 if (!cancelled) {
+                    setBookingStockActivity(Array.isArray(result.bookingMovements) ? result.bookingMovements : []);
                     setExpiredDisposalActivity(result.disposals);
                     setProductDeletionActivity(Array.isArray(result.deletionMovements) ? result.deletionMovements : []);
                 }
@@ -1963,8 +1987,18 @@ export default function ManagerInventory() {
                 // Keep previously loaded rows when a background refresh fails.
             }
         };
+        setBookingStockActivity([]);
         void loadExpiredDisposals();
-        return () => { cancelled = true; };
+        const timer = window.setInterval(() => {
+            if (document.visibilityState === "visible") void loadExpiredDisposals();
+        }, 30_000);
+        const refreshOnFocus = () => { void loadExpiredDisposals(); };
+        window.addEventListener("focus", refreshOnFocus);
+        return () => {
+            cancelled = true;
+            window.clearInterval(timer);
+            window.removeEventListener("focus", refreshOnFocus);
+        };
     }, [managerBranchId, stockActivityRefreshKey]);
 
     React.useEffect(() => {
@@ -2146,11 +2180,13 @@ export default function ManagerInventory() {
             branchId: managerBranchId,
             disposalRecords: expiredDisposalActivity,
             deletionRecords: productDeletionActivity,
+            bookingRecords: bookingStockActivity,
         });
     }, [
         inventoryEmployeeActions,
         expiredDisposalActivity,
         productDeletionActivity,
+        bookingStockActivity,
         managerBranchId,
         recentSales.movements,
         restockHistory,

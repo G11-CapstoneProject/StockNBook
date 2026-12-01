@@ -166,6 +166,7 @@ export default function AuthModal({
     const [confirmPassword, setConfirmPassword] = useState("");
     const [loading, setLoading] = useState(false);
     const [loginError, setLoginError] = useState("");
+    const [loginErrorField, setLoginErrorField] = useState<"email" | "password">("password");
     const [signupError, setSignupError] = useState("");
     const [signupFieldErrors, setSignupFieldErrors] = useState<{
         store_name?: string; email?: string; phone?: string; confirm_password?: string;
@@ -497,6 +498,7 @@ export default function AuthModal({
         }
 
         setLoginError("");
+        setLoginErrorField("password");
         const submittedEmail = email.trim().toLowerCase();
         loginEmailRef.current = submittedEmail;
         setLoading(true);
@@ -531,9 +533,18 @@ export default function AuthModal({
                     });
                 } else {
                     setLoginLockNotice(null);
-                    setLoginError(data.error === "Invalid email or password." || data.code === "AUTH_FAILED"
-                        ? "Invalid email or password. Try again."
-                        : data.error || "Authentication failed.");
+                    if (data.code === "EMAIL_NOT_FOUND") {
+                        setLoginErrorField("email");
+                        setLoginError("No account found with this email address.");
+                    } else if (data.code === "INVALID_PASSWORD") {
+                        setLoginErrorField("password");
+                        setLoginError("Invalid password. Please try again.");
+                    } else {
+                        setLoginErrorField("password");
+                        setLoginError(data.error === "Invalid email or password." || data.code === "AUTH_FAILED"
+                            ? "Invalid email or password. Try again."
+                            : data.error || "Authentication failed.");
+                    }
                 }
                 return;
             }
@@ -1142,6 +1153,9 @@ export default function AuthModal({
                                     label="Email address"
                                     placeholder="you@yourbusiness.com"
                                     value={email}
+                                    errorMessage={loginErrorField === "email" && loginError ? (
+                                        <p role="alert" className="mt-1.5 text-left text-sm text-red-600">{loginError}</p>
+                                    ) : null}
                                     onChange={value => {
                                         const normalized = value.trim().toLowerCase();
                                         if (normalized !== email.trim().toLowerCase()) {
@@ -1179,14 +1193,17 @@ export default function AuthModal({
                                                         : "Contact your administrator for account recovery."}
                                                 </p>
                                             )}
-                                            {loginError && <p role="alert" className="mt-1">{loginError}</p>}
+                                            {loginErrorField === "password" && loginError && <p role="alert" className="mt-1">{loginError}</p>}
                                         </div>
-                                    ) : loginError ? <p role="alert" className="mt-1.5 text-left text-sm text-red-600">{loginError}</p> : null}
+                                    ) : loginErrorField === "password" && loginError ? <p role="alert" className="mt-1.5 text-left text-sm text-red-600">{loginError}</p> : null}
                                     label="Password"
                                     placeholder="Enter your password"
                                     type="password"
                                     value={password}
-                                    onChange={setPassword}
+                                    onChange={value => {
+                                        if (loginErrorField === "password") setLoginError("");
+                                        setPassword(value);
+                                    }}
                                     icon={
                                         <Lock className="h-5 w-5 text-[#7A6E88]" />
                                     }

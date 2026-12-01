@@ -963,7 +963,7 @@ function accountLockedError(account, table, lockoutCount, retryAfter) {
         Boolean(account.email_verified_at && account.password_hash);
     return error;
 }
-async function authenticateAccount(connection, table, email, password) {
+async function authenticateAccount(connection, table, email, password, detailedLoginErrors = false) {
     if (!["users", "platform_admins"].includes(table)) throw new Error("Invalid account table");
     const normalized = String(email || "").trim().toLowerCase();
     await authLock(connection, `account:${normalized}`);
@@ -1010,7 +1010,9 @@ async function authenticateAccount(connection, table, email, password) {
             }
             throw accountLockedError(account, table, nextLockouts, minutes * 60);
         }
-        throw securityError(401, AUTH_INVALID, "AUTH_FAILED");
+        throw detailedLoginErrors
+            ? securityError(401, "Invalid password. Please try again.", "INVALID_PASSWORD")
+            : securityError(401, AUTH_INVALID, "AUTH_FAILED");
     }
     await connection.execute(`UPDATE ${table} SET failed_login_attempts = 0, first_failed_login_at = NULL, locked_until = NULL${table === "users" ? ", last_login_at = UTC_TIMESTAMP()" : ""} WHERE id = ?`, [account.id]);
     securityEvent("login_succeeded", fields);
@@ -3964,15 +3966,16 @@ module.exports.handler = async (event) => {
         if (action === "login" || action === "platform_admin_login") {
             if (typeof email !== "string" || !email || email.length > 255 || typeof password !== "string" || !password || Buffer.byteLength(password, "utf8") > 1024)
                 throw securityError(401, AUTH_INVALID, "AUTH_FAILED");
-            authenticatedAccount = await authenticateAccount(connection, "platform_admins", email, password);
+            authenticatedAccount = await authenticateAccount(connection, "platform_admins", email, password, true);
             if (authenticatedAccount) action = "platform_admin_login";
-            else if (action === "login") authenticatedAccount = await authenticateAccount(connection, "users", email, password);
+            else if (action === "login") authenticatedAccount = await authenticateAccount(connection, "users", email, password, true);
             if (!authenticatedAccount) {
                 // A dummy bcrypt check reduces registration timing differences; no fake account records.
                 await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
-                // Keep the same public response for nonexistent email and wrong password.
+                // Explicit login feedback distinguishes unknown emails from wrong passwords.
+                // This intentionally reveals account existence; keep the existing security controls.
                 securityEvent("login_failed_unknown", { outcome: "invalid_credentials" });
-                throw securityError(401, AUTH_INVALID, "AUTH_FAILED");
+                throw securityError(401, "No account found with this email address.", "EMAIL_NOT_FOUND");
             }
         }
 

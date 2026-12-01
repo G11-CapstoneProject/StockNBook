@@ -40,7 +40,7 @@ function formatCurrentDateTime(value: Date) {
 }
 
 type PackageConfirmation = {
-    action: "edit" | "delete";
+    action: "add" | "edit" | "delete";
     packageName: string;
 };
 
@@ -58,6 +58,7 @@ function PackageConfirmationDialog({ confirmation, onResolve }: {
 }) {
     const dialogRef = useRef<HTMLDialogElement>(null);
     const isDelete = confirmation.action === "delete";
+    const isAdd = confirmation.action === "add";
 
     useEffect(() => {
         const dialog = dialogRef.current;
@@ -77,12 +78,12 @@ function PackageConfirmationDialog({ confirmation, onResolve }: {
             <div className="mb-3 flex items-start justify-between gap-4">
                 <div className="min-w-0">
                     <h3 id="package-confirmation-title" className="text-[19px] font-bold text-[#1A1220]">
-                        {isDelete ? "Delete Package" : "Update Package"}
+                        {isDelete ? "Delete Package" : isAdd ? "Add Package" : "Update Package"}
                     </h3>
                     <p id="package-confirmation-description" className="mt-1 break-words text-sm text-[#6A5D6F]">
                         {isDelete
                             ? <>Are you sure you want to delete <span className="font-semibold text-[#1A1220]">{confirmation.packageName}</span>? This action cannot be undone.</>
-                            : "Are you sure you want to save this package?"}
+                            : isAdd ? "Are you sure you want to add this package?" : "Are you sure you want to save this package?"}
                     </p>
                 </div>
                 <button
@@ -109,7 +110,7 @@ function PackageConfirmationDialog({ confirmation, onResolve }: {
                     onClick={() => onResolve(true)}
                     className={`rounded-xl px-4 py-2 text-sm font-semibold text-white ${isDelete ? "bg-red-600 hover:bg-red-700" : "bg-[#2B174C] hover:bg-[#1B0D31]"}`}
                 >
-                    {isDelete ? "Delete Package" : "Update Package"}
+                    {isDelete ? "Delete Package" : isAdd ? "Add Package" : "Update Package"}
                 </button>
             </div>
         </dialog>
@@ -192,6 +193,12 @@ export default function ManagerPackages() {
     const form = usePackageForm(storeId, branchId, async () => {
         if (branchId) await fetchPackages(branchId);
     }, {
+        confirmCreate: (packageName) => requestConfirmation("add", packageName),
+        onCreated: (packageName) => setToast({
+            type: "success",
+            title: "Package added",
+            message: `${formatText(packageName)} was added successfully.`,
+        }),
         confirmUpdate: (packageName) => requestConfirmation("edit", packageName),
         onUpdated: (packageName) => setToast({
             type: "success",

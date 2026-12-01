@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import {
     useRentalInventory, availableNow, hasRentalStockDiscrepancy,
-    type RentalEquipment, type RentalActivity, type RentalMaintenanceRecord,
+    type RentalEquipment, type RentalMaintenanceRecord,
     type RentalMaintenanceHistory, type RentalPendingInspection, type RentalMissingReport,
     type RentalMutation, type RentalSummary, type RentalImportRow, type RentalPurchaseDetails,
     type RentalPricingMethod,
@@ -39,8 +39,8 @@ function RentalInventoryFilterSelect({ containerClassName = "", className = "", 
     );
 }
 
-// Inclusive YYYY-MM-DD date range used by the Rental Stock Activity and
-// Equipment Condition & Monitoring "Date range" filters.
+// Inclusive YYYY-MM-DD date range used by the
+// Equipment Condition & Monitoring "Date range" filter.
 function isValidInventoryDateRange(start: string, end: string) {
     return /^\d{4}-\d{2}-\d{2}$/.test(start) && /^\d{4}-\d{2}-\d{2}$/.test(end) && start <= end;
 }
@@ -72,15 +72,6 @@ function InventoryDateRangeFields({ label, start, end, onStartChange, onEndChang
     );
 }
 
-// Only actual rental receipts, booking-linked returns/replacements, releases and
-// equipment deletion belong in the Stock In / Stock Out table.
-function rentalActivityDirection(record: RentalActivity): "in" | "out" | "other" {
-    if (["received", "returned", "missing_replaced"].includes(record.type)) return "in";
-    if (record.type === "rented_out" || (record.type === "adjustment" &&
-        /^Equipment retired:/.test(record.description || ""))) return "out";
-    return "other";
-}
-
 // The manager manages physical equipment and maintenance, not checkout/return
 // transactions. Staff's booking workflow is the authority for rentals/returns.
 export default function ManagerRentalInventory({ branchId }: { branchId?: number }) {
@@ -93,10 +84,6 @@ export default function ManagerRentalInventory({ branchId }: { branchId?: number
     const [search, setSearch] = React.useState("");
     const [category, setCategory] = React.useState("All Categories");
     const [status, setStatus] = React.useState("All Status");
-    const [activityDateFilter, setActivityDateFilter] = React.useState<"today" | "all" | "range">("today");
-    const [activityStartDate, setActivityStartDate] = React.useState("");
-    const [activityEndDate, setActivityEndDate] = React.useState("");
-    const [activityDirection, setActivityDirection] = React.useState<"all" | "in" | "out">("all");
     const [dialog, setDialog] = React.useState<{
         mode: "add" | "edit" | "receive" | "maintenance" | "review" | "correct";
         item: RentalEquipment | null;
@@ -125,33 +112,8 @@ export default function ManagerRentalInventory({ branchId }: { branchId?: number
     const [datesError, setDatesError] = React.useState("");
 
     const categories = rental.categories;
-    // The equipment list search also narrows the activity and condition panels and their exports.
+    // The equipment list search also narrows the condition panel and its export.
     const searchQuery = search.trim().toLowerCase();
-    // Filter the branch-scoped recent activity that is actually returned by the API.
-    // The backend limits this feed, so "All loaded" never implies lifetime history.
-    const filteredRentalActivity = React.useMemo(() => {
-        const todayKey = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Manila" });
-        return rental.recentActivity.filter(record => {
-            const occurredAt = new Date(record.occurredAt);
-            if (Number.isNaN(occurredAt.getTime())) return false;
-            const key = occurredAt.toLocaleDateString("sv-SE", { timeZone: "Asia/Manila" });
-            if (activityDateFilter === "today" && key !== todayKey) return false;
-            // Date Range includes both selected days; an incomplete or reversed range shows no records.
-            if (activityDateFilter === "range" && (!isValidInventoryDateRange(activityStartDate, activityEndDate) ||
-                key < activityStartDate || key > activityEndDate)) return false;
-            // Missing report replacements are shown only when the backend resolves
-            // a real booking reference; keep legacy/stale MISS-###### rows hidden.
-            if (record.type === "missing_replaced" &&
-                (!record.referenceNumber || /^MISS-\d+$/i.test(record.referenceNumber))) return false;
-            // A stale API may still send maintenance or correction events; never display them here.
-            const direction = rentalActivityDirection(record);
-            if (direction === "other") return false;
-            if (searchQuery && ![record.equipmentName, record.referenceNumber].join(" ").toLowerCase().includes(searchQuery)) return false;
-            return activityDirection === "all" || direction === activityDirection;
-        });
-    }, [rental.recentActivity, activityDateFilter, activityStartDate, activityEndDate, activityDirection, searchQuery]);
-    const activityRange = activityDateFilter === "all" ? "All loaded dates" : activityDateFilter === "today" ? inventoryTodayLabel() : inventoryDateRangeLabel(activityStartDate, activityEndDate);
-    const activityFilters = [`Activity: ${activityDirection === "all" ? "All Activity" : activityDirection === "in" ? "Stock In" : "Stock Out"}`];
     const downloadPanel = (title: string, headers: string[], rows: string[][], range: string, filters: string[]) => {
         void exportRentalPanelPdf(title, headers, rows, range, filters)
             .then(() => { setExportError(""); setNotice(`${title} PDF downloaded. Check your browser downloads.`); })
@@ -290,7 +252,7 @@ export default function ManagerRentalInventory({ branchId }: { branchId?: number
                     : mutation.action === "approve_repair_completion"
                         ? "Repaired units released to ready stock after Manager approval."
                         : mutation.action === "import_equipment" || (mutation.action==="create_equipment" && Boolean(mutation.initialPurchase))
-                            ? `Rental units received and recorded${reference ? ` · ${reference}` : ""}. Availability and today’s stock activity have been updated.`
+                            ? `Rental units received and recorded${reference ? ` · ${reference}` : ""}. Availability has been updated.`
                             : `Rental inventory saved${reference ? ` · ${reference}` : ""}.`);
     };
     const unconfirmedDateRange = appliedDates ? fromDate !== appliedDates.from || toDate !== appliedDates.to
@@ -334,9 +296,9 @@ export default function ManagerRentalInventory({ branchId }: { branchId?: number
                 </div>
             ) : null}
 
-            <div className="grid items-stretch gap-4 xl:grid-cols-[1.15fr_1fr]">
+            <div className="grid min-w-0 grid-cols-1 gap-4">
                 {/* Read-only oversight: Staff owns routine repairs/recoveries. */}
-                <section className="flex h-[320px] min-h-0 flex-col overflow-hidden rounded-2xl border border-[#E7DFEC] bg-white shadow-sm" aria-label="Equipment condition and monitoring">
+                <section className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-[#E7DFEC] bg-white shadow-sm" aria-label="Equipment condition and monitoring">
                     <div className="flex min-w-0 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[#E9E1EE] px-4 py-3.5">
                         <div className="flex min-w-0 flex-1 items-center gap-3">
                             <span className="shrink-0 rounded-xl bg-[#F1EBFF] p-2 text-[#5A35A5]"><Wrench size={18}/></span>
@@ -377,50 +339,6 @@ export default function ManagerRentalInventory({ branchId }: { branchId?: number
                                 <ManagerConditionTable rows={visibleConditionRows} onView={setConditionDetail}/>}
                 </section>
 
-                <section className="flex h-[320px] min-h-0 flex-col overflow-hidden rounded-2xl border border-[#E7DFEC] bg-white shadow-sm">
-                    <PanelHeading icon={<CalendarClock size={18}/>} title="Rental Stock Activity"
-                                  subtitle="Restocks, replacements, returns, releases, and equipment deletions."
-                                  actions={<div className="flex shrink-0 items-center gap-1.5">
-                                      <RentalInventoryFilterSelect containerClassName="w-[104px]" value={activityDateFilter} aria-label="Filter rental activity date" onChange={e => setActivityDateFilter(e.target.value as "today" | "all" | "range")}>
-                                          <option value="today">Today</option><option value="all">All loaded</option><option value="range">Date range</option>
-                                      </RentalInventoryFilterSelect>
-                                      <RentalInventoryFilterSelect containerClassName="w-[114px]" value={activityDirection} aria-label="Filter rental activity movement" onChange={e => setActivityDirection(e.target.value as "all" | "in" | "out")}>
-                                          <option value="all">All Activity</option><option value="in">Stock In</option><option value="out">Stock Out</option>
-                                      </RentalInventoryFilterSelect>
-                                      <button type="button" disabled={rental.loading || !rental.connected || (activityDateFilter === "range" && !isValidInventoryDateRange(activityStartDate, activityEndDate))}
-                                              title="Download filtered rental activity PDF" aria-label="Download filtered rental stock activity"
-                                              onClick={() => downloadPanel("Rental Stock Activity", ["Date", "Time", "Equipment", "Activity", "Qty", "Reference No."],
-                                                  filteredRentalActivity.map(record => {
-                                                      const occurred = new Date(record.occurredAt);
-                                                      return [occurred.toLocaleDateString("en-PH", { timeZone: "Asia/Manila", month: "short", day: "numeric", year: "numeric" }),
-                                                          occurred.toLocaleTimeString("en-PH", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" }),
-                                                          record.equipmentName, rentalActivityDirection(record) === "in" ? "Stock In" : "Stock Out",
-                                                          `${rentalActivityDirection(record) === "in" ? "+" : "−"}${record.quantity}`, record.referenceNumber || "—"];
-                                                  }), activityRange, activityFilters)}
-                                              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#E3D8EA] bg-white text-[#5A35A5] hover:bg-[#F7F1FF] disabled:opacity-40"><Download size={16}/></button>
-                                  </div>}/>
-                    {activityDateFilter === "range" && <InventoryDateRangeFields label="Rental activity" start={activityStartDate} end={activityEndDate}
-                                                                                 onStartChange={setActivityStartDate} onEndChange={setActivityEndDate}/>}
-                    {rental.loading ? <PanelSkeleton/> : !rental.connected ? <EmptyPanel label="Connect rental records to view activity."/> :
-                        filteredRentalActivity.length === 0 ? <EmptyPanel label="No rental movements match the selected filters."/> : (
-                            <div className="min-h-0 flex-1 overflow-auto">
-                                <table className="w-full min-w-0 table-fixed text-center text-[11px] [&_th]:align-middle [&_td]:align-middle [&_th]:whitespace-nowrap [&_th]:overflow-hidden [&_th]:text-ellipsis [&_th]:text-[10px] [&_th]:font-semibold [&_th]:uppercase [&_th]:leading-tight [&_th]:tracking-normal [&_th]:text-[#806A8C] [&_td]:leading-snug [&_td]:[overflow-wrap:anywhere]">
-                                    <colgroup><col className="w-[16%]"/><col className="w-[30%]"/><col className="w-[18%]"/><col className="w-[9%]"/><col className="w-[27%]"/></colgroup>
-                                    <thead className="sticky top-0 z-10 bg-[#FFFCF8] text-[10px] uppercase text-[#806A8C]">
-                                    <tr className="border-b border-[#E9E1EE]">
-                                        <th className="truncate px-2 py-2 font-semibold text-center text-[10px] uppercase tracking-normal text-[#806A8C]">Date &amp; Time</th>
-                                        <th className="truncate px-2 py-2 font-semibold text-center text-[10px] uppercase tracking-normal text-[#806A8C]">Equipment</th>
-                                        <th className="truncate px-2 py-2 text-center font-semibold text-[10px] uppercase tracking-normal text-[#806A8C]">Activity</th>
-                                        <th className="truncate px-2 py-2 text-center font-semibold text-[10px] uppercase tracking-normal text-[#806A8C]">Qty</th>
-                                        <th className="truncate px-2 py-2 font-semibold text-center text-[10px] uppercase tracking-normal text-[#806A8C]">Reference No.</th>
-                                    </tr></thead>
-                                    <tbody>{filteredRentalActivity.map(record => (
-                                        <ActivityRow key={record.id} item={record}/>
-                                    ))}</tbody>
-                                </table>
-                            </div>
-                        )}
-                </section>
             </div>
 
 
@@ -707,8 +625,8 @@ function managerConditionStatusClass(status:string){
     return 'text-[#23834A]';
 }
 function ManagerConditionTable({rows,onView}:{rows:ManagerConditionRow[];onView:(value:ManagerConditionIssue|RentalMaintenanceHistory)=>void}){
-    return <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain" role="region" aria-label="Equipment condition records" tabIndex={0}>
-        <table className="w-full min-w-0 table-fixed text-center text-[11px] [&_th]:align-middle [&_td]:align-middle [&_th]:whitespace-nowrap [&_th]:overflow-hidden [&_th]:text-ellipsis [&_th]:text-[10px] [&_th]:font-semibold [&_th]:uppercase [&_th]:leading-tight [&_th]:tracking-normal [&_th]:text-[#806A8C] [&_td]:leading-snug [&_td]:[overflow-wrap:anywhere]">
+    return <div className="max-h-[220px] w-full overflow-auto overscroll-contain" role="region" aria-label="Equipment condition records" tabIndex={0}>
+        <table className="w-full min-w-[430px] table-fixed text-center text-[11px] [&_th]:align-middle [&_td]:align-middle [&_th]:whitespace-nowrap [&_th]:overflow-hidden [&_th]:text-ellipsis [&_th]:text-[10px] [&_th]:font-semibold [&_th]:uppercase [&_th]:leading-tight [&_th]:tracking-normal [&_th]:text-[#806A8C] [&_td]:leading-snug [&_td]:[overflow-wrap:anywhere]">
             <colgroup><col className="w-[23%]"/><col className="w-[9%]"/><col className="w-[15%]"/><col className="w-[19%]"/><col className="w-[17%]"/><col className="w-[17%]"/></colgroup>
             <thead className="sticky top-0 z-10 bg-[#FFFCF8] text-[10px] uppercase text-[#806A8C]"><tr className="border-b border-[#E9E1EE]">
                 {['Equipment','Units','Issue','Status','Recorded By','Action'].map(label=><th key={label} className="truncate px-2 py-2 text-center text-[10px] font-semibold uppercase tracking-normal text-[#806A8C]">{label}</th>)}
@@ -822,16 +740,6 @@ function RetireEquipmentDialog({item,saving,close,onSave}:{
     </div>;
 }
 
-function PanelHeading({title,subtitle,icon,actions}:{title:string;subtitle:string;icon:React.ReactNode;actions?:React.ReactNode}) {
-    return <div className="flex min-w-0 shrink-0 flex-col gap-2 border-b border-[#E9E1EE] px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 flex-1 items-start gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#F1EBFF] text-[#5A35A5]">{icon}</span>
-            <div className="min-w-0"><h2 className="text-[15px] font-bold text-[#21132E]">{title}</h2>
-                <p className="mt-0.5 text-[11px] text-[#86778F]">{subtitle}</p></div>
-        </div>
-        {actions && <div className="flex shrink-0 items-center justify-end">{actions}</div>}
-    </div>;
-}
 function EmptyPanel({label}:{label:string}) {
     return <div className="flex min-h-[156px] flex-col items-center justify-center gap-2 px-5 py-8 text-center">
         <Boxes size={24} className="text-[#9C8EB8]"/><p className="text-xs text-[#86778F]">{label}</p></div>;
@@ -871,29 +779,6 @@ function RentalMetric({label,value,description,icon,tone,loading}: {
         </section>
     );
 }
-function ActivityRow({item}:{item:RentalActivity}) {
-    const isPositive = rentalActivityDirection(item) === "in";
-    const actionReason = item.type === "received" ? "Restocked" :
-        item.type === "missing_replaced" ? "Replaced" :
-            item.type === "returned" ? "Returned items" :
-                item.type === "rented_out" ? "Released" : "Deleted";
-    const when = new Date(item.occurredAt);
-    return <tr className="border-b border-[#EFE8F2] last:border-0">
-        <td className="whitespace-nowrap py-2 text-[#5F4E75] px-4 text-left">
-            {when.toLocaleDateString("en-PH",{timeZone:"Asia/Manila",month:"short",day:"numeric",year:"numeric"})}
-            <div className="mt-0.5 text-[10px] text-[#8A7D90]">{when.toLocaleTimeString("en-PH",{timeZone:"Asia/Manila",hour:"numeric",minute:"2-digit"})}</div>
-        </td>
-        <td className="px-2 py-2 font-semibold text-[#2B174C]">{item.equipmentName}</td>
-        <td title={actionReason} className={`px-2 py-2 text-center font-medium ${isPositive ? "text-[#23834A]" : "text-[#D92C3F]"}`}>
-            {isPositive ? "Stock In" : "Stock Out"}
-        </td>
-        <td className={`px-2 py-2 text-center font-semibold ${isPositive ? "text-[#23834A]" : "text-[#D92C3F]"}`}>
-            {isPositive ? "+" : "−"}{item.quantity}
-        </td>
-        <td className="break-all px-2 py-2 text-[#5F4E75]">{item.referenceNumber || "—"}</td>
-    </tr>;
-}
-
 type EditorMode = "add"|"edit"|"receive"|"maintenance"|"review"|"correct";
 /* Add/Edit follows Sales Inventory's sections, spacing, category dropdown,
  * pricing and confirmation. Rentals have no variants or reorder point. */

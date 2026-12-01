@@ -177,11 +177,6 @@ type ManagerPosOrderItem = {
 };
 
 type ManagerPosOrder = {
-    id?: number | string | null;
-    orderId?: string | null;
-    order_id?: string | null;
-    orderNumber?: string | null;
-    order_number?: string | null;
     branchId?: number | string | null;
     branch_id?: number | string | null;
     status?: string | null;
@@ -191,10 +186,6 @@ type ManagerPosOrder = {
     transaction_status?: string | null;
     createdAt?: string | null;
     created_at?: string | null;
-    completedAt?: string | null;
-    completed_at?: string | null;
-    paidAt?: string | null;
-    paid_at?: string | null;
     orderDate?: string | null;
     order_date?: string | null;
     date?: string | null;
@@ -207,103 +198,6 @@ type ManagerPosOrdersResponse = {
     success?: boolean;
     orders?: ManagerPosOrder[];
     error?: string;
-};
-
-type SalesMovement = {
-    productId: string;
-    productName: string;
-    quantity: number;
-    date: Date | null;
-    hasRecordedTime?: boolean;
-    source: string;
-    referenceNumber?: string;
-};
-
-type RestockHistoryRecord = {
-    id?: number | string | null;
-    productId?: number | string | null;
-    product_id?: number | string | null;
-    product?: string | null;
-    productName?: string | null;
-    product_name?: string | null;
-    variantName?: string | null;
-    variant_name?: string | null;
-    quantityAdded?: number | string | null;
-    quantity_added?: number | string | null;
-    date?: string | null;
-    createdAt?: string | null;
-    created_at?: string | null;
-    restockDate?: string | null;
-    restock_date?: string | null;
-    time?: string | null;
-    productNumber?: string | null;
-    movementType?: string | null;
-    isParentRow?: boolean;
-    branchId?: number | string | null;
-    branch_id?: number | string | null;
-};
-
-type InventoryEmployeeAction = {
-    id?: number | string | null;
-    action?: string | null;
-    module?: string | null;
-    referenceId?: number | string | null;
-    reference_id?: number | string | null;
-    referenceNumber?: string | null;
-    reference_number?: string | null;
-    details?: string | null;
-    date?: string | null;
-    time?: string | null;
-    createdAt?: string | null;
-    created_at?: string | null;
-    branchId?: number | string | null;
-    branch_id?: number | string | null;
-};
-
-type InventoryReportsResponse = {
-    success?: boolean;
-    data?: {
-        restockHistory?: RestockHistoryRecord[];
-        employeeActions?: InventoryEmployeeAction[];
-    };
-    error?: string;
-};
-
-type ExpiredDisposalActivityRecord = {
-    id: number;
-    recordedAt?: string | null;
-    productName: string;
-    variantValues?: Record<string, string> | string | null;
-    quantity: number;
-};
-
-type ProductDeletionActivityRecord = {
-    id: number;
-    recordedAt: string;
-    productName: string;
-    variantValues?: Record<string, unknown> | string | null;
-    quantity: number;
-    productNumber?: string | null;
-};
-
-type BookingStockActivityRecord = {
-    id: number;
-    recordedAt: string;
-    productName: string;
-    quantity: number;
-    bookingReference: string;
-};
-
-type RecentStockMovement = {
-    id: string;
-    productId: string;
-    productName: string;
-    quantity: number;
-    date: Date | null;
-    hasRecordedTime?: boolean;
-    movement: "Stock In" | "Stock Out" | "Disposed";
-    source: "Added" | "Restock" | "POS Sale" | "Expired Disposal" | "Product Deletion" | "Booking";
-    referenceNumber?: string;
 };
 
 type SalesVelocityLabel = "High" | "Medium" | "Low";
@@ -345,14 +239,6 @@ async function downloadManagerInventoryReport(
     downloadInventoryPdf({ title, headers, rows }, {
         storeName: sessionStorage.getItem("store_name") || "StockNBook", branch: branchName, dateRange, filters,
     }, filename);
-}
-
-function manilaActivityDateKey(value: Date) {
-    const parts = new Intl.DateTimeFormat("en-US", {
-        timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit",
-    }).formatToParts(value);
-    const part = (type: string) => parts.find(item => item.type === type)?.value || "";
-    return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -492,342 +378,6 @@ function formatImportExpirationDate(value: unknown) {
         day: "numeric",
         year: "numeric",
     });
-}
-
-function parseStockActivityDateTime(
-    dateValue?: string | null,
-    timeValue?: string | null
-) {
-    const rawDate = String(dateValue || "").trim();
-    const rawTime = String(timeValue || "").trim();
-
-    if (!rawDate) return null;
-
-    // Reports may provide the date and time as separate fields.
-    if (/^\d{4}-\d{2}-\d{2}$/.test(rawDate) && rawTime) {
-        const twelveHourMatch = rawTime.match(
-            /^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)$/i
-        );
-
-        if (twelveHourMatch) {
-            let hour = Number(twelveHourMatch[1]);
-            const minute = Number(twelveHourMatch[2]);
-            const second = Number(twelveHourMatch[3] || 0);
-            const meridiem = twelveHourMatch[4].toLowerCase();
-
-            if (hour === 12) hour = 0;
-            if (meridiem === "pm") hour += 12;
-
-            const candidate = new Date(
-                `${rawDate}T${String(hour).padStart(2, "0")}:${String(
-                    minute
-                ).padStart(2, "0")}:${String(second).padStart(2, "0")}`
-            );
-
-            return Number.isNaN(candidate.getTime()) ? null : candidate;
-        }
-
-        if (/^\d{1,2}:\d{2}(?::\d{2})?$/.test(rawTime)) {
-            const candidate = new Date(
-                `${rawDate}T${rawTime.length === 5 ? `${rawTime}:00` : rawTime}`
-            );
-
-            return Number.isNaN(candidate.getTime()) ? null : candidate;
-        }
-    }
-
-    // MySQL DATETIME strings are safest to parse with a T separator.
-    const normalized = /^\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2}/.test(rawDate)
-        ? rawDate.replace(/\s+/, "T")
-        : rawDate;
-
-    const parsed = new Date(normalized);
-    return Number.isNaN(parsed.getTime()) ? null : parsed;
-}
-
-function formatStockActivityDate(value: Date | null) {
-    if (!value) return "—";
-
-    return value.toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-    });
-}
-
-function formatStockActivityTime(value: Date | null) {
-    if (!value) return "—";
-
-    return value
-        .toLocaleTimeString("en-US", {
-            hour: "numeric",
-            minute: "2-digit",
-            hour12: true,
-        })
-        .toLowerCase();
-}
-
-function getActivityRecordProductId(value: {
-    productId?: number | string | null;
-    product_id?: number | string | null;
-}) {
-    const numeric = Number(value.productId ?? value.product_id);
-    return Number.isFinite(numeric) && numeric > 0 ? String(numeric) : "";
-}
-
-function getActivityRecordProductName(value: RestockHistoryRecord) {
-    const baseName = String(
-        value.product ??
-        value.productName ??
-        value.product_name ??
-        "Unknown Product"
-    ).trim();
-
-    const variantName = String(
-        value.variantName ??
-        value.variant_name ??
-        ""
-    ).trim();
-
-    return variantName ? `${baseName} - ${variantName}` : baseName;
-}
-
-function getRestockActionDate(
-    record: RestockHistoryRecord,
-    employeeActions: InventoryEmployeeAction[]
-) {
-    const productId = getActivityRecordProductId(record);
-    const rawRestockDate =
-        record.createdAt ??
-        record.created_at ??
-        record.date ??
-        record.restockDate ??
-        record.restock_date ??
-        null;
-
-    const restockDate = parseStockActivityDateTime(rawRestockDate);
-    const restockDay = restockDate
-        ? restockDate.toLocaleDateString("en-CA")
-        : String(rawRestockDate || "").slice(0, 10);
-
-    const matchingAction = employeeActions
-        .filter((action) => {
-            const actionName = String(action.action || "").trim().toLowerCase();
-            if (!actionName.includes("restocked inventory")) return false;
-
-            const actionProductId = String(
-                action.referenceId ??
-                action.reference_id ??
-                ""
-            ).trim();
-
-            if (productId && actionProductId && actionProductId !== productId) {
-                return false;
-            }
-
-            const actionDate = parseStockActivityDateTime(
-                action.createdAt ??
-                action.created_at ??
-                action.date ??
-                null,
-                action.time ?? null
-            );
-
-            if (!restockDay || !actionDate) return true;
-
-            return actionDate.toLocaleDateString("en-CA") === restockDay;
-        })
-        .map((action) =>
-            parseStockActivityDateTime(
-                action.createdAt ??
-                action.created_at ??
-                action.date ??
-                null,
-                action.time ?? null
-            )
-        )
-        .filter((date): date is Date => Boolean(date))
-        .sort((a, b) => b.getTime() - a.getTime())[0];
-
-    // Employee actions preserve the exact action time. Prefer that timestamp
-    // when the Restock Report only exposes a date.
-    return matchingAction || restockDate;
-}
-
-function buildRestockMovements(
-    records: RestockHistoryRecord[],
-    employeeActions: InventoryEmployeeAction[],
-    branchId?: number
-): RecentStockMovement[] {
-    return records
-        .filter((record) => {
-            if (!branchId || !Number.isFinite(branchId) || branchId <= 0) {
-                return true;
-            }
-
-            const rawBranchId = record.branchId ?? record.branch_id;
-            return (
-                rawBranchId === null ||
-                rawBranchId === undefined ||
-                rawBranchId === "" ||
-                Number(rawBranchId) === branchId
-            );
-        })
-        .map((record, index): RecentStockMovement | null => {
-            const quantity = Math.max(
-                0,
-                Number(record.quantityAdded ?? record.quantity_added ?? 0)
-            );
-
-            if (quantity <= 0) return null;
-            // A variant product's parent row is never shown; only its variants are.
-            if (record.isParentRow) return null;
-
-            const productId = getActivityRecordProductId(record);
-            const recordedDay = record.date ?? record.restockDate ?? record.restock_date ?? null;
-
-            return {
-                id: `restock-${String(record.id ?? index)}`,
-                productId,
-                productName: getActivityRecordProductName(record),
-                quantity,
-                // Each stock-in movement carries its own exact time.
-                date: record.time
-                    ? parseStockActivityDateTime(recordedDay, record.time)
-                    : getRestockActionDate(record, employeeActions),
-                movement: "Stock In" as const,
-                // New-product opening stock is "Added"; later receipts are "Restock".
-                source: String(record.movementType || "").toUpperCase() === "OPENING_STOCK"
-                    ? "Added" as const
-                    : "Restock" as const,
-                referenceNumber: String(record.productNumber || "").trim(),
-            };
-        })
-        .filter(
-            (movement): movement is RecentStockMovement =>
-                movement !== null
-        );
-}
-
-function buildExpiredDisposalMovements(records: ExpiredDisposalActivityRecord[]): RecentStockMovement[] {
-    return records.map((record) => {
-        let variantValues: Record<string, unknown> = {};
-        if (record.variantValues && typeof record.variantValues === "object") {
-            variantValues = record.variantValues;
-        } else if (typeof record.variantValues === "string") {
-            try {
-                const parsed: unknown = JSON.parse(record.variantValues);
-                if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-                    variantValues = parsed as Record<string, unknown>;
-                }
-            } catch { /* Preserve the base product name when variant metadata is unavailable. */ }
-        }
-        const variantName = Object.values(variantValues)
-            .map((value) => String(value ?? "").trim())
-            .filter(Boolean).join(", ");
-        const quantity = Math.abs(Number(record.quantity));
-        return {
-            id: `expired-disposal-${record.id}`,
-            productId: "",
-            productName: variantName ? `${record.productName} - ${variantName}` : record.productName,
-            quantity,
-            date: parseStockActivityDateTime(record.recordedAt),
-            movement: "Disposed" as const,
-            source: "Expired Disposal" as const,
-            referenceNumber: `DISP-${String(record.id).padStart(6, "0")}`,
-        };
-    }).filter((movement) => movement.quantity > 0 && Boolean(movement.productName));
-}
-
-function buildProductDeletionMovements(records: ProductDeletionActivityRecord[]): RecentStockMovement[] {
-    return records.map(record => {
-        let variantValues: Record<string, unknown> = {};
-        if (record.variantValues && typeof record.variantValues === "object" && !Array.isArray(record.variantValues)) {
-            variantValues = record.variantValues;
-        } else if (typeof record.variantValues === "string") {
-            try {
-                const parsed: unknown = JSON.parse(record.variantValues);
-                if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) variantValues = parsed as Record<string, unknown>;
-            } catch { /* Keep the original product label. */ }
-        }
-        const variantName = Object.values(variantValues).map(value => String(value ?? "").trim()).filter(Boolean).join(", ");
-        return {
-            id: `product-deletion-${record.id}`,
-            productId: "",
-            productName: variantName ? `${record.productName} - ${variantName}` : record.productName,
-            quantity: Math.abs(Number(record.quantity)),
-            date: parseStockActivityDateTime(record.recordedAt),
-            movement: "Stock Out" as const,
-            source: "Product Deletion" as const,
-            referenceNumber: record.productNumber || "",
-        };
-    }).filter(record => record.quantity > 0 && Boolean(record.productName));
-}
-
-function buildRecentStockMovements({
-                                       salesMovements,
-                                       restockRecords,
-                                       employeeActions,
-                                       branchId,
-                                       disposalRecords,
-                                       deletionRecords,
-                                       bookingRecords,
-                                   }: {
-    salesMovements: SalesMovement[];
-    restockRecords: RestockHistoryRecord[];
-    employeeActions: InventoryEmployeeAction[];
-    branchId?: number;
-    disposalRecords: ExpiredDisposalActivityRecord[];
-    deletionRecords: ProductDeletionActivityRecord[];
-    bookingRecords: BookingStockActivityRecord[];
-}) {
-    // Added and restocked stock both come from the recorded stock-in movements,
-    // one row per product or variant, so each stock-in appears exactly once.
-    const restockMovements = buildRestockMovements(
-        restockRecords,
-        employeeActions,
-        branchId
-    );
-
-    const stockOutMovements: RecentStockMovement[] = salesMovements.map(
-        (movement, index) => ({
-            id: `sale-${movement.productId || movement.productName}-${index}-${movement.date?.getTime() ?? 0}`,
-            productId: movement.productId,
-            productName: movement.productName,
-            quantity: movement.quantity,
-            date: movement.date,
-            hasRecordedTime: movement.hasRecordedTime,
-            movement: "Stock Out",
-            source: "POS Sale",
-            referenceNumber: movement.referenceNumber || "",
-        })
-    );
-
-    const bookingMovements: RecentStockMovement[] = bookingRecords.map<RecentStockMovement>(record => ({
-        id: `booking-stock-${record.id}`,
-        productId: "",
-        productName: record.productName,
-        quantity: Number(record.quantity),
-        date: parseStockActivityDateTime(record.recordedAt),
-        movement: "Stock Out",
-        source: "Booking",
-        referenceNumber: record.bookingReference,
-    })).filter(record => record.quantity > 0);
-
-    return [
-        ...bookingMovements,
-        ...restockMovements,
-        ...stockOutMovements,
-        ...buildExpiredDisposalMovements(disposalRecords),
-        ...buildProductDeletionMovements(deletionRecords),
-    ]
-        .filter((movement) => Boolean(movement.productName))
-        .sort((a, b) => {
-            const aTime = a.date?.getTime() ?? 0;
-            const bTime = b.date?.getTime() ?? 0;
-            return bTime - aTime;
-        })
-        .slice(0, 100);
 }
 
 function formatExpirationDateInput(value?: string | null) {
@@ -996,64 +546,6 @@ function normalizeSalesProductName(value: unknown) {
         .replace(/\s+/g, " ");
 }
 
-// Recent Stock Activity must use the recorded POS transaction timestamp,
-// not order_date if that field only represents the calendar day.
-function getPosSaleActivityTime(order: ManagerPosOrder): {
-    date: Date | null;
-    hasRecordedTime: boolean;
-} {
-    // Completion/payment timestamps take precedence if the POS API provides them.
-    // created_at is normally the exact timestamp for an immediately completed sale.
-    const exactCandidates = [
-        order.completedAt,
-        order.completed_at,
-        order.paidAt,
-        order.paid_at,
-        order.createdAt,
-        order.created_at,
-    ];
-
-    // Check actual event timestamps first; order_date may only be a DATE column.
-    for (const value of exactCandidates) {
-        const raw = String(value ?? "").trim();
-        // Do not turn a date-only order_date into a fabricated sale time.
-        if (!/^\d{4}-\d{2}-\d{2}[T\s]\d{1,2}:\d{2}/.test(raw)) {
-            continue;
-        }
-
-        const date = parseStockActivityDateTime(raw);
-        if (date) return { date, hasRecordedTime: true };
-    }
-
-    // Some POS APIs provide the full transaction time in order_date itself.
-    // A midnight-UTC ISO value in that field can instead be a serialized SQL
-    // DATE; do not mistake that for an 8:00 AM sale in the Philippines.
-    for (const value of [order.orderDate, order.order_date, order.date]) {
-        const raw = String(value ?? "").trim();
-        if (/T00:00:00(?:\.0+)?Z$/i.test(raw)) continue;
-        if (!/^\d{4}-\d{2}-\d{2}[T\s]\d{1,2}:\d{2}/.test(raw)) continue;
-        const date = parseStockActivityDateTime(raw);
-        if (date) return { date, hasRecordedTime: true };
-    }
-
-    // A date-only record can still appear in the correct day's activity list,
-    // but it must never be labeled with a misleading 8:00 AM / 12:00 AM time.
-    for (const value of [
-        order.orderDate, order.order_date, order.date,
-        order.createdAt, order.created_at,
-    ]) {
-        const day = String(value ?? "").trim().match(/^(\d{4}-\d{2}-\d{2})(?:$|T00:00:00(?:\.\d+)?Z$)/);
-        if (!day) continue;
-
-        const date = new Date(`${day[1]}T00:00:00`);
-        if (!Number.isNaN(date.getTime())) {
-            return { date, hasRecordedTime: false };
-        }
-    }
-
-    return { date: null, hasRecordedTime: false };
-}
-
 function getOrderDate(order: ManagerPosOrder) {
     const raw =
         order.orderDate ??
@@ -1162,74 +654,6 @@ function getOrderItemName(item: ManagerPosOrderItem) {
     return String(
         item.productName ?? item.product_name ?? item.name ?? "Unknown Product"
     ).trim();
-}
-
-function getPosOrderReference(order: ManagerPosOrder) {
-    // Prefer a saved Order No.; otherwise display the REAL order primary key.
-    return String(
-        order.orderNumber ?? order.order_number ??
-        order.orderId ?? order.order_id ?? order.id ?? ""
-    ).trim();
-}
-
-function getRecentThirtyDaySales(orders: ManagerPosOrder[], branchId?: number) {
-    const cutoff = new Date();
-    cutoff.setHours(0, 0, 0, 0);
-    cutoff.setDate(cutoff.getDate() - 29);
-
-    const byProductId = new Map<string, number>();
-    const byProductName = new Map<string, number>();
-    const movements: SalesMovement[] = [];
-
-    orders.forEach((order) => {
-        if (!isCompletedPosOrder(order) || !isOrderForBranch(order, branchId)) return;
-
-        const saleTime = getPosSaleActivityTime(order);
-        const orderDate = saleTime.date;
-
-        if (!orderDate || orderDate.getTime() < cutoff.getTime()) return;
-
-        getOrderItems(order).forEach((item) => {
-            const quantity = getOrderItemQuantity(item);
-            if (quantity <= 0) return;
-
-            const productId = getOrderItemProductId(item);
-            const productName = getOrderItemName(item);
-            const productNameKey = normalizeSalesProductName(productName);
-
-            if (productId) {
-                byProductId.set(
-                    productId,
-                    (byProductId.get(productId) || 0) + quantity
-                );
-            }
-
-            if (productNameKey) {
-                byProductName.set(
-                    productNameKey,
-                    (byProductName.get(productNameKey) || 0) + quantity
-                );
-            }
-
-            movements.push({
-                productId,
-                productName,
-                quantity,
-                date: orderDate,
-                hasRecordedTime: saleTime.hasRecordedTime,
-                source: "POS Sale",
-                referenceNumber: getPosOrderReference(order),
-            });
-        });
-    });
-
-    movements.sort((a, b) => {
-        const aTime = a.date?.getTime() ?? 0;
-        const bTime = b.date?.getTime() ?? 0;
-        return bTime - aTime;
-    });
-
-    return { byProductId, byProductName, movements };
 }
 
 type ProductSalesTotals = {
@@ -1669,18 +1093,7 @@ export default function ManagerInventory() {
     );
     const [statusFilter, setStatusFilter] = React.useState("All Status");
     const [salesOrders, setSalesOrders] = React.useState<ManagerPosOrder[]>([]);
-    const [salesLoading, setSalesLoading] = React.useState(false);
-    const [restockHistory, setRestockHistory] = React.useState<
-        RestockHistoryRecord[]
-    >([]);
-    const [expiredDisposalActivity, setExpiredDisposalActivity] = React.useState<ExpiredDisposalActivityRecord[]>([]);
-    const [bookingStockActivity, setBookingStockActivity] = React.useState<BookingStockActivityRecord[]>([]);
-    const [productDeletionActivity, setProductDeletionActivity] = React.useState<ProductDeletionActivityRecord[]>([]);
-    const [inventoryEmployeeActions, setInventoryEmployeeActions] =
-        React.useState<InventoryEmployeeAction[]>([]);
-    const [stockActivityLoading, setStockActivityLoading] =
-        React.useState(false);
-    const [stockActivityRefreshKey, setStockActivityRefreshKey] =
+    const [salesRefreshKey, setSalesRefreshKey] =
         React.useState(0);
     const [productNumbersById, setProductNumbersById] = React.useState<
         Record<number, string>
@@ -1901,7 +1314,6 @@ export default function ManagerInventory() {
             }
 
             requestInFlight = true;
-            if (!hasLoadedOnce) setSalesLoading(true);
 
             try {
                 const response = await fetch("/api/pos", {
@@ -1934,7 +1346,6 @@ export default function ManagerInventory() {
             } finally {
                 requestInFlight = false;
                 hasLoadedOnce = true;
-                if (!cancelled) setSalesLoading(false);
             }
         };
 
@@ -1954,166 +1365,11 @@ export default function ManagerInventory() {
             window.clearInterval(salesRefreshTimer);
             window.removeEventListener("focus", refreshSalesOnFocus);
         };
-    }, [managerBranchId, stockActivityRefreshKey]);
-
-    // Refresh disposal history through the same event used by the receiving
-    // dialog. Branch scoping and authorization are enforced by the Lambda.
-    React.useEffect(() => {
-        let cancelled = false;
-        const loadExpiredDisposals = async () => {
-            const token = sessionStorage.getItem("token");
-            if (!token || !Number.isSafeInteger(managerBranchId) || managerBranchId <= 0) {
-                if (!cancelled) { setExpiredDisposalActivity([]); setProductDeletionActivity([]); setBookingStockActivity([]); }
-                return;
-            }
-            try {
-                const response = await fetch("/api/products", {
-                    method: "POST",
-                    cache: "no-store",
-                    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-                    body: JSON.stringify({ action: "get_recent_expired_disposals", branch_id: managerBranchId }),
-                });
-                const result = await response.json().catch(() => ({}));
-                if (!response.ok || result.success === false || !Array.isArray(result.disposals)) {
-                    throw new Error(result.error || "Unable to load expired-stock disposal activity.");
-                }
-                if (!cancelled) {
-                    setBookingStockActivity(Array.isArray(result.bookingMovements) ? result.bookingMovements : []);
-                    setExpiredDisposalActivity(result.disposals);
-                    setProductDeletionActivity(Array.isArray(result.deletionMovements) ? result.deletionMovements : []);
-                }
-            } catch (error) {
-                console.warn("Manager expired-stock disposal activity loading failed:", error);
-                // Keep previously loaded rows when a background refresh fails.
-            }
-        };
-        setBookingStockActivity([]);
-        void loadExpiredDisposals();
-        const timer = window.setInterval(() => {
-            if (document.visibilityState === "visible") void loadExpiredDisposals();
-        }, 30_000);
-        const refreshOnFocus = () => { void loadExpiredDisposals(); };
-        window.addEventListener("focus", refreshOnFocus);
-        return () => {
-            cancelled = true;
-            window.clearInterval(timer);
-            window.removeEventListener("focus", refreshOnFocus);
-        };
-    }, [managerBranchId, stockActivityRefreshKey]);
-
-    React.useEffect(() => {
-        let cancelled = false;
-
-        const loadInventoryActivityHistory = async () => {
-            if (typeof window === "undefined") return;
-
-            const token = sessionStorage.getItem("token");
-            if (!token) {
-                if (!cancelled) {
-                    setRestockHistory([]);
-                    setInventoryEmployeeActions([]);
-                }
-                return;
-            }
-
-            const now = new Date();
-            const start = new Date(now);
-            start.setDate(start.getDate() - 29);
-
-            const toLocalDateParam = (value: Date) => {
-                const year = value.getFullYear();
-                const month = String(value.getMonth() + 1).padStart(2, "0");
-                const day = String(value.getDate()).padStart(2, "0");
-                return `${year}-${month}-${day}`;
-            };
-
-            const assignedBranchName =
-                inv.assignedBranchName || "Assigned Branch";
-
-            const query = new URLSearchParams({
-                branch: assignedBranchName,
-                month: toLocalDateParam(start).slice(0, 7),
-                startDate: toLocalDateParam(start),
-                endDate: toLocalDateParam(now),
-                role: "manager",
-                assignedBranch: assignedBranchName,
-            });
-
-            if (Number.isFinite(managerBranchId) && managerBranchId > 0) {
-                query.set("branch_id", String(managerBranchId));
-            }
-
-            setStockActivityLoading(true);
-
-            try {
-                const response = await fetch(
-                    `/api/reports?${query.toString()}`,
-                    {
-                        headers: {
-                            Authorization: `Bearer ${token}`,
-                        },
-                        cache: "no-store",
-                    }
-                );
-
-                const payload = (await response
-                    .json()
-                    .catch(() => ({}))) as InventoryReportsResponse;
-
-                if (
-                    !response.ok ||
-                    payload.success === false ||
-                    !payload.data
-                ) {
-                    throw new Error(
-                        payload.error ||
-                        "Unable to load inventory activity history."
-                    );
-                }
-
-                if (!cancelled) {
-                    setRestockHistory(
-                        Array.isArray(payload.data.restockHistory)
-                            ? payload.data.restockHistory
-                            : []
-                    );
-                    setInventoryEmployeeActions(
-                        Array.isArray(payload.data.employeeActions)
-                            ? payload.data.employeeActions
-                            : []
-                    );
-                }
-            } catch (error) {
-                console.warn(
-                    "Manager inventory stock activity loading failed:",
-                    error
-                );
-
-                if (!cancelled) {
-                    setRestockHistory([]);
-                    setInventoryEmployeeActions([]);
-                }
-            } finally {
-                if (!cancelled) {
-                    setStockActivityLoading(false);
-                }
-            }
-        };
-
-        void loadInventoryActivityHistory();
-
-        return () => {
-            cancelled = true;
-        };
-    }, [
-        inv.assignedBranchName,
-        managerBranchId,
-        stockActivityRefreshKey,
-    ]);
+    }, [managerBranchId, salesRefreshKey]);
 
     React.useEffect(() => {
         const handleStockActivityRefresh = () => {
-            setStockActivityRefreshKey((current) => current + 1);
+            setSalesRefreshKey((current) => current + 1);
         };
 
         window.addEventListener(
@@ -2165,32 +1421,6 @@ export default function ManagerInventory() {
         const isExpired = days !== null && days < 0;
         return !isExpired && line.stock <= line.alertLevel;
     }).length;
-
-    const recentSales = React.useMemo(
-        () => getRecentThirtyDaySales(salesOrders, managerBranchId),
-        [managerBranchId, salesOrders]
-    );
-
-    const recentStockMovements = React.useMemo(() => {
-        // Keep the loaded recent activity available for the date and movement filters.
-        return buildRecentStockMovements({
-            salesMovements: recentSales.movements,
-            restockRecords: restockHistory,
-            employeeActions: inventoryEmployeeActions,
-            branchId: managerBranchId,
-            disposalRecords: expiredDisposalActivity,
-            deletionRecords: productDeletionActivity,
-            bookingRecords: bookingStockActivity,
-        });
-    }, [
-        inventoryEmployeeActions,
-        expiredDisposalActivity,
-        productDeletionActivity,
-        bookingStockActivity,
-        managerBranchId,
-        recentSales.movements,
-        restockHistory,
-    ]);
 
     const trailingTwelveMonthSales = React.useMemo(
         () => getTrailingTwelveMonthSales(salesOrders, managerBranchId),
@@ -2354,7 +1584,7 @@ export default function ManagerInventory() {
                             />
                         </div>
 
-                        <div className="grid items-stretch gap-4 xl:grid-cols-[1.15fr_1fr]">
+                        <div className="grid min-w-0 grid-cols-1 gap-4">
                             <StockActionCenter
 
                                 search={inv.search}
@@ -2366,7 +1596,7 @@ export default function ManagerInventory() {
                                 onDelete={inv.requestDeleteProduct}
                                 onVariantRemoved={async (name, mode) => {
                                     await inv.refreshAll();
-                                    setStockActivityRefreshKey((current) => current + 1);
+                                    setSalesRefreshKey((current) => current + 1);
                                     setRestockToast({
                                         title: mode === "archive" ? "Variant archived successfully" : "Variant deleted successfully",
                                         message: `“${name}” was removed from active inventory. Other variants remain unchanged.`,
@@ -2374,13 +1604,6 @@ export default function ManagerInventory() {
                                 }}
                             />
 
-                            <RecentStockActivity
-
-                                movements={recentStockMovements}
-                                search={inv.search}
-                                branchName={branchBadge}
-                                loading={salesLoading || stockActivityLoading}
-                            />
                         </div>
 
                         <ManagerInventoryTable
@@ -2415,7 +1638,7 @@ export default function ManagerInventory() {
                     onCompleted={async (quantity) => {
                         const disposedName = disposalSelection.product.name;
                         await inv.refreshAll();
-                        setStockActivityRefreshKey((current) => current + 1);
+                        setSalesRefreshKey((current) => current + 1);
                         window.dispatchEvent(new Event("stocknbook:stock-activity-refresh"));
                         setDisposalSelection(null);
                         setRestockToast({
@@ -2893,7 +2116,7 @@ function StockActionCenter({
     ), [filter, rows, search]);
 
     return (
-        <section className="flex h-[320px] min-h-0 flex-col overflow-hidden rounded-[16px] border border-[#E7DFEC] bg-white shadow-sm">
+        <section className="flex min-w-0 flex-col overflow-hidden rounded-[16px] border border-[#E7DFEC] bg-white shadow-sm">
             <div className="flex shrink-0 flex-col gap-3 border-b border-[#E9E1EE] px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-start gap-3">
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#F1EBFF] text-[#5A35A5]">
@@ -2943,8 +2166,8 @@ function StockActionCenter({
                     No items found for the selected stock action filter.
                 </div>
             ) : (
-                <div className="min-h-0 flex-1 w-full overflow-y-auto overflow-x-hidden">
-                    <table className="w-full min-w-0 table-fixed text-center text-[10px] xl:text-[11px] [&_th]:align-middle [&_td]:align-middle [&_th]:whitespace-nowrap [&_th]:overflow-hidden [&_th]:text-ellipsis [&_th]:text-[10px] [&_th]:font-semibold [&_th]:uppercase [&_th]:leading-tight [&_th]:tracking-normal [&_th]:text-[#806A8C] [&_td]:leading-snug [&_td]:[overflow-wrap:anywhere]">
+                <div className="max-h-[220px] w-full overflow-auto overscroll-contain" role="region" tabIndex={0} aria-label="Stock action center records">
+                    <table className="w-full min-w-[430px] table-fixed text-center text-[10px] xl:text-[11px] [&_th]:align-middle [&_td]:align-middle [&_th]:whitespace-nowrap [&_th]:overflow-hidden [&_th]:text-ellipsis [&_th]:text-[10px] [&_th]:font-semibold [&_th]:uppercase [&_th]:leading-tight [&_th]:tracking-normal [&_th]:text-[#806A8C] [&_td]:leading-snug [&_td]:[overflow-wrap:anywhere]">
                         <colgroup>
                             <col className="w-[24%]" />
                             <col className="w-[15%]" />
@@ -3263,184 +2486,6 @@ function ActionIssueBadge({ issue }: { issue: ActionCenterRow["issue"] }) {
         >
             {issue}
         </span>
-    );
-}
-
-function RecentStockActivity({
-
-                                 movements,
-                                 branchName,
-                                 loading,
-                                 search,
-                             }: {
-
-    movements: RecentStockMovement[];
-    branchName: string;
-    loading: boolean;
-    search: string;
-}) {
-    const [activityDateFilter, setActivityDateFilter] = React.useState<"today" | "all" | "range">("today");
-    const [startDate, setStartDate] = React.useState("");
-    const [endDate, setEndDate] = React.useState("");
-    const [movementFilter, setMovementFilter] = React.useState<"all" | "in" | "out">("all");
-    const [exportError, setExportError] = React.useState("");
-    const todayKey = manilaActivityDateKey(new Date());
-    // Inclusive YYYY-MM-DD range; Start Date must not be later than End Date.
-    const rangeValid = /^\d{4}-\d{2}-\d{2}$/.test(startDate) && /^\d{4}-\d{2}-\d{2}$/.test(endDate) && startDate <= endDate;
-    const rangeReversed = Boolean(startDate && endDate && startDate > endDate);
-    const filteredMovements = React.useMemo(() => movements.filter(movement => {
-        if (!movement.date) return false;
-        const key = manilaActivityDateKey(movement.date);
-        if (activityDateFilter === "today" && key !== todayKey) return false;
-        // Date Range includes both selected days; an incomplete or reversed range shows no records.
-        if (activityDateFilter === "range" && (!rangeValid || key < startDate || key > endDate)) return false;
-        if (movementFilter === "in" && movement.movement !== "Stock In") return false;
-        if (movementFilter === "out" && movement.movement === "Stock In") return false;
-        // The Branch Inventory List search also narrows this activity table and its export.
-        const query = search.trim().toLowerCase();
-        if (query && ![movement.productName, movement.referenceNumber].join(" ").toLowerCase().includes(query)) return false;
-        return true;
-    }), [movements, activityDateFilter, startDate, endDate, rangeValid, movementFilter, todayKey, search]);
-    const downloadActivity = () => void downloadManagerInventoryReport(
-        "Consumable Stock Activity", ["Date", "Time", "Product", "Activity", "Qty", "Reference No."],
-        filteredMovements.map(m => [formatStockActivityDate(m.date),
-            m.source === "POS Sale" && !m.hasRecordedTime ? "Not recorded" : formatStockActivityTime(m.date),
-            m.productName, m.movement, String(m.movement === "Stock In" ? m.quantity : -m.quantity),
-            m.referenceNumber || "—"]), branchName,
-        activityDateFilter === "all" ? "All loaded dates" : activityDateFilter === "today" ? inventoryTodayLabel() : `${startDate} to ${endDate}`,
-        "stocknbook_consumable_stock_activity", [`Activity: ${movementFilter === "all" ? "All Activity" : movementFilter === "in" ? "Stock In" : "Stock Out"}`])
-        .then(() => setExportError(""))
-        .catch(() => setExportError("Unable to download the activity report."));
-    return (
-        <section className="flex h-[320px] min-h-0 flex-col overflow-hidden rounded-[16px] border border-[#E7DFEC] bg-white shadow-sm">
-            <div className="flex min-w-0 shrink-0 flex-col gap-2 border-b border-[#E9E1EE] px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex min-w-0 flex-1 items-start gap-3">
-                <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-[#F1EBFF] text-[#5A35A5]">
-                    <CalendarClock size={18} />
-                </span>
-                    <div>
-                        <h2 className="text-[15px] font-bold text-[#21132E]">
-                            Consumable Stock Activity
-                        </h2>
-                        <p className="mt-0.5 text-[11px] text-[#86778F]">
-                            Recorded consumable stock movements for the selected period.
-                        </p>
-                    </div>
-                </div>
-                <div className="flex shrink-0 items-center justify-end gap-1.5">
-                    <ManagerInventoryFilterSelect containerClassName="w-[105px]" aria-label="Filter consumable activity date" value={activityDateFilter} onChange={e => setActivityDateFilter(e.target.value as "today" | "all" | "range")}>
-                        <option value="today">Today</option><option value="all">All loaded</option><option value="range">Date range</option>
-                    </ManagerInventoryFilterSelect>
-                    <ManagerInventoryFilterSelect containerClassName="w-[116px]" aria-label="Filter consumable activity" value={movementFilter} onChange={e => setMovementFilter(e.target.value as "all" | "in" | "out")}>
-                        <option value="all">All Activity</option><option value="in">Stock In</option><option value="out">Stock Out</option>
-                    </ManagerInventoryFilterSelect>
-                    <button type="button" title="Download filtered activity PDF" aria-label="Download filtered consumable activity" onClick={downloadActivity}
-                            disabled={loading || (activityDateFilter === "range" && !rangeValid)}
-                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#D9CDF0] bg-white text-[#5A35A5] hover:bg-[#F7F1FF] disabled:opacity-40"><Download size={16}/></button>
-                </div>
-            </div>
-            {activityDateFilter === "range" && (
-                <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[#E9E1EE] bg-[#FCFAFF] px-4 py-2 text-[11px]">
-                    <label className="flex items-center gap-1.5 font-semibold text-[#4E2C66]">Start Date
-                        <input type="date" aria-label="Consumable activity start date" value={startDate} max={endDate || undefined}
-                               onChange={e => setStartDate(e.target.value)}
-                               className="h-9 rounded-xl border border-[#E3D8EA] bg-white px-2 text-[11px] font-normal text-[#2B174C]" />
-                    </label>
-                    <label className="flex items-center gap-1.5 font-semibold text-[#4E2C66]">End Date
-                        <input type="date" aria-label="Consumable activity end date" value={endDate} min={startDate || undefined}
-                               onChange={e => setEndDate(e.target.value)}
-                               className="h-9 rounded-xl border border-[#E3D8EA] bg-white px-2 text-[11px] font-normal text-[#2B174C]" />
-                    </label>
-                    {rangeReversed
-                        ? <p role="alert" className="font-medium text-[#D92C3F]">Start Date cannot be later than End Date.</p>
-                        : (!startDate || !endDate) && <p className="text-[#86778F]">Choose a Start Date and End Date (both dates included).</p>}
-                </div>
-            )}
-            {exportError && <p role="alert" className="px-4 text-xs text-red-600">{exportError}</p>}
-
-            {loading ? (
-                <div className="px-5 py-8 text-center text-sm text-[#8A7D90]">
-                    Loading recent stock activity...
-                </div>
-            ) : filteredMovements.length === 0 ? (
-                <div className="px-5 py-8 text-center text-sm text-[#8A7D90]">
-                    No stock movements match the selected filters.
-                </div>
-            ) : (
-                <div className="min-h-0 flex-1 w-full overflow-y-auto overflow-x-hidden">
-                    <table className="w-full min-w-0 table-fixed text-center text-[10px] xl:text-[11px] [&_th]:align-middle [&_td]:align-middle [&_th]:whitespace-nowrap [&_th]:overflow-hidden [&_th]:text-ellipsis [&_th]:text-[10px] [&_th]:font-semibold [&_th]:uppercase [&_th]:leading-tight [&_th]:tracking-normal [&_th]:text-[#806A8C] [&_td]:leading-snug [&_td]:[overflow-wrap:anywhere]">
-                        <colgroup>
-                            <col className="w-[19%]" />
-                            <col className="w-[27%]" />
-                            <col className="w-[18%]" />
-                            <col className="w-[9%]" />
-                            <col className="w-[27%]" />
-                        </colgroup>
-                        <thead className="sticky top-0 z-10 bg-[#FFFCF8]">
-                        <tr className="border-b border-[#E9E1EE]">
-                            <MiniHeader center>Date & Time</MiniHeader>
-                            <MiniHeader center>Product</MiniHeader>
-                            <MiniHeader center>Activity</MiniHeader>
-                            <MiniHeader center>Qty</MiniHeader>
-                            <MiniHeader center>Reference No.</MiniHeader>
-                        </tr>
-                        </thead>
-                        <tbody>
-                        {filteredMovements.map((movement) => {
-                            const isStockIn = movement.movement === "Stock In";
-
-                            return (
-                                <tr
-                                    key={movement.id}
-                                    className="border-b border-[#EFE8F2] last:border-b-0"
-                                >
-                                    <td className="py-2 text-[#4F3A5A] px-4 text-left">
-                                        <div className="whitespace-nowrap font-medium">
-                                            {formatStockActivityDate(movement.date)}
-                                        </div>
-                                        <div className="mt-0.5 whitespace-nowrap text-[10px] text-[#8A7D90]">
-                                            {movement.source === "POS Sale" && movement.hasRecordedTime === false
-                                                ? "Time not recorded"
-                                                : formatStockActivityTime(movement.date)}
-                                        </div>
-                                    </td>
-                                    <td className="break-words px-2 py-2 font-medium text-[#2B174C]">
-                                        {movement.productName}
-                                    </td>
-                                    <td className="px-2 py-2 text-center">
-                                        <span
-                                            className={[
-                                                "inline-block text-[10px] font-semibold",
-                                                isStockIn
-                                                    ? "text-[#23834A]"
-                                                    : "text-[#D92C3F]",
-                                            ].join(" ")}
-                                        >
-                                            {movement.movement}
-                                        </span>
-                                    </td>
-                                    <td
-                                        className={[
-                                            "px-2 py-2 text-center font-semibold",
-                                            isStockIn
-                                                ? "text-[#23834A]"
-                                                : "text-[#D92C3F]",
-                                        ].join(" ")}
-                                    >
-                                        {isStockIn ? "+" : "-"}
-                                        {formatNumber(movement.quantity)}
-                                    </td>
-                                    <td className="px-2 py-2 text-center text-[#5F4E75]">
-                                        {movement.referenceNumber || "—"}
-                                    </td>
-                                </tr>
-                            );
-                        })}
-                        </tbody>
-                    </table>
-                </div>
-            )}
-        </section>
     );
 }
 

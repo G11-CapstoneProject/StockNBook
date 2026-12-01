@@ -1,5 +1,5 @@
 import RoleSidebar from "@/components/sidebar/RoleSidebar";
-import { RefreshCw } from "lucide-react";
+import { CheckCircle2, RefreshCw } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
 export type CartMap = { [key: string]: number };
@@ -821,5 +821,64 @@ export function OrdersTable({
                 </table>
             </div>
         </section>
+    );
+}
+
+export type SaleSuccessToastMessage = {
+    title: string;
+    message: string;
+};
+
+export function SaleSuccessToast({
+                                     toast,
+                                     onClose,
+                                 }: {
+    toast: SaleSuccessToastMessage | null;
+    onClose: () => void;
+}) {
+    useEffect(() => {
+        if (!toast) {
+            return;
+        }
+
+        const closeTimer = window.setTimeout(() => {
+            onClose();
+        }, 5600);
+
+        return () => {
+            window.clearTimeout(closeTimer);
+        };
+    }, [toast, onClose]);
+
+    if (!toast) {
+        return null;
+    }
+
+    return (
+        <div
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-5 right-5 z-[140] flex w-[min(360px,calc(100vw-2.5rem))] items-start gap-3 rounded-2xl border border-[#BCE8CA] bg-white p-4 shadow-[0_18px_42px_rgba(43,23,76,0.22)]"
+        >
+            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E5F8EC] text-[#23834A]">
+                <CheckCircle2 size={20} strokeWidth={2.4} />
+            </span>
+
+            <div className="min-w-0 flex-1">
+                <p className="text-sm font-bold text-[#1A1220]">{toast.title}</p>
+                <p className="mt-0.5 text-xs leading-5 text-[#6A5D6F]">
+                    {toast.message}
+                </p>
+            </div>
+
+            <button
+                type="button"
+                onClick={onClose}
+                aria-label="Dismiss notification"
+                className="shrink-0 text-lg leading-none text-[#9B8AAA] transition hover:text-[#2B174C]"
+            >
+                ×
+            </button>
+        </div>
     );
 }

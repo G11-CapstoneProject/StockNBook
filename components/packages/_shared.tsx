@@ -1765,6 +1765,8 @@ export function usePackageForm(
     branchId: number | null,
     onSuccess: () => Promise<void>,
     options?: {
+        confirmCreate?: (packageName: string) => Promise<boolean>;
+        onCreated?: (packageName: string) => void;
         confirmUpdate?: (packageName: string) => Promise<boolean>;
         onUpdated?: (packageName: string) => void;
     }
@@ -2101,8 +2103,8 @@ export function usePackageForm(
 
         try {
             // Managers confirm only after the existing form validation passes.
-            if (editingId && options?.confirmUpdate &&
-                !(await options.confirmUpdate(name.trim()))) return;
+            const confirmSave = editingId ? options?.confirmUpdate : options?.confirmCreate;
+            if (confirmSave && !(await confirmSave(name.trim()))) return;
 
             setSubmitting(true);
             setError("");
@@ -2142,6 +2144,7 @@ export function usePackageForm(
             reset();
             setShowForm(false);
             if (editingId) options?.onUpdated?.(name.trim());
+            else options?.onCreated?.(name.trim());
         } catch {
             setError("Failed to save package. Please try again.");
         } finally {

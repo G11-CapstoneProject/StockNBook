@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { LinesSkeleton } from "@/components/loading/ModuleSkeletons";
 
 type Statement = {
     booking:{reference:string;name:string;bookingType:string;packageName:string;status:string;eventDate?:string;agreedPrice:number|null;downPayment:number;bookingPayments:number;bookingRefunded?:number;balance:number};
@@ -434,7 +435,7 @@ export default function BookingFinancialPanel({bookingId,branchId}:BillingReceip
         })();
         return()=>{cancelled=true;};
     },[request,branchId]);
-    if(!statement)return <div role={error?'alert':'status'} className="rounded-xl border border-[#E6DDF0] bg-white p-4 text-xs text-[#806A8C]">{error||'Loading booking payment receipt…'}</div>;
+    if(!statement)return error?<div role="alert" className="rounded-xl border border-[#E6DDF0] bg-white p-4 text-xs text-[#806A8C]">{error}</div>:<div className="rounded-xl border border-[#E6DDF0] bg-white p-4"><LinesSkeleton lines={4} label="Loading booking payment receipt"/></div>;
 
     const v=statement;
     const agreedPrice=v.booking.agreedPrice==null?null:Number(v.booking.agreedPrice);

@@ -1,7 +1,7 @@
 "use client";
 
 import RoleSidebar from "@/components/sidebar/RoleSidebar";
-import { ModuleSkeleton } from "@/components/loading/ModuleSkeletons";
+import { ModulePageSkeleton } from "@/components/loading/ModuleSkeletons";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -184,24 +184,6 @@ function usagePercent(current: number, limit: number | null) {
     return Math.min(100, Math.round((current / limit) * 100));
 }
 
-function formatCurrentDashboardDateTime(value: Date) {
-    const dateLabel = value.toLocaleDateString("en-US", {
-        month: "long",
-        day: "numeric",
-        year: "numeric",
-    });
-
-    const timeLabel = value
-        .toLocaleTimeString("en-US", {
-            hour: "numeric",
-            minute: "2-digit",
-            hour12: true,
-        })
-        .toLowerCase();
-
-    return `${dateLabel} | ${timeLabel}`;
-}
-
 export default function SubscriptionPage() {
     const { user, loading: userLoading } = useCurrentUser();
     const router = useRouter();
@@ -226,21 +208,11 @@ export default function SubscriptionPage() {
     const [paymentSettingsLoading, setPaymentSettingsLoading] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     const [message, setMessage] = useState("");
-    const [currentDateTime, setCurrentDateTime] = useState(() => new Date());
     const staffBlocked = user?.role === "staff" || data?.role === "staff";
 
     useEffect(() => {
         if (!userLoading && staffBlocked) router.replace("/dashboard");
     }, [userLoading, staffBlocked, router]);
-
-    useEffect(() => {
-        const updateDateTime = () => setCurrentDateTime(new Date());
-
-        updateDateTime();
-        const interval = window.setInterval(updateDateTime, 60_000);
-
-        return () => window.clearInterval(interval);
-    }, []);
 
     const token = useMemo(() => {
         if (typeof window === "undefined") return "";
@@ -584,8 +556,8 @@ export default function SubscriptionPage() {
         return (
             <div className="flex min-h-screen bg-[#FDFAF4] font-sans text-[#1A1220]">
                 <RoleSidebar />
-                <main className="min-w-0 flex-1 overflow-y-auto px-6 py-4">
-                    <ModuleSkeleton variant="subscription" />
+                <main className="min-w-0 flex-1 overflow-y-auto">
+                    <ModulePageSkeleton variant="subscription" />
                 </main>
             </div>
         );
@@ -642,48 +614,23 @@ export default function SubscriptionPage() {
     return (
         <div
             style={{ backgroundColor: "#FDFAF4" }}
-            className="flex min-h-screen overflow-x-hidden font-sans text-[#1A1220]"
+            className="flex min-h-screen font-sans text-[#1A1220]"
         >
             <RoleSidebar />
 
             <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden font-sans">
                 <header className="sticky top-0 z-20 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 font-sans backdrop-blur">
-                    <div className="flex min-h-[88px] flex-wrap items-center justify-between gap-4 px-6 py-3">
+                    <div className="flex min-h-[72px] flex-wrap items-center justify-between gap-x-4 gap-y-3 px-6 py-3">
                         <div className="min-w-0">
-                            <h1 className="truncate text-[25px] font-bold tracking-[-0.02em] text-[#1A1220]">
-                                Subscription
-                            </h1>
-                            <p className="mt-1 truncate text-[12px] text-[#7A6A84]">
-                                {canManage
-                                    ? "Manage your plan, limits, usage, and billing."
-                                    : "View your store's current plan, features, limits, and usage."}
-                            </p>
-                        </div>
-
-                        <div className="flex shrink-0 items-center gap-2.5">
-                            <span className="inline-flex h-[42px] items-center rounded-xl border border-[#E6DDF0] bg-white px-3.5 text-sm font-semibold text-[#2B174C] shadow-sm">
-                                {formatCurrentDashboardDateTime(currentDateTime)}
-                            </span>
-
-                            <button
-                                type="button"
-                                onClick={() => void loadSubscription()}
-                                disabled={loading}
-                                aria-label="Refresh subscription details"
-                                title="Refresh subscription details"
-                                className="inline-flex h-[42px] items-center gap-2 rounded-xl bg-[#2B174C] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1B0D31] disabled:cursor-not-allowed disabled:opacity-60"
-                            >
-                                <RefreshCw
-                                    size={16}
-                                    className={loading ? "animate-spin" : ""}
-                                />
-                                {loading ? "Refreshing..." : "Refresh"}
-                            </button>
+                            <h1 className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-[#1A1220] sm:text-[25px]">Subscription</h1>
+                            <p className="mt-1 text-sm leading-5 text-[#7A6A84]">{canManage
+                                ? "Manage your plan, limits, usage, and billing."
+                                : "View your store's current plan, features, limits, and usage."}</p>
                         </div>
                     </div>
                 </header>
 
-                <div className="mx-auto max-w-[1440px] px-6 py-5 lg:px-6">
+                <div className="px-6 py-5">
                     {message && (
                         <div className="mb-5 flex items-start gap-3 rounded-xl border border-[#B9E5C7] bg-[#F2FBF5] px-4 py-3 text-sm font-medium leading-5 text-[#1F7A3F] shadow-[0_2px_8px_rgba(45,27,78,0.03)]">
                             {message}
@@ -724,44 +671,44 @@ export default function SubscriptionPage() {
 
                     {/* Match the compact icon-left KPI card sizing used in Dashboard. */}
                     <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                        <div className="flex min-h-[116px] min-w-0 items-center gap-4 rounded-[16px] border border-[#E6DDF0] bg-white px-5 py-4 shadow-sm">
-                            <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[#F1EBFF] text-[#6D35D4]">
+                        <div className="flex min-h-[108px] min-w-0 w-full items-center gap-3 rounded-[16px] border border-[#E6DDF0] bg-white px-3.5 py-3 text-left shadow-sm">
+                            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl [&_svg]:h-5 [&_svg]:w-5 bg-[#F1EBFF] text-[#6D35D4]">
                                 <CreditCard size={24} strokeWidth={1.9} />
                             </span>
                             <div className="min-w-0 flex-1">
-                                <p className="text-[14px] font-semibold leading-5 text-[#4B3E55]">Current Plan</p>
+                                <p className="text-[12px] font-semibold leading-4 text-[#25153D]">Current Plan</p>
                                 <div className="mt-1 flex flex-wrap items-center gap-2">
-                                    <p className="text-[28px] font-bold leading-none tracking-[-0.03em] text-[#1A1220]">{currentPlan.name}</p>
+                                    <p className="break-words text-[24px] font-bold leading-none text-[#25153D]">{currentPlan.name}</p>
                                 </div>
-                                <p className="mt-2 text-[11px] leading-4 text-[#8A7D92]">{formatPrice(currentPlan.price)} / month</p>
+                                <p className="mt-1 text-[11px] leading-4 text-[#806A8C]">{formatPrice(currentPlan.price)} / month</p>
                                 {onStarterFallback && <p className="mt-1 text-xs font-semibold text-[#B53C3C]">Effective access: {effectivePlan.name}</p>}
                                 {inReviewGrace && <p className="mt-1 text-xs font-semibold text-[#8B6B1B]">Temporary payment-review access</p>}
                             </div>
                         </div>
-                        <div className="flex min-h-[116px] min-w-0 items-center gap-4 rounded-[16px] border border-[#E6DDF0] bg-white px-5 py-4 shadow-sm">
-                            <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[#E8F7EE] text-[#138342]">
+                        <div className="flex min-h-[108px] min-w-0 w-full items-center gap-3 rounded-[16px] border border-[#E6DDF0] bg-white px-3.5 py-3 text-left shadow-sm">
+                            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl [&_svg]:h-5 [&_svg]:w-5 bg-[#E8F7EE] text-[#138342]">
                                 <ShieldCheck size={24} strokeWidth={1.9} />
                             </span>
                             <div className="min-w-0 flex-1">
-                                <p className="text-[14px] font-semibold leading-5 text-[#4B3E55]">Subscription Status</p>
-                                <p className={`mt-1 break-words text-[28px] font-bold capitalize leading-none tracking-[-0.03em] ${isExpired ? "text-[#B53C3C]" : isExpiring ? "text-[#A8790C]" : "text-[#16854B]"}`}>
+                                <p className="text-[12px] font-semibold leading-4 text-[#25153D]">Subscription Status</p>
+                                <p className={`mt-1 break-words text-[24px] font-bold capitalize leading-none ${isExpired ? "text-[#B53C3C]" : isExpiring ? "text-[#A8790C]" : "text-[#16854B]"}`}>
                                     {subscription.status || "Active"}
                                 </p>
-                                <p className="mt-2 text-[11px] leading-4 text-[#8A7D92]">
+                                <p className="mt-1 text-[11px] leading-4 text-[#806A8C]">
                                     {subscription.pending_payment ? "Payment is awaiting platform admin review." : canManage ? "You control billing for this store." : "Billing is controlled by the account owner."}
                                 </p>
                             </div>
                         </div>
-                        <div className="flex min-h-[116px] min-w-0 items-center gap-4 rounded-[16px] border border-[#E6DDF0] bg-white px-5 py-4 shadow-sm">
-                            <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[#EEF3FF] text-[#3566D4]">
+                        <div className="flex min-h-[108px] min-w-0 w-full items-center gap-3 rounded-[16px] border border-[#E6DDF0] bg-white px-3.5 py-3 text-left shadow-sm">
+                            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl [&_svg]:h-5 [&_svg]:w-5 bg-[#EEF3FF] text-[#3566D4]">
                                 {canManage ? <TrendingUp size={24} strokeWidth={1.9} /> : <LockKeyhole size={24} strokeWidth={1.9} />}
                             </span>
                             <div className="min-w-0 flex-1">
-                                <p className="text-[14px] font-semibold leading-5 text-[#4B3E55]">Plan Access</p>
-                                <p className="mt-1 break-words text-[28px] font-bold leading-none tracking-[-0.03em] text-[#1A1220]">
+                                <p className="text-[12px] font-semibold leading-4 text-[#25153D]">Plan Access</p>
+                                <p className="mt-1 break-words text-[24px] font-bold leading-none text-[#25153D]">
                                     {canManage ? "Owner managed" : "View only"}
                                 </p>
-                                <p className="mt-2 text-[11px] leading-4 text-[#8A7D92]">
+                                <p className="mt-1 text-[11px] leading-4 text-[#806A8C]">
                                     {canManage ? "Upgrade requests require payment proof and admin approval." : "Only the account owner can change the plan."}
                                 </p>
                             </div>
@@ -1051,7 +998,7 @@ export default function SubscriptionPage() {
 
                         <div className="mt-5 rounded-2xl border border-[#E5DCF2] bg-[#FAF7FF] p-5">
                             <div className="flex items-start gap-3">
-                                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#EDE3FF] text-[#6D35D4]"><ShieldCheck className="h-5 w-5" /></div>
+                                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EDE3FF] text-[#6D35D4]"><ShieldCheck className="h-5 w-5" /></div>
                                 <div><h3 className="text-sm font-bold text-[#2D1B4E]">Verify your account first</h3><p className="mt-1 text-xs leading-5 text-[#7A6E88]">We will send a 6-digit verification code to the email registered to your owner account.</p></div>
                             </div>
                             <button type="button" disabled={otpSending || otpResendRemaining > 0} onClick={(event) => { event.preventDefault(); void sendPaymentOtp(); }} className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-[#2D1B4E] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#412563] disabled:cursor-not-allowed disabled:opacity-50"><ShieldCheck className="h-4 w-4" />{otpSending ? "Sending verification code..." : otpResendRemaining > 0 ? `Resend available in ${otpResendRemaining}s` : "Send verification code"}</button>
@@ -1073,10 +1020,10 @@ export default function SubscriptionPage() {
                         <button type="button" onClick={resetPaymentModal} disabled={otpSending || otpVerifyLoading} aria-label="Close OTP verification" className="absolute right-4 top-4 rounded-full p-2 text-[#7A6E88] transition hover:bg-[#F3EFF8] hover:text-[#2D1B4E] disabled:opacity-50"><X className="h-5 w-5" /></button>
                         <div className="relative mx-auto flex h-[86px] w-[86px] items-center justify-center">
                             <div className="absolute inset-0 rounded-full bg-[#EEE5FF]" /><div className="absolute inset-[11px] rounded-full bg-[#DCCBFF]" />
-                            <div className="relative flex h-14 w-14 items-center justify-center rounded-full bg-[#2D1B4E] text-white shadow-lg">{otpVerified ? <Check className="snb-otp-success-icon h-8 w-8 text-[#F1C85C]" /> : <Mail className="h-7 w-7" />}</div>
+                            <div className="relative flex h-14 w-14 items-center justify-center rounded-xl bg-[#2D1B4E] text-white shadow-lg">{otpVerified ? <Check className="snb-otp-success-icon h-8 w-8 text-[#F1C85C]" /> : <Mail className="h-7 w-7" />}</div>
                             <Sparkles className="absolute -right-1 top-1 h-4 w-4 text-[#C9951A]" /><Sparkles className="absolute -left-1 bottom-3 h-3.5 w-3.5 text-[#C9951A]" />
                         </div>
-                        <h2 id="upgrade-otp-title" className="mt-4 font-serif text-[32px] font-semibold leading-tight text-[#2D1B4E]">{otpVerified ? "Verified Successfully" : "Verify your email"}</h2>
+                        <h2 id="upgrade-otp-title" className="mt-4 text-[26px] font-bold leading-tight tracking-[-0.02em] text-[#2D1B4E]">{otpVerified ? "Verified Successfully" : "Verify your email"}</h2>
                         <p className="mt-2 text-sm leading-6 text-[#7A6E88]">{otpVerified ? "Your email code was confirmed." : "Enter the 6-digit code sent to"}</p>
                         {!otpVerified && <p className="mt-0.5 break-all text-sm font-bold text-[#2D1B4E]">{otpEmailHint || "your registered email"}</p>}
                         <div className="mt-6 flex justify-center gap-2 sm:gap-3">
@@ -1173,7 +1120,7 @@ export default function SubscriptionPage() {
                                 <div className="min-w-0 space-y-3">
                                     <div className="rounded-2xl border border-[#DCCFE8] bg-[#FBF9FD] p-4">
                                         <div className="flex items-center gap-2">
-                                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#EEE5FF] text-[#6D35D4]"><QrCode className="h-4 w-4" /></span>
+                                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#EEE5FF] text-[#6D35D4]"><QrCode className="h-4 w-4" /></span>
                                             <div>
                                                 <p className="text-sm font-bold text-[#2D1B4E]">Send payment to</p>
                                                 <p className="mt-0.5 text-[11px] text-[#8A7D92]">These details are managed by the platform administrator.</p>
@@ -1269,7 +1216,7 @@ export default function SubscriptionPage() {
                                                 htmlFor="subscription-receipt-upload"
                                                 className="mt-2 flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#DCCFE8] bg-[#FBF9FD] px-4 py-5 text-center transition hover:border-[#9F7ADE] hover:bg-[#F8F3FF]"
                                             >
-                                            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#EEE5FF] text-[#6D35D4]">
+                                            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#EEE5FF] text-[#6D35D4]">
                                                 <UploadCloud className="h-5 w-5" />
                                             </span>
                                                 <span className="mt-2 text-sm font-bold text-[#2D1B4E]">Upload GCash receipt</span>

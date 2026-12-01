@@ -12,6 +12,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { Armchair, CalendarDays, CalendarRange, LineChart as LineChartIcon, PackagePlus, PartyPopper, Target } from "lucide-react";
+import { LinesSkeleton } from "@/components/loading/ModuleSkeletons";
 
 /* -------------------------------------------------------
  * TOKENS AND FORMATTING
@@ -221,7 +222,7 @@ export function Empty({ children }: { children: ReactNode }) {
 }
 
 export function Loading({ label }: { label: string }) {
-    return <div role="status" style={{ border: `1px solid ${C.line}`, borderRadius: 16, background: "#fff", padding: 18, textAlign: "center", fontSize: 13, color: C.muted }}>Loading {label}…</div>;
+    return <div style={{ border: `1px solid ${C.line}`, borderRadius: 16, background: "#fff", padding: 18 }}><LinesSkeleton lines={4} label={`Loading ${label}`} /></div>;
 }
 
 export function ErrorBox({ message, onRetry }: { message: string; onRetry?: () => void }) {
@@ -930,7 +931,7 @@ export function EventsPanel({ branchId, canViewInventory, onOpenStockPlan }: { b
                 <div style={stack(12)}>
                     {editing && list.data && <EventForm initial={editing} types={list.data.types} onSaved={reloadAll} onCancel={() => setEditing(null)} />}
                     {actionError && <ErrorBox message={actionError} />}
-                    {list.loading && !list.data && <p style={{ margin: 0, fontSize: 13, color: C.muted }}>Loading events…</p>}
+                    {list.loading && !list.data && <LinesSkeleton lines={3} label="Loading events" />}
                     {list.error && <ErrorBox message={list.error} onRetry={list.reload} />}
                     {list.data && (list.data.events.length ? (() => {
                         const coming = list.data.events.filter((e) => e.status !== "past").sort((a, b) => a.startDate.localeCompare(b.startDate));

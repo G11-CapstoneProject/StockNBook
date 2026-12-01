@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import MyAccount from "./MyAccount";
 import RoleSidebar from "@/components/sidebar/RoleSidebar";
 import { PolicyAccessLinks, isPolicyRole } from "@/components/landing/AuthModal";
-import { ModuleSkeleton } from "@/components/loading/ModuleSkeletons";
+import { ModulePageSkeleton, ListSkeleton, LinesSkeleton } from "@/components/loading/ModuleSkeletons";
 import RequirePermission from "@/components/permissions/RequirePermission";
 import { QRCodeCanvas } from "qrcode.react";
 import { usePOS } from "@/hooks/usePOS";
@@ -16,7 +16,6 @@ import {
     Download,
     ExternalLink,
     Link2,
-    RefreshCw,
     Save,
     Store,
     ReceiptText,
@@ -231,24 +230,6 @@ function cleanBusinessName(value: string) {
     return value.trim().replace(/\s+/g, " ");
 }
 
-function formatCurrentDateTime(value: Date) {
-    const dateLabel = value.toLocaleDateString("en-US", {
-        month: "long",
-        day: "numeric",
-        year: "numeric",
-    });
-
-    const timeLabel = value
-        .toLocaleTimeString("en-US", {
-            hour: "numeric",
-            minute: "2-digit",
-            hour12: true,
-        })
-        .toLowerCase();
-
-    return `${dateLabel} | ${timeLabel}`;
-}
-
 export default function SettingsPage() {
     const { user, refreshUser } = useCurrentUser();
     const [settingsTab, setSettingsTab] = useState<"business" | "account">("business");
@@ -257,8 +238,6 @@ export default function SettingsPage() {
     const [pendingName, setPendingName] = useState<string | null>(null);
     const [saveError, setSaveError] = useState("");
     const [isSaving, setIsSaving] = useState(false);
-    const [isRefreshing, setIsRefreshing] = useState(false);
-    const [currentDateTime, setCurrentDateTime] = useState<Date | null>(null);
     const [toast, setToast] = useState<SettingsToast | null>(null);
     const [branches, setBranches] = useState<BookingBranch[]>([]);
     const [branchesLoading, setBranchesLoading] = useState(false);
@@ -276,10 +255,6 @@ export default function SettingsPage() {
 
     useEffect(() => {
         setOrigin(window.location.origin);
-        const updateDateTime = () => setCurrentDateTime(new Date());
-        updateDateTime();
-        const timer = window.setInterval(updateDateTime, 30_000);
-        return () => window.clearInterval(timer);
     }, []);
 
     const loadBranches = useCallback(async () => {
@@ -329,15 +304,6 @@ export default function SettingsPage() {
     }, [isOwner, storeId, loadBranches]);
 
     const bookingLink = branchBookingLink(origin, storeSlug, branchName);
-
-    const handleRefresh = async () => {
-        setIsRefreshing(true);
-        try {
-            await Promise.all([refreshUser(true, true), loadBranches()]);
-        } finally {
-            setIsRefreshing(false);
-        }
-    };
 
     const requestSave = () => {
         if (!isOwner || isSaving || normalizedName === storeName) return;
@@ -433,8 +399,8 @@ export default function SettingsPage() {
         return (
             <div className="flex min-h-screen bg-[#FDFAF4] font-sans text-[#1A1220]">
                 <RoleSidebar />
-                <main className="min-w-0 flex-1 overflow-y-auto px-6 py-4">
-                    <ModuleSkeleton variant="settings" />
+                <main className="min-w-0 flex-1 overflow-y-auto">
+                    <ModulePageSkeleton variant="settings" />
                 </main>
             </div>
         );
@@ -449,40 +415,15 @@ export default function SettingsPage() {
                 <RoleSidebar />
 
                 <main className="min-w-0 flex-1 overflow-y-auto">
-                    <header className="sticky top-0 z-20 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 backdrop-blur">
-                        <div className="flex min-h-[72px] flex-wrap items-center justify-between gap-4 px-6 py-3">
-                            <h1 className="text-[25px] font-bold text-[#1A1220]">
-                                Settings
-                            </h1>
-
-                            <div className="flex items-center gap-2.5">
-                                <span className="inline-flex h-[42px] items-center rounded-xl border border-[#E6DDF0] bg-white px-3.5 text-sm font-semibold text-[#2B174C] shadow-sm">
-                                    {currentDateTime
-                                        ? formatCurrentDateTime(currentDateTime)
-                                        : "Loading date..."}
-                                </span>
-
-                                <button
-                                    type="button"
-                                    onClick={handleRefresh}
-                                    disabled={isRefreshing}
-                                    aria-label="Refresh settings"
-                                    title="Refresh settings"
-                                    className="inline-flex h-[42px] items-center gap-2 rounded-xl bg-[#2B174C] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1B0D31] disabled:cursor-not-allowed disabled:opacity-60"
-                                >
-                                    <RefreshCw
-                                        size={16}
-                                        className={
-                                            isRefreshing ? "animate-spin" : ""
-                                        }
-                                    />
-                                    Refresh
-                                </button>
+                    <header className="sticky top-0 z-20 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 font-sans backdrop-blur">
+                        <div className="flex min-h-[72px] flex-wrap items-center justify-between gap-x-4 gap-y-3 px-6 py-3">
+                            <div className="min-w-0">
+                                <h1 className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-[#1A1220] sm:text-[25px]">Settings</h1>
                             </div>
                         </div>
                     </header>
 
-                    <section className="space-y-4 px-6 py-4">
+                    <section className="space-y-4 px-6 py-5">
                         <nav aria-label="Settings sections" className="flex gap-2 border-b border-[#E6DDF0]">
                             {([ ["business", "Business Settings"], ["account", "My Account"] ] as const).map(([key,label]) => (
                                 <button key={key} type="button" aria-pressed={settingsTab === key} onClick={() => setSettingsTab(key)} className={`border-b-2 px-4 py-3 text-sm font-semibold ${settingsTab === key ? "border-[#5B2FC6] text-[#4E2C66]" : "border-transparent text-[#7A6A84]"}`}>{label}</button>
@@ -605,7 +546,7 @@ function OwnerSettings({
                     detail="Share or print the unique booking link and QR code for each branch."
                 />
                 <div className="mt-5 space-y-3">
-                    {branchesLoading && <p className="text-sm text-[#7A6A84]">Loading branches...</p>}
+                    {branchesLoading && <ListSkeleton rows={2} label="Loading branches" />}
                     {branchesError && <p role="alert" className="text-sm text-red-600">{branchesError}</p>}
                     {!branchesLoading && !branchesError && !branches.length && (
                         <p className="text-sm text-[#7A6A84]">Create a branch to generate its booking link.</p>
@@ -743,7 +684,7 @@ function SettingsSuccessToast({ toast, onClose }: { toast: SettingsToast | null;
     return (
         <div role={toast.error ? "alert" : "status"} aria-live="polite"
              className={`fixed bottom-5 right-5 z-[140] flex w-[min(360px,calc(100vw-2.5rem))] items-start gap-3 rounded-2xl border bg-white p-4 shadow-[0_18px_42px_rgba(43,23,76,0.22)] ${toast.error ? "border-red-200" : "border-[#BCE8CA]"}`}>
-            <span className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${toast.error ? "bg-red-50 text-red-600" : "bg-[#E5F8EC] text-[#23834A]"}`}>
+            <span className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${toast.error ? "bg-red-50 text-red-600" : "bg-[#E5F8EC] text-[#23834A]"}`}>
                 {toast.error ? <AlertTriangle size={20} /> : <CheckCircle2 size={20} strokeWidth={2.4} />}
             </span>
             <div className="min-w-0 flex-1">
@@ -905,11 +846,13 @@ function BusinessTaxSettings() {
                         VAT Registered (12%)
                     </label>
                 </fieldset>
-                {currentRegistration === null && (
+                {currentRegistration === null && (pos.loading ? (
+                    <LinesSkeleton lines={1} label="Loading saved tax registration" className="mt-3 max-w-xs" />
+                ) : (
                     <p role="status" className="mt-3 text-xs text-[#806A8C]">
-                        {pos.loading ? "Loading saved tax registration..." : "Tax registration could not be verified. Refresh the page before changing it."}
+                        Tax registration could not be verified. Refresh the page before changing it.
                     </p>
-                )}
+                ))}
                 <p className="mt-4 text-xs leading-5 text-[#7A6A84]">
                     Listed POS product prices already include VAT when registered. Invoices separate
                     VATable sales and VAT instead of adding another 12% at checkout.

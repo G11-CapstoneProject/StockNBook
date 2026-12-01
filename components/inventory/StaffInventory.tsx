@@ -3,11 +3,11 @@
 import * as React from "react";
 import {
     AlertTriangle, CalendarDays, ChevronDown, ClipboardList,
-    Package, PackagePlus, RefreshCw, Search, ShoppingCart, X, Truck,
+    Package, PackagePlus, Search, ShoppingCart, X, Truck,
 } from "lucide-react";
 import { useInventoryController } from "@/hooks/useInventory";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { ModuleSkeleton } from "@/components/loading/ModuleSkeletons";
+import { KpiCardSkeleton, ListSkeleton, TableSkeleton } from "@/components/loading/ModuleSkeletons";
 import { SuccessToast, labelClass, fieldClass, formatInventoryBalance, type Product } from "./_shared";
 import StaffRentalInventory from "./StaffRentalInventory";
 
@@ -155,10 +155,6 @@ function dateInManila(value = new Date()) {
     const part = (type: string) => parts.find(p => p.type === type)?.value || "";
     return `${part("year")}-${part("month")}-${part("day")}`;
 }
-function formatClock(value: Date) {
-    return value.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "Asia/Manila" }) + " | " +
-        value.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Manila" }).toLowerCase();
-}
 function safeDate(value: string) {
     if (!value) return "—";
     const normalized = value.includes(" ") ? value.replace(" ", "T") : value;
@@ -284,13 +280,13 @@ function SectionHead({ icon, title, subtitle, children }: {icon: React.ReactNode
 function Stat({label,value,helper,icon,color,loading=false}: {
     label:string;value:number|null;helper:string;icon:React.ReactNode;color:string;loading?:boolean;
 }) {
+    if (loading) return <KpiCardSkeleton label={`Loading ${label}`}/>;
     return (
-        <div aria-busy={loading} className="flex min-h-[108px] min-w-0 w-full items-center gap-3 rounded-[16px] border border-[#E6DDF0] bg-white px-3.5 py-3 text-left shadow-sm">
-            <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${loading ? "animate-pulse bg-[#EEE8F3]" : color}`} aria-hidden="true">{!loading && icon}</span>
+        <div className="flex min-h-[108px] min-w-0 w-full items-center gap-3 rounded-[16px] border border-[#E6DDF0] bg-white px-3.5 py-3 text-left shadow-sm">
+            <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${color}`} aria-hidden="true">{icon}</span>
             <span className="min-w-0 flex-1">
                 <span className="block text-[12px] font-semibold leading-4 text-[#25153D]">{label}</span>
-                {loading ? <span className="mt-1 block h-6 w-12 animate-pulse rounded bg-[#EEE8F3]"/> :
-                    <span className="mt-1 block break-words text-[24px] font-bold leading-none tabular-nums text-[#25153D]">{value == null ? "—" : value.toLocaleString("en-PH")}</span>}
+                <span className="mt-1 block break-words text-[24px] font-bold leading-none tabular-nums text-[#25153D]">{value == null ? "—" : value.toLocaleString("en-PH")}</span>
                 <span className="mt-1 block text-[11px] leading-4 text-[#806A8C]">{helper}</span>
             </span>
         </div>
@@ -622,25 +618,21 @@ export default function StaffInventory() {
 
     return <>
         <header className="sticky top-0 z-20 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 font-sans backdrop-blur">
-            <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-3">
-                <div>
-                    <div className="flex items-center gap-3"><h1 className="text-[25px] font-bold text-[#1A1220]">Inventory</h1>
-                        <span className="rounded-lg bg-[#EFE8F8] px-3.5 py-1.5 text-sm font-medium text-[#4E2C66]">{branch}</span></div>
-                    <p className="mt-0.5 text-xs text-[#766983]">Manage products for sales and equipment for rentals.</p>
-                </div>
-                <div className="flex items-center gap-2.5">
-                    <span className="inline-flex h-[42px] items-center rounded-xl border border-[#E6DDF0] bg-white px-3.5 text-sm font-semibold text-[#2B174C] shadow-sm">{now ? formatClock(now) : "Loading date..."}</span>
-                    <button type="button" onClick={() => void refresh()} disabled={isRefreshing} className={primary}>
-                        <RefreshCw size={16} className={isRefreshing ? "animate-spin" : ""}/> {isRefreshing ? "Refreshing..." : "Refresh"}
-                    </button>
+            <div className="flex min-h-[72px] flex-wrap items-center justify-between gap-x-4 gap-y-3 px-6 py-3">
+                <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                        <h1 className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-[#1A1220] sm:text-[25px]">Inventory</h1>
+                        <span className="inline-block max-w-full truncate rounded-lg border border-[#E2D6F3] bg-[#F7F1FF] px-3 py-1 align-middle text-sm font-medium text-[#5A35A5]">{branch}</span>
+                    </div>
+                    <p className="mt-1 text-sm leading-5 text-[#7A6A84]">Manage products for sales and equipment for rentals.</p>
                 </div>
             </div>
         </header>
-        <main className="space-y-4 px-5 py-5 font-sans">
+        <main className="space-y-4 px-6 py-5 font-sans">
             <section className="flex flex-col gap-3 rounded-2xl bg-gradient-to-r from-[#F1F3FF] to-[#F7F5FF] px-4 py-3 shadow-sm sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-3">
                     <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#F1EBFF] text-[#5A35A5]">{isRental ? <CalendarDays size={22}/> : <ShoppingCart size={22}/>}</span>
-                    <div><h2 className="text-[25px] font-bold text-[#1A1220]">{isRental ? "Rental Inventory" : "Consumable Inventory"}</h2>
+                    <div className="min-w-0"><h2 className="text-[18px] font-bold leading-snug text-[#1A1220] sm:text-[20px]">{isRental ? "Rental Inventory" : "Consumable Inventory"}</h2>
                         <p className="mt-0.5 text-xs text-[#766983]">{isRental ? "Daily equipment preparation, releases, returns and inspections." : "Daily stock handling for products sold to customers."}</p></div>
                 </div>
                 <div className="grid grid-cols-2 gap-3" aria-label="Select inventory view">
@@ -655,7 +647,8 @@ export default function StaffInventory() {
                         <Stat label="Low Stock Alerts" value={null} helper="Product variants approaching shortage" color="bg-[#FFF7E9] text-[#B7832E]" icon={<AlertTriangle size={23}/>} loading/>
                         <Stat label="Out of Stock" value={null} helper="Product variants with no available stock" color="bg-[#FFE7EB] text-[#CF3348]" icon={<Package size={23}/>} loading/>
                     </div>
-                    <ModuleSkeleton variant="inventory"/>
+                    <TableSkeleton rows={5} columns={5} label="Loading inventory tasks"/>
+                    <TableSkeleton rows={6} columns={6} label="Loading products"/>
                 </div> : inv.productsError ?
                     <section role="alert" className={`${card} space-y-2 p-6`}><p className="font-semibold text-[#B92727]">Inventory could not be loaded.</p><p className="text-sm text-[#806A8C]">{inv.productsError}</p>
                         <button type="button" className={outline} onClick={()=>void refresh()}>Try Again</button></section> :
@@ -823,7 +816,7 @@ export default function StaffInventory() {
                         </select></label>
                 </div>
                 <div className="min-h-[200px] flex-1 overflow-y-auto overflow-x-hidden">
-                    {activityHistoryLoading ? <div aria-busy="true" className="space-y-3 p-5">{[1,2,3,4,5].map(x=><div key={x} className="h-10 animate-pulse rounded-lg bg-[#F2EDF8]"/>)}</div> :
+                    {activityHistoryLoading ? <TableSkeleton bare rows={5} columns={4} label="Loading stock activity"/> :
                         activityHistoryError ? <div role="alert" className="p-5 text-sm text-red-700">{activityHistoryError}
                                 <button type="button" className="ml-3 underline" onClick={()=>setHistoryRetry(x=>x+1)}>Retry</button></div> :
                             <table className="w-full min-w-0 table-fixed text-center text-xs [&_th]:align-middle [&_td]:align-middle [&_th]:whitespace-nowrap [&_th]:overflow-hidden [&_th]:text-ellipsis [&_th]:text-[10px] [&_th]:font-semibold [&_th]:uppercase [&_th]:leading-tight [&_th]:tracking-normal [&_th]:text-[#806A8C] [&_td]:leading-snug [&_td]:[overflow-wrap:anywhere]">
@@ -1098,7 +1091,7 @@ export function StaffSalesOperationsQueue({ search = "" }: { search?: string }) 
             </SectionHead>
             {salesQueueError&&<p role="alert" className="px-3 py-2 text-[11px] text-red-700">{salesQueueError}
                 <button type="button" className="ml-2 underline" onClick={()=>setSalesQueueKey(key=>key+1)}>Retry</button></p>}
-            {salesQueueLoading?<div className="space-y-3 p-4" aria-busy="true">{[1,2,3,4].map(x=><div key={x} className="h-8 animate-pulse rounded-lg bg-[#F2EDF8]"/>)}</div>:
+            {salesQueueLoading?<ListSkeleton rows={4} label="Loading sales operations queue" className="p-4"/>:
                 <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain" role="region" aria-label="Sales operations booking queue" tabIndex={0}>
                     <table className="w-full min-w-0 table-fixed text-center text-xs [&_th]:align-middle [&_td]:align-middle [&_th]:whitespace-nowrap [&_th]:overflow-hidden [&_th]:text-ellipsis [&_th]:text-[10px] [&_th]:font-semibold [&_th]:uppercase [&_th]:leading-tight [&_th]:tracking-normal [&_th]:text-[#806A8C] [&_td]:leading-snug [&_td]:[overflow-wrap:anywhere]">
                         <colgroup><col className="w-[20%]"/><col className="w-[20%]"/><col className="w-[20%]"/><col className="w-[20%]"/><col className="w-[20%]"/></colgroup>

@@ -2,7 +2,7 @@
 
 import RoleSidebar from "@/components/sidebar/RoleSidebar";
 import RequirePermission from "@/components/permissions/RequirePermission";
-import { ModuleSkeleton } from "@/components/loading/ModuleSkeletons";
+import { KpiCardSkeleton, TableSkeleton, SkeletonBlock } from "@/components/loading/ModuleSkeletons";
 import {
     CheckCircle2,
     AlertCircle,
@@ -14,7 +14,6 @@ import {
     LockKeyhole,
     Pencil,
     Plus,
-    RefreshCw,
     RotateCcw,
     Search,
     Send,
@@ -89,30 +88,11 @@ function formatPersonalMobile(value: string): string {
     return [local.slice(0, 4), local.slice(4, 7), local.slice(7, 11)].filter(Boolean).join(" ");
 }
 
-function formatCurrentDateTime(value: Date) {
-    const dateLabel = value.toLocaleDateString("en-US", {
-        month: "long",
-        day: "numeric",
-        year: "numeric",
-    });
-
-    const timeLabel = value
-        .toLocaleTimeString("en-US", {
-            hour: "numeric",
-            minute: "2-digit",
-            hour12: true,
-        })
-        .toLowerCase();
-
-    return `${dateLabel} | ${timeLabel}`;
-}
-
 export default function ManagerStaffManagementPage() {
     const router = useRouter();
     const { toast, setToast, notify, confirmation, confirmAction, resolveConfirmation } = useModuleFeedback();
 
     const [branchName, setBranchName] = useState("Assigned branch");
-    const [currentDateTime, setCurrentDateTime] = useState<Date | null>(null);
 
     const [staffName, setStaffName] = useState("");
     const [staffEmail, setStaffEmail] = useState("");
@@ -225,13 +205,6 @@ export default function ManagerStaffManagementPage() {
         setBranchName(sessionStorage.getItem("branch_name") || "Assigned branch");
         loadStaff();
     }, [router, loadStaff]);
-
-    useEffect(() => {
-        const updateDateTime = () => setCurrentDateTime(new Date());
-        updateDateTime();
-        const timer = window.setInterval(updateDateTime, 30_000);
-        return () => window.clearInterval(timer);
-    }, []);
 
     const staffSummary = useMemo(() => {
         const active = staffList.filter((staff) => staff.status === "Accepted").length;
@@ -567,34 +540,11 @@ export default function ManagerStaffManagementPage() {
                 <RoleSidebar />
 
                 <main className="min-w-0 flex-1 overflow-y-auto">
-                    <header className="sticky top-0 z-20 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 backdrop-blur">
-                        <div className="flex min-h-[86px] flex-wrap items-center justify-between gap-4 px-6 py-3.5">
+                    <header className="sticky top-0 z-20 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 font-sans backdrop-blur">
+                        <div className="flex min-h-[72px] flex-wrap items-center justify-between gap-x-4 gap-y-3 px-6 py-3">
                             <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-3">
-                                    <h1 className="text-[26px] font-bold tracking-[-0.02em] text-[#1A1220]">
-                                        Staff Management
-                                    </h1>
-                                </div>
-                                <p className="mt-1 text-[12px] text-[#7A6A84]">
-                                    Manage staff members and their access for your branch.
-                                </p>
-                            </div>
-
-                            <div className="flex items-center gap-2.5">
-                            <span className="inline-flex h-[42px] items-center rounded-xl border border-[#E6DDF0] bg-white px-3.5 text-sm font-semibold text-[#2B174C] shadow-sm">
-                                {currentDateTime ? formatCurrentDateTime(currentDateTime) : "Loading date..."}
-                            </span>
-
-                                <button
-                                    type="button"
-                                    onClick={() => { void loadStaff(); }}
-                                    disabled={pageLoading}
-                                    aria-label="Refresh staff"
-                                    className="inline-flex h-[42px] items-center gap-2 rounded-xl bg-[#2B174C] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1B0D31] disabled:cursor-not-allowed disabled:opacity-60"
-                                >
-                                    <RefreshCw size={16} className={pageLoading ? "animate-spin" : ""} />
-                                    Refresh
-                                </button>
+                                <h1 className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-[#1A1220] sm:text-[25px]">Staff Management</h1>
+                                <p className="mt-1 text-sm leading-5 text-[#7A6A84]">Manage staff members and their access for your branch.</p>
                             </div>
                         </div>
                     </header>
@@ -602,6 +552,7 @@ export default function ManagerStaffManagementPage() {
                     <section className="space-y-4 px-6 py-5">
                         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                             <SummaryCard
+                                loading={pageLoading && staffList.length === 0}
                                 icon={<UsersRound size={25} strokeWidth={2} />}
                                 title="Total Staff"
                                 value={staffSummary.total}
@@ -609,6 +560,7 @@ export default function ManagerStaffManagementPage() {
                                 tone="purple"
                             />
                             <SummaryCard
+                                loading={pageLoading && staffList.length === 0}
                                 icon={<CheckCircle2 size={25} strokeWidth={2} />}
                                 title="Active Staff"
                                 value={staffSummary.active}
@@ -616,6 +568,7 @@ export default function ManagerStaffManagementPage() {
                                 tone="green"
                             />
                             <SummaryCard
+                                loading={pageLoading && staffList.length === 0}
                                 icon={<UserX size={25} strokeWidth={2} />}
                                 title="Inactive Staff"
                                 value={staffSummary.inactive}
@@ -623,6 +576,7 @@ export default function ManagerStaffManagementPage() {
                                 tone="red"
                             />
                             <SummaryCard
+                                loading={pageLoading && staffList.length === 0}
                                 icon={<Clock3 size={25} strokeWidth={2} />}
                                 title="Pending Invitations"
                                 value={staffSummary.pending}
@@ -706,7 +660,7 @@ export default function ManagerStaffManagementPage() {
                                         <UsersRound size={21} strokeWidth={2} />
                                     </span>
                                     <div className="min-w-0">
-                                        <h2 className="text-[18px] font-bold tracking-[-0.015em] text-[#1A1220]">Staff List</h2>
+                                        <h2 className="text-[16px] font-bold leading-[22px] text-[#1A1220]">Staff List</h2>
                                         <p className="mt-0.5 text-xs text-[#7A6A84]">Staff members assigned to {branchName}.</p>
                                     </div>
                                 </div>
@@ -757,10 +711,10 @@ export default function ManagerStaffManagementPage() {
                             </div>
 
                             {pageLoading && staffList.length === 0 ? (
-                                <div className="p-4"><ModuleSkeleton variant="team" /></div>
+                                <TableSkeleton bare rows={6} columns={6} label="Loading staff" />
                             ) : filteredStaff.length === 0 ? (
                                 <div className="flex min-h-[136px] flex-col items-center justify-center px-4 text-center">
-                                <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[#F1EBFF] text-[#6D35D4]">
+                                <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#F1EBFF] text-[#6D35D4]">
                                     <UsersRound size={22} />
                                 </span>
                                     <p className="mt-3 text-sm font-semibold text-[#1A1220]">
@@ -894,7 +848,7 @@ export default function ManagerStaffManagementPage() {
                                     </div>
                                 </div>
                                 <div className="flex items-center gap-2.5">
-                                    <span className="text-xs font-semibold text-[#A56607]">{pendingInvites.length} pending</span>
+                                    {pageLoading && staffList.length === 0 ? <SkeletonBlock className="h-3 w-16" /> : <span className="text-xs font-semibold text-[#A56607]">{pendingInvites.length} pending</span>}
                                     {pendingInvites.length > 0 && (
                                         <button type="button" onClick={exportPendingStaffInvitesAsPdf} title="Download pending staff invites as PDF" aria-label="Download pending staff invites as PDF"
                                                 className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#E6DDF0] bg-white text-[#6D35D4] transition hover:bg-[#F7F1FF]"><Download size={17} /></button>
@@ -1268,18 +1222,22 @@ function getBookingAccessValue(value: any, legacyBoolean: any): AccessMode {
 }
 
 function SummaryCard({
+                         loading = false,
                          icon,
                          title,
                          value,
                          subtitle,
                          tone,
                      }: {
+    loading?: boolean;
     icon: ReactNode;
     title: string;
     value: number;
     subtitle: string;
     tone: "purple" | "green" | "red" | "amber";
 }) {
+    if (loading) return <KpiCardSkeleton label={`Loading ${title}`} />;
+
     const style = {
         purple: {
             iconBackground: "bg-[#F1EBFF]",
@@ -1305,25 +1263,25 @@ function SummaryCard({
 
     return (
         <div
-            className="flex min-h-[132px] items-center gap-4 rounded-[18px] bg-white px-5 py-5"
+            className="flex min-h-[108px] min-w-0 w-full items-center gap-3 rounded-[16px] bg-white px-3.5 py-3 text-left"
             style={{
                 boxShadow: `inset 0 0 0 1px ${style.borderColor}, 0 2px 8px rgba(45, 27, 78, 0.06)`,
             }}
         >
             <span
-                className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-full ${style.iconBackground} ${style.iconColor}`}
+                className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl [&_svg]:h-5 [&_svg]:w-5 ${style.iconBackground} ${style.iconColor}`}
             >
                 {icon}
             </span>
 
             <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-[#281246]">
+                <p className="block text-[12px] font-semibold leading-4 text-[#25153D]">
                     {title}
                 </p>
-                <p className="mt-1.5 text-[26px] font-bold leading-none text-[#1A1220]">
+                <p className="mt-1 block break-words text-[24px] font-bold leading-none tabular-nums text-[#25153D]">
                     {value}
                 </p>
-                <p className="mt-2 text-xs text-[#8A7D92]">
+                <p className="mt-1 block text-[11px] leading-4 text-[#806A8C]">
                     {subtitle}
                 </p>
             </div>
@@ -1598,7 +1556,7 @@ function ModuleConfirmationDialog({ confirmation, onResolve }: {
         >
             <div onClick={(event) => event.stopPropagation()}>
                 <div className="flex items-start gap-3 border-b border-[#E9E1EE] px-5 py-5">
-                    <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${confirmation.danger ? "bg-[#FDEDED] text-[#C13333]" : "bg-[#F1EBFF] text-[#6D35D4]"}`}>
+                    <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${confirmation.danger ? "bg-[#FDEDED] text-[#C13333]" : "bg-[#F1EBFF] text-[#6D35D4]"}`}>
                         {confirmation.danger ? <AlertCircle size={22} /> : <CheckCircle2 size={22} />}
                     </span>
                     <div className="min-w-0 flex-1">
@@ -1629,7 +1587,7 @@ function ModuleNotification({ toast, onClose }: { toast: ModuleToast; onClose: (
     return (
         <div role={toast.kind === "error" ? "alert" : "status"} aria-live={toast.kind === "error" ? "assertive" : "polite"}
              className={`fixed bottom-5 right-5 z-[140] flex w-[min(360px,calc(100vw-2.5rem))] items-start gap-3 rounded-2xl border ${tone.border} bg-white p-4 shadow-[0_18px_42px_rgba(43,23,76,0.22)]`}>
-            <span className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${tone.icon}`}>
+            <span className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${tone.icon}`}>
                 {toast.kind === "success" ? <CheckCircle2 size={20} strokeWidth={2.4} /> : <AlertCircle size={20} strokeWidth={2.4} />}
             </span>
             <div className="min-w-0 flex-1">

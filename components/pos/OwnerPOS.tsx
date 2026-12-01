@@ -8,6 +8,7 @@ import {
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { UsePOSReturn } from "@/hooks/usePOS";
 import { POSLayout, formatPOSOrderTime, peso, type Order } from "./_shared";
+import { LinesSkeleton } from "@/components/loading/ModuleSkeletons";
 
 const fieldClass = "h-[42px] w-full min-w-0 rounded-xl border border-[#E3D8EA] bg-white px-3 text-sm text-[#1A1220] outline-none shadow-sm transition focus:border-[#2B174C] focus:ring-4 focus:ring-[#2B174C]/10";
 const sourceLabel = (order: Order) =>
@@ -1182,7 +1183,7 @@ function TransactionTable({ pos, orders, branchName }: {
     return (
         <>
             <div className="max-h-[560px] min-h-0 overflow-auto overscroll-contain rounded-xl border border-[#E6DDF0]">
-                <div className={`${grid} sticky top-0 z-10 border-b border-[#E6DDF0] bg-[#F9F6FD] px-4 py-3 text-xs font-semibold text-[#5F4E75]`}>
+                <div className={`${grid} sticky top-0 z-10 border-b border-[#E6DDF0] bg-[#F9F6FD] px-4 py-3 text-[10px] font-semibold uppercase leading-[1.35] tracking-[0.03em] text-[#806A8C]`}>
                     <div>Order ID</div><div>Date / Time</div><div>Branch</div>
                     <div>Sales Source</div><div>Financials</div>
                 </div>
@@ -1228,7 +1229,7 @@ function TransactionTable({ pos, orders, branchName }: {
                             </div>
                             {isExpanded && (
                                 <div className="bg-[#FBF9FF] px-4 py-4 sm:pl-12">
-                                    {loadingKey === key && <p role="status" className="text-xs text-[#806A8C]">Loading original order items...</p>}
+                                    {loadingKey === key && <LinesSkeleton lines={3} label="Loading original order items" className="max-w-xl"/>}
                                     {detailErrors[key] && (
                                         <div className="flex flex-wrap items-center gap-3">
                                             <p role="alert" className="text-xs text-[#B42318]">{detailErrors[key]}</p>
@@ -1328,12 +1329,12 @@ export function POSKpiCard({ kpiKey, detail, helper, onClick, manager = false }:
         <button type="button" onClick={onClick}
                 aria-label={`View how ${detail.title} is calculated`} aria-haspopup="dialog"
                 title={`View ${detail.title} breakdown`}
-                className="flex min-h-[128px] min-w-0 w-full cursor-pointer items-center gap-4 rounded-[18px] border border-[#E6DDF0] bg-white px-5 py-4 text-left shadow-sm transition hover:border-[#B6A1D4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7651BA]">
-            <span aria-hidden="true" className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-full ${visual.icon}`}><Icon size={18} /></span>
+                className="flex min-h-[108px] min-w-0 w-full items-center gap-3 rounded-[16px] border border-[#E6DDF0] bg-white px-3.5 py-3 text-left shadow-sm cursor-pointer transition hover:border-[#B6A1D4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7651BA]">
+            <span aria-hidden="true" className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl [&_svg]:h-5 [&_svg]:w-5 ${visual.icon}`}><Icon size={20} /></span>
             <span className="min-w-0 flex-1">
-                <span className="block text-[14px] font-medium text-[#2B174C]">{detail.title}</span>
-                <span className="mt-0.5 block break-words text-[26px] font-bold leading-tight tabular-nums text-[#1A1220]">{detail.amount == null || !Number.isFinite(detail.amount) ? "—" : formatKpiAmount(kpiKey, detail.amount)}</span>
-                <span className="mt-1 block text-xs text-[#806A8C]">{helper}</span>
+                <span className="block text-[12px] font-semibold leading-4 text-[#25153D]">{detail.title}</span>
+                <span className="mt-1 block break-words text-[24px] font-bold leading-none tabular-nums text-[#25153D]">{detail.amount == null || !Number.isFinite(detail.amount) ? "—" : formatKpiAmount(kpiKey, detail.amount)}</span>
+                <span className="mt-1 block text-[11px] leading-4 text-[#806A8C]">{helper}</span>
             </span>
         </button>
     );

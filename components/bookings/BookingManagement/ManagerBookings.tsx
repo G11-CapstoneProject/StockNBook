@@ -9,11 +9,10 @@ import {
     AlertCircle,
     CheckCircle2,
     Download,
-    RefreshCw,
     Search,
     X,
 } from "lucide-react";
-import { ModuleSkeleton } from "@/components/loading/ModuleSkeletons";
+import { KpiCardSkeleton, ListSkeleton, TableSkeleton, ToolbarSkeleton } from "@/components/loading/ModuleSkeletons";
 import RentalReturnSettlementDialog from "./RentalReturnSettlementDialog";
 import {
     Booking,
@@ -87,24 +86,6 @@ type BookingToast = {
     title: string;
     description: string;
 };
-
-function formatCurrentDateTime(value: Date) {
-    const dateLabel = value.toLocaleDateString("en-US", {
-        month: "long",
-        day: "numeric",
-        year: "numeric",
-    });
-
-    const timeLabel = value
-        .toLocaleTimeString("en-US", {
-            hour: "numeric",
-            minute: "2-digit",
-            hour12: true,
-        })
-        .toLowerCase();
-
-    return `${dateLabel} | ${timeLabel}`;
-}
 
 
 // The booking report uses the dashboard renderer; individual PDFs use receipt and package-style layouts.
@@ -1543,46 +1524,17 @@ export default function ManagerBookings() {
     return (
         <>
             <header className="sticky top-0 z-20 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 font-sans backdrop-blur">
-                <div className="flex min-h-[72px] flex-wrap items-center justify-between gap-4 px-6 py-3">
-                    <div className="flex min-w-0 flex-wrap items-center gap-3">
-                        <h1 className="text-[25px] font-bold text-[#1A1220]">
-                            Bookings
-                        </h1>
-
-                        <span
-                            title={branchName}
-                            className="max-w-[220px] truncate rounded-lg bg-[#EFE8F8] px-3.5 py-1.5 text-sm font-medium text-[#4E2C66]"
-                        >
-                            {branchName}
-                        </span>
-                    </div>
-
-                    <div className="flex items-center gap-2.5">
-                        <span className="inline-flex h-[42px] items-center rounded-xl border border-[#E6DDF0] bg-white px-3.5 text-sm font-semibold text-[#2B174C] shadow-sm">
-                            {currentDateTime
-                                ? formatCurrentDateTime(currentDateTime)
-                                : "Loading date..."}
-                        </span>
-
-                        <button
-                            onClick={() => void loadBookings()}
-                            disabled={loading}
-                            aria-label="Refresh bookings"
-                            title="Refresh bookings"
-                            className="inline-flex h-[42px] items-center gap-2 rounded-xl bg-[#2B174C] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1B0D31] disabled:cursor-not-allowed disabled:opacity-60"
-                            type="button"
-                        >
-                            <RefreshCw
-                                size={16}
-                                className={loading ? "animate-spin" : ""}
-                            />
-                            Refresh
-                        </button>
+                <div className="flex min-h-[72px] flex-wrap items-center justify-between gap-x-4 gap-y-3 px-6 py-3">
+                    <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                            <h1 className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-[#1A1220] sm:text-[25px]">Bookings</h1>
+                            <span title={branchName} className="inline-block max-w-full truncate rounded-lg border border-[#E2D6F3] bg-[#F7F1FF] px-3 py-1 align-middle text-sm font-medium text-[#5A35A5]">{branchName}</span>
+                        </div>
                     </div>
                 </div>
             </header>
 
-            <section className="px-4 py-4 sm:px-6">
+            <section className="px-6 py-5">
                 {/* Booking overview: operational counts from the current branch, not demo numbers. */}
                 <div className="mb-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
                     {([
@@ -1593,28 +1545,28 @@ export default function ManagerBookings() {
                                 const today = currentDateTime ?? new Date();
                                 return dateKey(b.date).slice(0,7) === `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,"0")}`;
                             }).length, sub: (currentDateTime ?? new Date()).toLocaleDateString("en-US", {month:"long",year:"numeric"}), icon: <CalendarDays size={23}/>, tone: "bg-[#F3EBFF] text-[#6C3AD6]" },
-                    ] as const).map(metric => (
+                    ] as const).map(metric => loading && bookings.length === 0 ? <KpiCardSkeleton key={metric.key} label={`Loading ${metric.title}`}/> : (
                         <button key={metric.key} type="button"
                                 onClick={() => {setFilter(metric.key === "confirmed" ? "Confirmed" : "All");setApprovalOnly(false);}}
                                 title={metric.key === "actions" || metric.key === "month" ? "Show all bookings; use Filters to narrow results" : `Filter: ${metric.title}`}
                                 className="flex min-h-[108px] w-full items-center gap-3 rounded-[16px] border border-[#E6DDF0] bg-white px-3.5 py-3 text-left shadow-sm transition hover:border-[#B6A1D4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7651BA]">
-                            <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${metric.tone}`}>{metric.icon}</span>
+                            <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl [&_svg]:h-5 [&_svg]:w-5 ${metric.tone}`}>{metric.icon}</span>
                             <span className="min-w-0">
                                 <span className="block text-[12px] font-semibold leading-4 text-[#25153D]">{metric.title}</span>
-                                <span className="mt-1 block text-[24px] font-bold leading-none text-[#25153D]">{metric.count}</span>
+                                <span className="mt-1 block text-[24px] font-bold leading-none tabular-nums text-[#25153D]">{metric.count}</span>
                                 <span className="mt-1 block text-[11px] leading-4 text-[#806A8C]">{metric.sub}</span>
                             </span>
                         </button>
                     ))}
                 </div>
 
-                {loading && bookings.length === 0 ? <ModuleSkeleton variant="bookings" /> :
+                {loading && bookings.length === 0 ? <div className="space-y-4"><ToolbarSkeleton filters={3}/><TableSkeleton rows={7} columns={6} label="Loading bookings"/></div> :
                     <BookingWorkspace
                         bookings={filtered} canManage={canManage} managerView
                         listToolbar={<div className="space-y-3 pb-3">
                             <div className="flex items-center justify-between gap-2">
                                 <div className="flex flex-wrap items-center gap-2">
-                                    <h2 className="text-[17px] font-bold text-[#25143F]">All Bookings</h2>
+                                    <h2 className="text-[16px] font-bold leading-[22px] text-[#1A1220]">All Bookings</h2>
                                 </div>
                                 <button type="button" aria-label="Download all bookings report PDF" title="Download all bookings report PDF"
                                         disabled={loading || exporting || !bookingsReady} onClick={()=>void exportBookings()}
@@ -1769,7 +1721,7 @@ export default function ManagerBookings() {
                         toast.kind === "success" ? "border-[#BAE8CC]" : "border-[#F6C9CE]"
                     }`}
                 >
-                    <span className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
+                    <span className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
                         toast.kind === "success" ? "bg-[#EAF9EF] text-[#119047]" : "bg-[#FFF0F1] text-[#D43C53]"
                     }`}>
                         {toast.kind === "success" ? <CheckCircle2 size={22}/> : <AlertCircle size={22}/>}
@@ -2189,9 +2141,7 @@ function CancelInventoryModal({
                     </div>}
                     {/* Step 1: products already used. It comes BEFORE the refund because the refund depends on it. */}
                     {loading ? (
-                        <div className="mb-4 rounded-xl border border-[#E6DDF0] bg-[#FFFDF8] px-4 py-8 text-center text-sm text-[#806A8C]">
-                            Loading booking items...
-                        </div>
+                        <ListSkeleton rows={3} label="Loading booking items" className="mb-4"/>
                     ) : rejecting ? (
                         <p className="mb-4 text-xs text-[#655478]">Not approved yet, so no items need returning.</p>
                     ) : !hasReservedItems ? (

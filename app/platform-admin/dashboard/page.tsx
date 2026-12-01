@@ -20,6 +20,7 @@ import {
     Users,
     X,
 } from "lucide-react";
+import { AppShellSkeleton, SkeletonBlock, KpiCardSkeleton, ListSkeleton, LinesSkeleton } from "@/components/loading/ModuleSkeletons";
 
 type Plan = "Starter" | "Growth" | "Scale" | string;
 type PaymentStatus = "PENDING" | "APPROVED" | "REJECTED";
@@ -121,26 +122,30 @@ function PlanBadge({ plan }: { plan: Plan }) {
 }
 
 function TopKpiCard({
+                        loading = false,
                         title,
                         value,
                         trend,
                         icon,
                         iconClass,
                     }: {
+    loading?: boolean;
     title: string;
     value: string | number;
     trend?: string;
     icon: ReactNode;
     iconClass: string;
 }) {
+    if (loading) return <KpiCardSkeleton label={`Loading ${title}`} />;
+
     return (
-        <article className="flex min-h-[128px] items-center gap-5 rounded-[16px] border border-[#E6DDF0] bg-white px-5 py-5 shadow-sm">
-            <span className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-full ${iconClass}`}>
+        <article className="flex min-h-[108px] min-w-0 w-full items-center gap-3 rounded-[16px] border border-[#E6DDF0] bg-white px-3.5 py-3 text-left shadow-sm">
+            <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl [&_svg]:h-5 [&_svg]:w-5 ${iconClass}`}>
                 {icon}
             </span>
             <div className="min-w-0 flex-1">
-                <p className="text-[14px] font-semibold leading-5 text-[#4B3E55]">{title}</p>
-                <p className="mt-2 truncate text-[26px] font-bold leading-none tracking-[-0.03em] text-[#1A1220]">{value}</p>
+                <p className="text-[12px] font-semibold leading-4 text-[#25153D]">{title}</p>
+                <p className="mt-1 block break-words text-[24px] font-bold leading-none tabular-nums text-[#25153D]">{value}</p>
                 {trend && (
                     <div className="mt-2 flex items-center gap-1.5">
                         <span className="inline-flex items-center gap-1 rounded-md bg-[#E6F7EE] px-2 py-0.5 text-[11px] font-bold text-[#16834A]">
@@ -160,6 +165,8 @@ export default function PlatformAdminDashboardPage() {
 
     // Dynamic Backend Data States
     const [stats, setStats] = useState({ pending: 0, active: 0, expired: 0, approved: 0 });
+    // UI only: show skeletons until the first dashboard request finishes (success or error).
+    const [dashboardLoading, setDashboardLoading] = useState(true);
     const [paymentRequests, setPaymentRequests] = useState<PaymentRequest[]>([]);
     const [expiringSubscriptions, setExpiringSubscriptions] = useState<ExpiringSubscription[]>([]);
     const [recentActivity, setRecentActivity] = useState<ActivityItem[]>([]);
@@ -362,6 +369,8 @@ export default function PlatformAdminDashboardPage() {
             }
         } catch (error) {
             console.error("Dashboard fetch error:", error);
+        } finally {
+            setDashboardLoading(false);
         }
     };
 
@@ -467,9 +476,25 @@ export default function PlatformAdminDashboardPage() {
 
     if (!authChecked) {
         return (
-            <div className="flex min-h-screen items-center justify-center bg-[#FFFDF8] font-sans text-sm text-[#7A6A84]">
-                Checking admin session…
-            </div>
+            <AppShellSkeleton label="Checking admin session">
+                <div aria-hidden="true">
+                    <div className="border-b border-[#E9E0EF] px-6 py-3">
+                        <div className="flex min-h-[48px] flex-col justify-center gap-2">
+                            <SkeletonBlock className="h-6 w-48 max-w-full" />
+                            <SkeletonBlock className="h-3 w-64 max-w-full" />
+                        </div>
+                    </div>
+                    <div className="space-y-3.5 px-6 py-5">
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                            {[0, 1, 2, 3].map(index => <KpiCardSkeleton key={index} />)}
+                        </div>
+                        <div className="grid grid-cols-1 gap-3.5 xl:grid-cols-2">
+                            <ListSkeleton rows={4} />
+                            <ListSkeleton rows={4} />
+                        </div>
+                    </div>
+                </div>
+            </AppShellSkeleton>
         );
     }
 
@@ -481,14 +506,10 @@ export default function PlatformAdminDashboardPage() {
 
             <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden">
                 <header className="sticky top-0 z-20 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 font-sans backdrop-blur">
-                    <div className="flex min-h-[88px] flex-wrap items-center justify-between gap-4 px-6 py-3">
+                    <div className="flex min-h-[72px] flex-wrap items-center justify-between gap-x-4 gap-y-3 px-6 py-3">
                         <div className="min-w-0">
-                            <h1 className="truncate text-[25px] font-bold tracking-[-0.02em] text-[#1A1220]">
-                                Admin Dashboard
-                            </h1>
-                            <p className="mt-1 truncate text-[12px] text-[#7A6A84]">
-                                Overview of your SaaS platform
-                            </p>
+                            <h1 className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-[#1A1220] sm:text-[25px]">Admin Dashboard</h1>
+                            <p className="mt-1 text-sm leading-5 text-[#7A6A84]">Overview of your SaaS platform</p>
                         </div>
                     </div>
                 </header>
@@ -498,24 +519,28 @@ export default function PlatformAdminDashboardPage() {
 
                         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                             <TopKpiCard
+                                loading={dashboardLoading}
                                 title="Active Subscriptions"
                                 value={stats.active}
                                 icon={<Package size={22} />}
                                 iconClass="bg-[#E6F7EE] text-[#16834A]"
                             />
                             <TopKpiCard
+                                loading={dashboardLoading}
                                 title="Approved Payments"
                                 value={stats.approved}
                                 icon={<CheckCircle2 size={22} />}
                                 iconClass="bg-[#FFF8E8] text-[#A56607]"
                             />
                             <TopKpiCard
+                                loading={dashboardLoading}
                                 title="Expired Subscriptions"
                                 value={stats.expired}
                                 icon={<RefreshCw size={22} />}
                                 iconClass="bg-[#F1EBFF] text-[#6D35D4]"
                             />
                             <TopKpiCard
+                                loading={dashboardLoading}
                                 title="Pending Verifications"
                                 value={stats.pending}
                                 icon={<Clock3 size={22} />}
@@ -527,8 +552,8 @@ export default function PlatformAdminDashboardPage() {
                             <div className="rounded-[16px] border border-[#E6DDF0] bg-white p-5 shadow-sm">
                                 <div className="flex items-center justify-between gap-3 border-b border-[#EEE8F2] pb-4">
                                     <div className="min-w-0">
-                                        <h2 className="truncate text-[18px] font-bold leading-6 text-[#24152F]">Payment Verification</h2>
-                                        <p className="mt-0.5 truncate text-[9px] leading-5 text-[#8A7D92]">Verify GCash proof for new plan approvals</p>
+                                        <h2 className="break-words text-[16px] font-bold leading-[22px] text-[#1A1220]">Payment Verification</h2>
+                                        <p className="mt-0.5 text-[12px] leading-[18px] text-[#806A8C]">Verify GCash proof for new plan approvals</p>
                                     </div>
                                     <button
                                         type="button"
@@ -540,7 +565,7 @@ export default function PlatformAdminDashboardPage() {
                                 </div>
 
                                 <div className="mt-4 space-y-3">
-                                    {paymentRequests.length === 0 && <p className="text-xs text-center text-[#8A7D92] py-4">No pending payments.</p>}
+                                    {dashboardLoading ? <ListSkeleton rows={3} label="Loading payment requests" /> : paymentRequests.length === 0 && <p className="text-xs text-center text-[#8A7D92] py-4">No pending payments.</p>}
                                     {paymentRequests.slice(0, 4).map((item) => (
                                         <div key={item.id} className="flex items-center justify-between gap-3 rounded-xl border border-[#E6DDF0] p-3 transition hover:bg-[#FAF8FF]">
                                             <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -570,8 +595,8 @@ export default function PlatformAdminDashboardPage() {
                             <div className="rounded-[16px] border border-[#E6DDF0] bg-white p-5 shadow-sm">
                                 <div className="flex items-center justify-between gap-3 border-b border-[#EEE8F2] pb-4">
                                     <div className="min-w-0">
-                                        <h2 className="truncate text-[18px] font-bold leading-6 text-[#24152F]">Renewal Watch</h2>
-                                        <p className="mt-0.5 truncate text-[9px] leading-5 text-[#8A7D92]">Stores expiring within the next 7 days</p>
+                                        <h2 className="break-words text-[16px] font-bold leading-[22px] text-[#1A1220]">Renewal Watch</h2>
+                                        <p className="mt-0.5 text-[12px] leading-[18px] text-[#806A8C]">Stores expiring within the next 7 days</p>
                                     </div>
                                     <button
                                         type="button"
@@ -583,7 +608,7 @@ export default function PlatformAdminDashboardPage() {
                                 </div>
 
                                 <div className="mt-4 space-y-3">
-                                    {expiringSubscriptions.length === 0 && <p className="text-xs text-center text-[#8A7D92] py-4">No subscriptions expiring soon.</p>}
+                                    {dashboardLoading ? <ListSkeleton rows={3} label="Loading expiring subscriptions" /> : expiringSubscriptions.length === 0 && <p className="text-xs text-center text-[#8A7D92] py-4">No subscriptions expiring soon.</p>}
                                     {expiringSubscriptions.map((sub, i) => (
                                         <div key={i} className="flex items-center justify-between gap-3 rounded-xl border border-[#E6DDF0] p-3 transition hover:bg-[#FAF8FF]">
                                             <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -608,20 +633,21 @@ export default function PlatformAdminDashboardPage() {
                             <div className="rounded-[16px] border border-[#E6DDF0] bg-white p-5 shadow-sm">
                                 <div className="flex items-center justify-between gap-3 border-b border-[#EEE8F2] pb-4">
                                     <div className="flex items-center gap-3 min-w-0">
-                                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#F1EBFF] text-[#6D35D4]">
+                                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#F1EBFF] text-[#6D35D4]">
                                             <PieChart size={18} />
                                         </span>
                                         <div className="min-w-0">
-                                            <h2 className="truncate text-[18px] font-bold leading-6 text-[#24152F]">Plan Distribution</h2>
-                                            <p className="mt-0.5 truncate text-[9px] leading-5 text-[#8A7D92]">Breakdown of active plans</p>
+                                            <h2 className="break-words text-[16px] font-bold leading-[22px] text-[#1A1220]">Plan Distribution</h2>
+                                            <p className="mt-0.5 text-[12px] leading-[18px] text-[#806A8C]">Breakdown of active plans</p>
                                         </div>
                                     </div>
-                                    <span className="shrink-0 rounded-full bg-[#FAF8FF] px-3 py-1 text-[10px] font-bold text-[#6D35D4]">
+                                    {dashboardLoading ? <SkeletonBlock className="h-5 w-14 shrink-0 rounded-full" /> : <span className="shrink-0 rounded-full bg-[#FAF8FF] px-3 py-1 text-[10px] font-bold text-[#6D35D4]">
                                         {totalPlanCount} total
-                                    </span>
+                                    </span>}
                                 </div>
 
                                 <div className="mt-5 space-y-4">
+                                    {dashboardLoading && <LinesSkeleton lines={4} label="Loading plan distribution" className="space-y-4" />}
                                     {planDistribution.map((row) => {
                                         const percent = totalPlanCount > 0 ? Math.round((row.count / totalPlanCount) * 100) : 0;
                                         return (
@@ -650,22 +676,23 @@ export default function PlatformAdminDashboardPage() {
                             <div className="rounded-[16px] border border-[#E6DDF0] bg-white p-5 shadow-sm">
                                 <div className="flex items-center justify-between gap-3 border-b border-[#EEE8F2] pb-4">
                                     <div className="flex items-center gap-3 min-w-0">
-                                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#E6F7EE] text-[#16834A]">
+                                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E6F7EE] text-[#16834A]">
                                             <Activity size={18} />
                                         </span>
                                         <div className="min-w-0">
-                                            <h2 className="truncate text-[18px] font-bold leading-6 text-[#24152F]">Recent Activity</h2>
-                                            <p className="mt-0.5 truncate text-[9px] leading-5 text-[#8A7D92]">Latest actions across the platform</p>
+                                            <h2 className="break-words text-[16px] font-bold leading-[22px] text-[#1A1220]">Recent Activity</h2>
+                                            <p className="mt-0.5 text-[12px] leading-[18px] text-[#806A8C]">Latest actions across the platform</p>
                                         </div>
                                     </div>
                                 </div>
 
                                 <div className="mt-4 space-y-3">
+                                    {dashboardLoading && <ListSkeleton rows={4} label="Loading recent activity" />}
                                     {recentActivity.slice(0, 5).map((item, index) => (
                                         <div key={item.id} className="relative flex gap-3">
                                             <div className="flex flex-col items-center">
                                                 <span
-                                                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${ACTIVITY_TONE_STYLE[item.tone].bg} ${ACTIVITY_TONE_STYLE[item.tone].text}`}
+                                                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${ACTIVITY_TONE_STYLE[item.tone].bg} ${ACTIVITY_TONE_STYLE[item.tone].text}`}
                                                 >
                                                     {item.icon}
                                                 </span>
@@ -689,12 +716,12 @@ export default function PlatformAdminDashboardPage() {
                         <div className="rounded-[16px] border border-[#E6DDF0] bg-white p-6 shadow-sm">
                             <div className="flex items-center justify-between border-b border-[#EEE8F2] pb-4">
                                 <div className="flex min-w-0 flex-1 items-center gap-3">
-                                <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#F1EBFF] text-[#6D35D4]">
+                                <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#F1EBFF] text-[#6D35D4]">
                                     <QrCode size={22} />
                                 </span>
                                     <div className="min-w-0">
-                                        <h3 className="truncate text-[18px] font-bold leading-6 text-[#24152F]">GCash Platform Payment Settings</h3>
-                                        <p className="mt-0.5 truncate text-[9px] leading-5 text-[#8A7D92]">Owners see these payment details, the admin note, and clear checkout instructions</p>
+                                        <h3 className="break-words text-[16px] font-bold leading-[22px] text-[#1A1220]">GCash Platform Payment Settings</h3>
+                                        <p className="mt-0.5 text-[12px] leading-[18px] text-[#806A8C]">Owners see these payment details, the admin note, and clear checkout instructions</p>
                                     </div>
                                 </div>
                                 <button

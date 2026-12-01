@@ -3,10 +3,11 @@
 import * as React from "react";
 import {
     BarChart3, Boxes, CalendarClock, ChevronDown,
-    Download, RefreshCw, Search, ShoppingCart, X, CalendarDays, Calculator, Info,
+    Download, Search, ShoppingCart, X, CalendarDays, Calculator, Info,
 } from "lucide-react";
 import { useRentalInventory, type RentalEquipment } from "@/hooks/useRentalInventory";
 import { normalizeProduct, type Product, type ProductVariant } from "./_shared";
+import { TableRowsSkeleton } from "@/components/loading/ModuleSkeletons";
 
 type Branch = { id: number; branchName: string };
 type Amount = number | null;
@@ -291,7 +292,7 @@ function MetricCard({ label, value, helper, icon, loading = false, tone = "purpl
                 <span className="block h-2.5 w-40 max-w-full animate-pulse rounded-lg bg-[#EEE8F3]"/>
             </span>
         </> : <>
-            <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${iconClassName}`} aria-hidden="true">{icon}</span>
+            <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl [&_svg]:h-5 [&_svg]:w-5 ${iconClassName}`} aria-hidden="true">{icon}</span>
             <span className="min-w-0 flex-1">
                 <span className="block text-[12px] font-semibold leading-4 text-[#25153D]">{label}</span>
                 <span className={`mt-1 block break-words text-[24px] font-bold leading-none tabular-nums ${value.startsWith("-")||value.startsWith("−")?"text-[#B42318]":"text-[#25153D]"}`}>{value}</span>
@@ -381,7 +382,7 @@ function InventoryKpiDetailModal({ detail, onClose }: { detail: InventoryKpiDeta
     );
 }
 function OwnerTableLoadingRow({ columns, label }: { columns: number; label: string }) {
-    return <tr><td colSpan={columns} className="px-4 py-10 text-center text-xs text-[#86778F]" role="status">{label}</td></tr>;
+    return <TableRowsSkeleton rows={5} columns={columns} label={label} align="center" cellClassName="px-2 py-2.5"/>;
 }
 function FilterSelect({ value, onChange, label, children, width = "w-[145px]" }: {
     value: string; onChange: (value: string) => void; label: string; children: React.ReactNode; width?: string;
@@ -456,16 +457,6 @@ function RentalBranchFeed({ branchId, today, onUpdate }: {
 }
 
 export default function OwnerInventory() {
-    const [clock, setClock] = React.useState("");
-    React.useEffect(() => {
-        const update = () => {
-            const now = new Date();
-            const date = now.toLocaleDateString("en-US", { timeZone: "Asia/Manila", month: "long", day: "numeric", year: "numeric" });
-            const time = now.toLocaleTimeString("en-US", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit", hour12: true }).toLowerCase();
-            setClock(`${date} | ${time}`);
-        };
-        update(); const timer = window.setInterval(update, 30_000); return () => window.clearInterval(timer);
-    }, []);
     const [activeTab, setActiveTab] = React.useState<"consumable" | "rental">("consumable");
     const [selectedKpi, setSelectedKpi] = React.useState<InventoryKpiDetail | null>(null);
     const [consumableBranch, setConsumableBranch] = React.useState("");
@@ -479,7 +470,7 @@ export default function OwnerInventory() {
     const [consumableSearch, setConsumableSearch] = React.useState("");
     const [expandedProducts, setExpandedProducts] = React.useState<Record<string, boolean>>({});
     const [rentalSearch, setRentalSearch] = React.useState("");
-    const [refresh, setRefresh] = React.useState(0);
+    const [refresh] = React.useState(0);
     const [branches, setBranches] = React.useState<Branch[] | null>(null);
     const [report, setReport] = React.useState<{ key: string; data: OwnerPerformance | null; error: string } | null>(null);
     const isConsumable = activeTab === "consumable";
@@ -833,16 +824,11 @@ export default function OwnerInventory() {
     return <div className="min-h-screen bg-[#FFFDF8] font-sans text-[#1A1220]">
         {/* Existing manager-style Inventory header and card treatment. */}
         <header className="sticky top-0 z-20 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 font-sans backdrop-blur">
-            <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-3">
-                <div><h1 className="text-[25px] font-bold text-[#1A1220]">Inventory</h1><p className="mt-0.5 text-xs text-[#766983]">View consumable products and rental equipment across your branches.</p></div>
-                <div className="flex items-center gap-2.5">
-                    <time className="inline-flex h-[42px] items-center rounded-xl border border-[#E6DDF0] bg-white px-3.5 text-sm font-semibold text-[#2B174C] shadow-sm">{clock || "Asia/Manila"}</time>
-                    <button type="button" onClick={() => { setRentalByBranch({}); setRefresh(value => value + 1); }}
-                            className="inline-flex h-[42px] items-center gap-2 rounded-xl bg-[#2B174C] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1B0D31]"><RefreshCw size={16}/>Refresh</button>
-                </div>
+            <div className="flex min-h-[72px] flex-wrap items-center justify-between gap-x-4 gap-y-3 px-6 py-3">
+                <div className="min-w-0"><h1 className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-[#1A1220] sm:text-[25px]">Inventory</h1><p className="mt-1 text-sm leading-5 text-[#7A6A84]">View consumable products and rental equipment across your branches.</p></div>
             </div>
         </header>
-        <main className="space-y-4 px-5 py-5 font-sans">
+        <main className="space-y-4 px-6 py-5 font-sans">
             {/* Match the Manager/Staff rental-consumable switch; each tab has its own filters. */}
             <section aria-label="Inventory type" className="flex flex-col gap-3 rounded-2xl bg-gradient-to-r from-[#F1F3FF] to-[#F7F5FF] px-4 py-3 shadow-sm sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex min-w-0 items-center gap-3">
@@ -850,7 +836,7 @@ export default function OwnerInventory() {
                         {activeTab === "consumable" ? <ShoppingCart size={22}/> : <CalendarClock size={22}/>}
                     </span>
                     <div className="min-w-0">
-                        <h2 className="text-[25px] font-bold text-[#1A1220]">{activeTab === "consumable" ? "Consumable Inventory" : "Rental Inventory"}</h2>
+                        <h2 className="text-[18px] font-bold leading-snug text-[#1A1220] sm:text-[20px]">{activeTab === "consumable" ? "Consumable Inventory" : "Rental Inventory"}</h2>
                         <p className="mt-0.5 text-xs text-[#766983]">{activeTab === "consumable"
                             ? "Read-only product stock and sold units across branches."
                             : "Read-only rental equipment and rented quantities across branches."}</p>
@@ -945,7 +931,7 @@ export default function OwnerInventory() {
                                 </tr>)}
                             </React.Fragment>;
                         })}
-                        {visibleConsumables.length === 0 && (consumablesLoading ? <OwnerTableLoadingRow columns={9} label="Loading consumable products..."/> :
+                        {visibleConsumables.length === 0 && (consumablesLoading ? <OwnerTableLoadingRow columns={9} label="Loading consumable products"/> :
                             <tr><td colSpan={9} className="px-4 py-12 text-xs text-[#806A8C]">{consumablesError ? "Unable to load consumable report." : "No consumable products match these filters."}</td></tr>)}
                         </tbody>
                     </table>
@@ -994,7 +980,7 @@ export default function OwnerInventory() {
                             <td className={`${bodyCell} tabular-nums`}>{rentedUnitsFor(row) == null ? "—" : formatNumber(rentedUnitsFor(row)!)}</td>
                             <td className={bodyCell}><OwnerRentalStatusText status={ownerRentalStatusGroup(row.item, row.available ?? row.item.bookableToday)}/></td>
                         </tr>)}
-                        {visibleRentals.length === 0 && (rentalsLoading ? <OwnerTableLoadingRow columns={9} label="Loading rental equipment..."/> :
+                        {visibleRentals.length === 0 && (rentalsLoading ? <OwnerTableLoadingRow columns={9} label="Loading rental equipment"/> :
                             <tr><td colSpan={9} className="px-4 py-12 text-xs text-[#806A8C]">{rentalErrors.length ? "Rental inventory unavailable for the selected branches." : "No rental equipment matches these filters."}</td></tr>)}
                         </tbody>
                     </table>

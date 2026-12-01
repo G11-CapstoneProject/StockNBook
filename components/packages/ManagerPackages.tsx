@@ -1,7 +1,7 @@
 "use client";
 
-import { Boxes, CheckCircle2, CircleOff, Download, RefreshCw, Search, XCircle } from "lucide-react";
-import { ModuleSkeleton } from "@/components/loading/ModuleSkeletons";
+import { Boxes, CheckCircle2, CircleOff, Download, Search, XCircle } from "lucide-react";
+import { GridCardsSkeleton } from "@/components/loading/ModuleSkeletons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     getToken,
@@ -21,26 +21,8 @@ import {
     type Product,
 } from "./_shared";
 
-function formatCurrentDateTime(value: Date) {
-    const dateLabel = value.toLocaleDateString("en-US", {
-        month: "long",
-        day: "numeric",
-        year: "numeric",
-    });
-
-    const timeLabel = value
-        .toLocaleTimeString("en-US", {
-            hour: "numeric",
-            minute: "2-digit",
-            hour12: true,
-        })
-        .toLowerCase();
-
-    return `${dateLabel} | ${timeLabel}`;
-}
-
 type PackageConfirmation = {
-    action: "add" | "edit" | "delete";
+    action: "edit" | "delete";
     packageName: string;
 };
 
@@ -58,7 +40,6 @@ function PackageConfirmationDialog({ confirmation, onResolve }: {
 }) {
     const dialogRef = useRef<HTMLDialogElement>(null);
     const isDelete = confirmation.action === "delete";
-    const isAdd = confirmation.action === "add";
 
     useEffect(() => {
         const dialog = dialogRef.current;
@@ -78,12 +59,12 @@ function PackageConfirmationDialog({ confirmation, onResolve }: {
             <div className="mb-3 flex items-start justify-between gap-4">
                 <div className="min-w-0">
                     <h3 id="package-confirmation-title" className="text-[19px] font-bold text-[#1A1220]">
-                        {isDelete ? "Delete Package" : isAdd ? "Add Package" : "Update Package"}
+                        {isDelete ? "Delete Package" : "Update Package"}
                     </h3>
                     <p id="package-confirmation-description" className="mt-1 break-words text-sm text-[#6A5D6F]">
                         {isDelete
                             ? <>Are you sure you want to delete <span className="font-semibold text-[#1A1220]">{confirmation.packageName}</span>? This action cannot be undone.</>
-                            : isAdd ? "Are you sure you want to add this package?" : "Are you sure you want to save this package?"}
+                            : "Are you sure you want to save this package?"}
                     </p>
                 </div>
                 <button
@@ -110,7 +91,7 @@ function PackageConfirmationDialog({ confirmation, onResolve }: {
                     onClick={() => onResolve(true)}
                     className={`rounded-xl px-4 py-2 text-sm font-semibold text-white ${isDelete ? "bg-red-600 hover:bg-red-700" : "bg-[#2B174C] hover:bg-[#1B0D31]"}`}
                 >
-                    {isDelete ? "Delete Package" : isAdd ? "Add Package" : "Update Package"}
+                    {isDelete ? "Delete Package" : "Update Package"}
                 </button>
             </div>
         </dialog>
@@ -134,7 +115,7 @@ function PackageNotification({ toast, onClose }: {
     return (
         <div role={isError ? "alert" : "status"} aria-live={isError ? "assertive" : "polite"}
              className={`fixed bottom-5 right-5 z-[140] flex w-[min(360px,calc(100vw-2.5rem))] items-start gap-3 rounded-2xl border bg-white p-4 shadow-[0_18px_42px_rgba(43,23,76,0.22)] ${isError ? "border-[#F3C4C4]" : "border-[#BCE8CA]"}`}>
-            <span className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${isError ? "bg-[#FEECEC] text-red-600" : "bg-[#E5F8EC] text-[#23834A]"}`}>
+            <span className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${isError ? "bg-[#FEECEC] text-red-600" : "bg-[#E5F8EC] text-[#23834A]"}`}>
                 {isError ? <XCircle size={20} strokeWidth={2.4} /> : <CheckCircle2 size={20} strokeWidth={2.4} />}
             </span>
             <div className="min-w-0 flex-1">
@@ -161,8 +142,6 @@ export default function ManagerPackages() {
         useState<PackageCategory>("All");
     const [selectedStatus, setSelectedStatus] = useState<"All" | "Active" | "Inactive">("All");
     const [error, setError] = useState("");
-    const [currentDateTime, setCurrentDateTime] = useState<Date | null>(null);
-    const [isRefreshing, setIsRefreshing] = useState(false);
     const [confirmation, setConfirmation] = useState<PackageConfirmation | null>(null);
     const [toast, setToast] = useState<PackageToast | null>(null);
     const confirmResolver = useRef<((confirmed: boolean) => void) | null>(null);
@@ -193,12 +172,6 @@ export default function ManagerPackages() {
     const form = usePackageForm(storeId, branchId, async () => {
         if (branchId) await fetchPackages(branchId);
     }, {
-        confirmCreate: (packageName) => requestConfirmation("add", packageName),
-        onCreated: (packageName) => setToast({
-            type: "success",
-            title: "Package added",
-            message: `${formatText(packageName)} was added successfully.`,
-        }),
         confirmUpdate: (packageName) => requestConfirmation("edit", packageName),
         onUpdated: (packageName) => setToast({
             type: "success",
@@ -211,17 +184,6 @@ export default function ManagerPackages() {
         () => buildPackageSelectableItems(products, branchId),
         [products, branchId]
     );
-
-    useEffect(() => {
-        const updateDateTime = () => setCurrentDateTime(new Date());
-
-        updateDateTime();
-        const timer = window.setInterval(updateDateTime, 30_000);
-
-        return () => {
-            window.clearInterval(timer);
-        };
-    }, []);
 
     useEffect(() => {
         const savedBranchName =
@@ -297,19 +259,6 @@ export default function ManagerPackages() {
         }
     }
 
-    async function handleRefresh() {
-        setIsRefreshing(true);
-
-        try {
-            await Promise.all([
-                storeId ? fetchProducts(storeId, branchId) : Promise.resolve(),
-                branchId ? fetchPackages(branchId) : Promise.resolve(),
-            ]);
-        } finally {
-            setIsRefreshing(false);
-        }
-    }
-
     async function handleDelete(pkg: PackageItem) {
         if (deleteInFlight.current) return;
         deleteInFlight.current = true;
@@ -366,56 +315,27 @@ export default function ManagerPackages() {
 
     return (
         <>
-            <header className="sticky top-0 z-20 shrink-0 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 font-sans backdrop-blur">
-                <div className="flex min-h-[72px] flex-wrap items-center justify-between gap-4 px-6 py-3">
-                    <div className="flex min-w-0 items-center gap-3">
-                        <h1 className="text-[25px] font-bold text-[#1A1220]">
-                            Packages
-                        </h1>
-
-                        <span
-                            title={branchName}
-                            className="max-w-[220px] truncate rounded-lg bg-[#EFE8F8] px-3.5 py-1.5 text-sm font-medium text-[#4E2C66]"
-                        >
-                            {branchName}
-                        </span>
-                    </div>
-
-                    <div className="flex items-center gap-2.5">
-                        <span className="inline-flex h-[42px] items-center rounded-xl border border-[#E6DDF0] bg-white px-3.5 text-sm font-semibold text-[#2B174C] shadow-sm">
-                            {currentDateTime
-                                ? formatCurrentDateTime(currentDateTime)
-                                : "Loading date..."}
-                        </span>
-
-                        <button
-                            type="button"
-                            onClick={() => void handleRefresh()}
-                            disabled={isRefreshing}
-                            aria-label="Refresh packages"
-                            title="Refresh packages"
-                            className="inline-flex h-[42px] items-center gap-2 rounded-xl bg-[#2B174C] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1B0D31] disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                            <RefreshCw
-                                size={16}
-                                className={isRefreshing ? "animate-spin" : ""}
-                            />
-                            Refresh
-                        </button>
+            <header className="sticky top-0 z-20 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 font-sans backdrop-blur shrink-0">
+                <div className="flex min-h-[72px] flex-wrap items-center justify-between gap-x-4 gap-y-3 px-6 py-3">
+                    <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                            <h1 className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-[#1A1220] sm:text-[25px]">Packages</h1>
+                            <span title={branchName} className="inline-block max-w-full truncate rounded-lg border border-[#E2D6F3] bg-[#F7F1FF] px-3 py-1 align-middle text-sm font-medium text-[#5A35A5]">{branchName}</span>
+                        </div>
                     </div>
                 </div>
             </header>
 
-            <section className="flex flex-1 flex-col px-6 py-4 font-sans lg:min-h-[490px]">
+            <section className="flex flex-1 flex-col px-6 py-5 font-sans lg:min-h-[490px]">
                 <div className="flex flex-1 flex-col gap-3 lg:min-h-0">
                     <div className="grid shrink-0 gap-3 md:grid-cols-3">
-                        <PackageSummaryCard title="Total Packages" value={totalPackages}
+                        <PackageSummaryCard loading={loading && packages.length === 0} title="Total Packages" value={totalPackages}
                                             detail="Packages in your assigned branch"
                                             icon={<Boxes size={20} />} iconClassName="bg-[#F0E9FF] text-[#5A35A5]" />
-                        <PackageSummaryCard title="Active Packages" value={activePackages}
+                        <PackageSummaryCard loading={loading && packages.length === 0} title="Active Packages" value={activePackages}
                                             detail="Available for customer booking"
                                             icon={<CheckCircle2 size={20} />} iconClassName="bg-[#E7F7ED] text-[#168447]" />
-                        <PackageSummaryCard title="Inactive Packages" value={inactivePackages}
+                        <PackageSummaryCard loading={loading && packages.length === 0} title="Inactive Packages" value={inactivePackages}
                                             detail="Not currently available"
                                             icon={<CircleOff size={20} />} iconClassName="bg-[#FFF1E5] text-[#C9781B]" />
                     </div>
@@ -484,7 +404,7 @@ export default function ManagerPackages() {
 
                         <div className="min-h-0 flex-1 lg:overflow-y-auto lg:overscroll-contain lg:p-1">
                             {loading && packages.length === 0 ? (
-                                <ModuleSkeleton variant="packages" />
+                                <GridCardsSkeleton count={8} label="Loading packages" />
                             ) : filteredPackages.length === 0 ? (
                                 <EmptyState
                                     title={search || selectedCategory !== "All" || selectedStatus !== "All"

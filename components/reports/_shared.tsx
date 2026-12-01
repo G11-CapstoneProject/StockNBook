@@ -10,7 +10,7 @@ import {
     useState,
     useRef,
 } from "react";
-import { ModuleSkeleton } from "@/components/loading/ModuleSkeletons";
+import { ModuleSkeleton, TableRowsSkeleton } from "@/components/loading/ModuleSkeletons";
 import {
     CalendarDays,
     ChevronDown,
@@ -7329,10 +7329,10 @@ export function AuditLogsWorkspace({
     return (
         <div className="min-h-screen bg-[#FDFAF4] font-sans text-[#1A1220]">
             <header className="sticky top-0 z-20 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 font-sans backdrop-blur">
-                <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-3">
+                <div className="flex min-h-[72px] flex-wrap items-center justify-between gap-x-4 gap-y-3 px-6 py-3">
                     <div className="min-w-0">
-                        <h1 className="text-[25px] font-bold text-[#1A1220]">Audit Logs</h1>
-                        <p className="mt-0.5 text-xs text-[#766983]">
+                        <h1 className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-[#1A1220] sm:text-[25px]">Audit Logs</h1>
+                        <p className="mt-1 text-sm leading-5 text-[#7A6A84]">
                             {owner ? "Manager and staff actions across your branches."
                                 : manager ? `Staff actions in ${assignedBranch || "your assigned branch"}.`
                                     : "Your recorded employee actions."}
@@ -7341,10 +7341,10 @@ export function AuditLogsWorkspace({
                 </div>
             </header>
 
-            <section className="px-5 py-5 font-sans" aria-busy={loading}>
+            <section className="px-6 py-5 font-sans" aria-busy={loading}>
                 <div className="min-w-0 overflow-hidden rounded-2xl border border-[#E7DFEC] bg-white shadow-sm">
-                    <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5">
-                        <div className="flex min-w-0 items-center gap-2.5">
+                    <div className="flex items-start justify-between gap-2 px-4 py-3.5 sm:items-center">
+                        <div className="flex min-w-0 flex-1 items-center gap-2.5">
                             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#F1EBFF] text-[#5A35A5]" aria-hidden="true"><FileText size={18} /></span>
                             <div className="min-w-0">
                                 <h2 className="text-[15px] font-bold leading-5 text-[#1A1220]">Employee Action History</h2>
@@ -7443,7 +7443,7 @@ export function AuditLogsWorkspace({
                             </thead>
                             <tbody className="divide-y divide-[#F1ECF4]">
                             {loading && rows.length === 0 ? (
-                                <tr><td colSpan={viewConfig.showBranchColumn ? 6 : 5} className="px-4 py-12 text-center text-sm text-[#806A8C]">Loading employee actions...</td></tr>
+                                <TableRowsSkeleton rows={6} columns={viewConfig.showBranchColumn ? 6 : 5} label="Loading employee actions" />
                             ) : rows.length === 0 ? (
                                 <tr><td colSpan={viewConfig.showBranchColumn ? 6 : 5} className="px-4 py-12 text-center text-sm text-[#806A8C]">No employee actions match the selected filters.</td></tr>
                             ) : rows.map((log) => {

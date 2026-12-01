@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { AppShellSkeleton } from "@/components/loading/ModuleSkeletons";
 
 type Role = "owner" | "manager" | "staff";
 type AccessLevel = "none" | "view" | "full";
@@ -169,11 +170,7 @@ export default function RequirePermission({
     // being checked or a redirect is in progress. Returning null used to
     // expose the global dark-mode body as an empty black screen.
     if (!mounted || !allowed) {
-        return (
-            <div className="flex min-h-screen items-center justify-center bg-[#FDFAF4] text-[#7A6A84]">
-                <p className="text-sm">Checking account access...</p>
-            </div>
-        );
+        return <AppShellSkeleton label="Checking account access" />;
     }
 
     return <>{children}</>;

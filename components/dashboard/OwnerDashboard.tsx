@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BarChart3, Building2, RefreshCw, Package, Gift, Armchair, Download, ShoppingCart, CalendarDays, X, Calculator, Info } from "lucide-react";
+import { BarChart3, Building2, Package, Gift, Armchair, Download, ShoppingCart, CalendarDays, X, Calculator, Info } from "lucide-react";
 import type { ExportContext, ExportTable } from "./_shared";
+import { KpiCardSkeleton, TableRowsSkeleton, ChartAreaSkeleton, TableSkeleton } from "@/components/loading/ModuleSkeletons";
 
 type PeriodOption = "month" | "quarter" | "year";
 type ChartPeriod = "weekly" | "monthly" | "yearly";
@@ -40,7 +41,6 @@ function getSavedItem(key:string){return typeof window === "undefined" ? "" : se
 function peso(value:Amount){return value===null||!Number.isFinite(value)?"—":value.toLocaleString("en-PH",{style:"currency",currency:"PHP",minimumFractionDigits:2,maximumFractionDigits:2});}
 function pesoCompact(value:number){const abs=Math.abs(value),sign=value<0?"−":"";return abs>=1e6?`${sign}₱${+(abs/1e6).toFixed(1)}M`:abs>=1000?`${sign}₱${+(abs/1000).toFixed(1)}K`:`${sign}₱${+abs.toFixed(2)}`;}
 function manilaDate(now=new Date()){return now.toLocaleDateString("sv-SE",{timeZone:"Asia/Manila"});}
-function formatCurrentDashboardDateTime(now:Date){return now.toLocaleDateString("en-US",{timeZone:"Asia/Manila",month:"long",day:"numeric",year:"numeric"})+" | "+now.toLocaleTimeString("en-US",{timeZone:"Asia/Manila",hour:"numeric",minute:"2-digit",hour12:true}).toLowerCase();}
 function dateOf(key:string){return new Date(`${key}T00:00:00Z`);}
 function dateKey(d:Date){return d.toISOString().slice(0,10);}
 function dayShift(key:string,days:number){const d=dateOf(key);d.setUTCDate(d.getUTCDate()+days);return dateKey(d);}
@@ -87,7 +87,6 @@ export default function OwnerDashboard(){
     const [packagePeriod,setPackagePeriod]=useState<PeriodOption>("month");
     const [rentalPeriod,setRentalPeriod]=useState<PeriodOption>("month");
     const [selectedKpi,setSelectedKpi]=useState<OwnerKpiKey|null>(null);
-    const [refresh,setRefresh]=useState(0);
     const today=manilaDate(now);
     useEffect(()=>{const t=window.setInterval(()=>setNow(new Date()),30_000);return()=>window.clearInterval(t);},[]);
     useEffect(()=>{let active=true;let pending=false;const controller=new AbortController();
@@ -104,7 +103,7 @@ export default function OwnerDashboard(){
         };
         void load();const poll=()=>{if(document.visibilityState==="visible")void load();};const timer=window.setInterval(poll,60_000);document.addEventListener("visibilitychange",poll);
         return()=>{active=false;controller.abort();window.clearInterval(timer);document.removeEventListener("visibilitychange",poll);};
-    },[today,refresh]);
+    },[today]);
     const data=snapshot?.dateRange.endDate===today?snapshot:null;
     const current=data?summarize(data,periodStart("month",today),today):null;
     const trend=useMemo(()=>data?buildTrend(data,chartPeriod):[],[data,chartPeriod]);
@@ -121,22 +120,22 @@ export default function OwnerDashboard(){
         {key:"walk",title:"Walk-In Sales",value:current?.walk??null,note:"Sales from walk-in transactions",icon:<ShoppingCart size={23}/>,tone:"blue"}
     ];
     const rankPanels=[{title:"Top Consumable Products",icon:<Package size={18}/>,tone:"rose" as const,rows:data?.topProducts[consumablePeriod]??null,countLabel:"Units Sold",period:consumablePeriod,change:setConsumablePeriod,file:"owner_top_consumable_products"},{title:"Top Booking Packages",icon:<Gift size={18}/>,tone:"orange" as const,rows:rankings?.packages[packagePeriod]??null,countLabel:"Bookings",period:packagePeriod,change:setPackagePeriod,file:"owner_top_booking_packages"},{title:"Top Rented Products",icon:<Armchair size={18}/>,tone:"cyan" as const,rows:rankings?.rentals[rentalPeriod]??null,countLabel:"Units Rented",period:rentalPeriod,change:setRentalPeriod,file:"owner_top_rented_products"}];
-    return <><header className="sticky top-0 z-20 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 font-sans backdrop-blur"><div className="flex flex-wrap items-center justify-between gap-3 px-6 py-3"><div><h1 className="text-[25px] font-bold text-[#1A1220]">Owner Dashboard</h1><p className="mt-0.5 text-xs text-[#766983]">Sales and financial overview across all branches.</p></div><div className="flex items-center gap-2.5"><time className="inline-flex h-[42px] items-center rounded-xl border border-[#E6DDF0] bg-white px-3.5 text-sm font-semibold text-[#2B174C] shadow-sm">{formatCurrentDashboardDateTime(now)}</time><button type="button" disabled={refreshing} onClick={()=>setRefresh(v=>v+1)} className="inline-flex h-[42px] items-center gap-2 rounded-xl bg-[#2B174C] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1B0D31] disabled:opacity-60"><RefreshCw size={16} className={refreshing?"animate-spin":""}/>{refreshing?"Refreshing...":"Refresh"}</button></div></div></header>
-        <main aria-busy={loading} className="space-y-4 px-5 py-5 font-sans">
+    return <><header className="sticky top-0 z-20 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 font-sans backdrop-blur"><div className="flex min-h-[72px] flex-wrap items-center justify-between gap-x-4 gap-y-3 px-6 py-3"><div className="min-w-0"><h1 className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-[#1A1220] sm:text-[25px]">Owner Dashboard</h1><p className="mt-1 text-sm leading-5 text-[#7A6A84]">Sales and financial overview across all branches.</p></div></div></header>
+        <main aria-busy={loading||refreshing} className="space-y-4 px-6 py-5 font-sans">
             {error&&<div role="alert" className="rounded-xl border border-[#F2C4C4] bg-[#FFF0F0] px-4 py-3 text-xs text-[#B42318]">{error}</div>}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">{cards.map(k=>loading?<div key={k.key} className={`${ownerKpiCardClass} animate-pulse`}><span className="h-12 w-12 shrink-0 rounded-xl bg-[#EEE8F3]"/><span className="min-w-0 flex-1 space-y-2"><span className="block h-3.5 w-24 rounded bg-[#EEE8F3]"/><span className="block h-7 w-28 rounded bg-[#EEE8F3]"/></span></div>:<OwnerFinancialCard key={k.key} title={k.title} value={peso(k.value)} note={k.note} icon={k.icon} iconTone={k.tone} onClick={()=>setSelectedKpi(k.key)}/>)}</div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">{cards.map(k=>loading?<KpiCardSkeleton key={k.key} label={`Loading ${k.title}`}/>:<OwnerFinancialCard key={k.key} title={k.title} value={peso(k.value)} note={k.note} icon={k.icon} iconTone={k.tone} onClick={()=>setSelectedKpi(k.key)}/>)}</div>
             <div className="grid grid-cols-1 items-stretch gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                 <section className={`${panelClass} flex flex-col p-4`}><OwnerPanelTitle title="Sales Overview Chart" tone="indigo" icon={<BarChart3 size={18}/>} action={<><select aria-label="Sales overview interval" className={filterClass} value={chartPeriod} onChange={e=>setChartPeriod(e.target.value as ChartPeriod)}>{(["monthly","weekly","yearly"] as const).map(p=><option key={p} value={p}>{p[0].toUpperCase()+p.slice(1)}</option>)}</select><OwnerExportButton label="Sales Overview" disabled={!trend.length} onExport={()=>{if(data) downloadOwnerSalesOverview(data,chartPeriod,trend);}}/></>}/><div className="mt-3 flex flex-1 flex-col justify-center"><SalesOverview data={trend} loading={loading}/></div></section>
                 <section className={`${panelClass} flex flex-col`}><div className="border-b border-[#E9E1EE] px-4 py-3.5"><OwnerPanelTitle title="Branch Sales Performance" tone="teal" icon={<Building2 size={18}/>} action={<><select aria-label="Branch performance period" className={filterClass} value={branchPeriod} onChange={e=>setBranchPeriod(e.target.value as PeriodOption)}><option value="month">This Month</option><option value="quarter">This Quarter</option><option value="year">This Year</option></select><OwnerExportButton label="Branch Sales Performance" disabled={!branches.length} onExport={()=>downloadOwnerBranchReport(branchPeriod,branches,today)}/></>}/></div>
-                    <div className="max-h-[248px] min-h-0 overflow-auto"><table className="w-full min-w-[500px] text-center [&_th]:px-2 [&_td]:px-2"><thead className="sticky top-0 bg-[#FFFCF8]"><tr>{["Branch","Total Sales","Booking Sales","Walk-In Sales"].map(h=><th key={h} className={headerCell}>{h}</th>)}</tr></thead><tbody>{branches.map(r=><tr key={r.id} className="border-t border-[#E9E1EE] hover:bg-[#FBF8FE]"><td className="px-4 py-2 text-left text-[11px] font-semibold text-[#2B174C]">{r.name}</td><td className={bodyCell}>{peso(r.sales)}</td><td className={bodyCell}>{peso(r.booking)}</td><td className={bodyCell}>{peso(r.walk)}</td></tr>)}{!branches.length&&<tr><td colSpan={4} className="px-4 py-8 text-xs text-[#86778F]">{loading?"Loading branches...":data?"No branches found.":"Branch sales unavailable."}</td></tr>}</tbody></table></div></section>
+                    <div className="max-h-[248px] min-h-0 overflow-auto"><table className="w-full min-w-[500px] text-center [&_th]:px-2 [&_td]:px-2"><thead className="sticky top-0 bg-[#FFFCF8]"><tr>{["Branch","Total Sales","Booking Sales","Walk-In Sales"].map(h=><th key={h} className={headerCell}>{h}</th>)}</tr></thead><tbody>{branches.map(r=><tr key={r.id} className="border-t border-[#E9E1EE] hover:bg-[#FBF8FE]"><td className="px-4 py-2 text-left text-[11px] font-semibold text-[#2B174C]">{r.name}</td><td className={bodyCell}>{peso(r.sales)}</td><td className={bodyCell}>{peso(r.booking)}</td><td className={bodyCell}>{peso(r.walk)}</td></tr>)}{!branches.length&&(loading?<TableRowsSkeleton rows={4} columns={4} align="center" cellClassName="px-4 py-2.5" label="Loading branch sales"/>:<tr><td colSpan={4} className="px-4 py-8 text-xs text-[#86778F]">{data?"No branches found.":"Branch sales unavailable."}</td></tr>)}</tbody></table></div></section>
             </div>
             {rankError&&<p role="alert" className="rounded-xl border border-[#F2C4C4] bg-[#FFF0F0] px-4 py-3 text-xs text-[#B42318]">{rankError}</p>}
-            <div className="grid grid-cols-1 items-stretch gap-3 xl:grid-cols-3">{rankPanels.map(p=><OwnerRankingPanel key={p.title} title={p.title} icon={p.icon} tone={p.tone} rows={p.rows} countLabel={p.countLabel} period={p.period} onPeriodChange={p.change} onViewAll={()=>router.push("/analytics")} onExport={()=>downloadOwnerRanking(p.file,p.period,p.countLabel,(p.rows??[]).slice(0,5),today)}/>)}</div>
+            <div className="grid grid-cols-1 items-stretch gap-3 xl:grid-cols-3">{rankPanels.map(p=><OwnerRankingPanel key={p.title} loading={loading} title={p.title} icon={p.icon} tone={p.tone} rows={p.rows} countLabel={p.countLabel} period={p.period} onPeriodChange={p.change} onViewAll={()=>router.push("/analytics")} onExport={()=>downloadOwnerRanking(p.file,p.period,p.countLabel,(p.rows??[]).slice(0,5),today)}/>)}</div>
         </main>{selectedKpi&&<OwnerKpiDetailModal kpiKey={selectedKpi} detail={details[selectedKpi]} onClose={()=>setSelectedKpi(null)}/>}</>;
 }
 
 function SalesOverview({data,loading}:{data:TrendPoint[];loading:boolean}){
-    if(!data.length)return <div className="flex min-h-[200px] items-center justify-center text-xs text-[#86778F]">{loading?"Loading sales overview...":"Sales overview unavailable."}</div>;
+    if(!data.length)return loading?<ChartAreaSkeleton className="h-[200px]" label="Loading sales overview"/>:<div className="flex min-h-[200px] items-center justify-center text-xs text-[#86778F]">Sales overview unavailable.</div>;
     const series=[{key:"sales",label:"Total Sales",color:"#6D35D4"},{key:"booking",label:"Booking Sales",color:"#1E6FE8"},{key:"walk",label:"Walk-In Sales",color:"#23834A"}] as const;
     const width=640,height=220,left=58,right=25,top=16,bottom=32;
     const values=data.flatMap(d=>series.map(s=>d[s.key]).filter((v):v is number=>v!==null));
@@ -248,18 +247,18 @@ function OwnerExportButton({label,onExport,disabled=false}:{label:string;onExpor
 }
 
 function OwnerPanelTitle({title,icon,tone,action}:{title:string;icon:React.ReactNode;tone:OwnerIconTone;action?:React.ReactNode}) {
-    return <div className="flex min-w-0 items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+    return <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-[1_1_12rem] items-center gap-2.5">
             <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] ${ownerIconTones[tone].icon}`} aria-hidden="true">{icon}</span>
-            <div className="min-w-0"><h3 className="truncate text-[15px] font-bold text-[#1A1220]" title={title}>{title}</h3></div>
-        </div>{action && <div className="flex shrink-0 items-center gap-2">{action}</div>}
+            <div className="min-w-0"><h3 className="text-[15px] font-bold leading-snug text-[#1A1220]" title={title}>{title}</h3></div>
+        </div>{action && <div className="ml-auto flex shrink-0 items-center gap-2">{action}</div>}
     </div>;
 }
 function OwnerFinancialCard({title,value,note,icon,iconTone,onClick}:{title:string;value:string;note:string;icon:React.ReactNode;iconTone:OwnerKpiTone;onClick:()=>void}) {
     return (
         <button type="button" onClick={onClick} aria-label={`View how ${title} is calculated`} aria-haspopup="dialog"
                 title={`View ${title} breakdown`} className={ownerKpiCardClass}>
-            <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${ownerIconTones[iconTone].icon}`} aria-hidden="true">{icon}</span>
+            <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl [&_svg]:h-5 [&_svg]:w-5 ${ownerIconTones[iconTone].icon}`} aria-hidden="true">{icon}</span>
             <span className="min-w-0 flex-1">
                 <span className="block text-[12px] font-semibold leading-4 text-[#25153D]">{title}</span>
                 <span className={`mt-1 block break-words text-[24px] font-bold leading-none tabular-nums ${value.startsWith("-")||value.startsWith("−")?"text-[#B42318]":"text-[#25153D]"}`}>{value}</span>
@@ -351,7 +350,7 @@ function OwnerTableEmpty({connected,empty}:{connected:boolean;empty:string}) {
     return <div className="flex min-h-[150px] items-center justify-center px-4 text-center text-[11px] text-[#86778F]">{connected?empty:"Ranking data unavailable. Refresh to try again."}</div>;
 }
 type OwnerRankRow = {key:string;name:string;secondary:string;count:number;revenue:number};
-function OwnerRankingPanel({title,icon,tone,rows,countLabel,period,onPeriodChange,onViewAll,onExport}:{title:string;icon:React.ReactNode;tone:OwnerIconTone;rows:OwnerRankRow[]|null;countLabel:string;period:PeriodOption;onPeriodChange:(v:PeriodOption)=>void;onViewAll:()=>void;onExport:()=>void}) {
+function OwnerRankingPanel({title,icon,tone,rows,countLabel,period,onPeriodChange,onViewAll,onExport,loading=false}:{loading?:boolean;title:string;icon:React.ReactNode;tone:OwnerIconTone;rows:OwnerRankRow[]|null;countLabel:string;period:PeriodOption;onPeriodChange:(v:PeriodOption)=>void;onViewAll:()=>void;onExport:()=>void}) {
     return <div className="flex min-h-[250px] min-w-0 flex-col overflow-visible rounded-2xl border border-[#E7DFEC] bg-white shadow-sm">
         <div className="flex min-h-[56px] min-w-0 flex-wrap items-center justify-between gap-2 px-4 pt-3.5">
             <div className="flex min-w-0 flex-1 basis-[150px] items-center gap-2.5">
@@ -363,7 +362,7 @@ function OwnerRankingPanel({title,icon,tone,rows,countLabel,period,onPeriodChang
                 <OwnerExportButton label={title} onExport={onExport} disabled={!rows || rows.length===0}/>
             </div>
         </div>
-        <div className="mt-3 min-h-0 flex-1 overflow-auto">{rows === null?<OwnerTableEmpty connected={false} empty=""/>:rows.length===0?<OwnerTableEmpty connected={true} empty="No revenue recorded for this period."/>:<table className="w-full text-left text-[11px]"><thead className="bg-[#FFFCF7] uppercase text-[10px] text-[#806A8C]"><tr><th className="px-3 py-2">#</th><th className="px-2 py-2">{countLabel==="Bookings"?"Package":"Product"}</th><th className="px-2 py-2 text-right">{countLabel}</th><th className="px-3 py-2 text-right">Revenue</th></tr></thead><tbody>{rows.slice(0,5).map((r,i)=><tr key={r.key} className="border-t border-[#F1ECF4]"><td className="px-3 py-2 text-[#5A476A]">{i+1}</td><td className="max-w-[185px] px-2 py-2"><span className="block truncate font-semibold text-[#392648]" title={r.name}>{r.name}</span></td><td className="px-2 py-2 text-right">{r.count.toLocaleString("en-PH")}</td><td className="whitespace-nowrap px-3 py-2 text-right font-bold">{peso(r.revenue)}</td></tr>)}</tbody></table>}</div>
+        <div className="mt-3 min-h-0 flex-1 overflow-auto">{rows === null&&loading?<TableSkeleton bare rows={5} columns={4} label={`Loading ${title}`}/>:rows === null?<OwnerTableEmpty connected={false} empty=""/>:rows.length===0?<OwnerTableEmpty connected={true} empty="No revenue recorded for this period."/>:<table className="w-full text-left text-[11px]"><thead className="bg-[#FFFCF7] uppercase text-[10px] text-[#806A8C]"><tr><th className="px-3 py-2">#</th><th className="px-2 py-2">{countLabel==="Bookings"?"Package":"Product"}</th><th className="px-2 py-2 text-right">{countLabel}</th><th className="px-3 py-2 text-right">Revenue</th></tr></thead><tbody>{rows.slice(0,5).map((r,i)=><tr key={r.key} className="border-t border-[#F1ECF4]"><td className="px-3 py-2 text-[#5A476A]">{i+1}</td><td className="max-w-[185px] px-2 py-2"><span className="block truncate font-semibold text-[#392648]" title={r.name}>{r.name}</span></td><td className="px-2 py-2 text-right">{r.count.toLocaleString("en-PH")}</td><td className="whitespace-nowrap px-3 py-2 text-right font-bold">{peso(r.revenue)}</td></tr>)}</tbody></table>}</div>
         <button type="button" onClick={onViewAll} className="border-t border-[#F1ECF4] px-4 py-2 text-right text-[11px] font-semibold text-[#6D35D4] hover:bg-[#FAF7FE]">View full report</button>
     </div>;
 }

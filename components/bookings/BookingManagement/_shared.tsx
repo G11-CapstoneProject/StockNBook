@@ -17,6 +17,7 @@ import {
     Download,
 } from "lucide-react";
 import BookingFinancialPanel from "./BookingFinancialPanel";
+import { FormSkeleton, ListSkeleton } from "@/components/loading/ModuleSkeletons";
 
 export type BookingAccess = "none" | "view" | "standard" | "full";
 
@@ -1015,7 +1016,7 @@ export function PriceModal({
                     <p className="mt-0.5 text-sm text-[#7A6A84]">{booking.name}</p>
                 </div>
                 <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 text-sm text-[#2B174C]">
-                    {loading && <p role="status" className="text-[#806A8C]">Loading booking items…</p>}
+                    {loading && <FormSkeleton fields={3} button={false} label="Loading booking items"/>}
 
                     {/* Price */}
                     {!loading && <section aria-label="Price" className="space-y-2">
@@ -1886,9 +1887,7 @@ export function BookingRow({
                                                     : "Consumable items and current stock."}</p>
                                         </div>}
                                         {itemsLoading ? (
-                                            <div role="status" className="rounded-[14px] border border-[#E6DDF0] bg-[#FFFDF8] p-5 text-center text-sm text-[#7A6A84]">
-                                                Loading booking items...
-                                            </div>
+                                            <ListSkeleton rows={3} label="Loading booking items"/>
                                         ) : itemsError ? (
                                             <p role="alert" className="rounded-xl border border-[#F2C4C4] bg-[#FFF0F0] px-3 py-2 text-xs font-semibold text-[#C32F2F]">
                                                 {itemsError}

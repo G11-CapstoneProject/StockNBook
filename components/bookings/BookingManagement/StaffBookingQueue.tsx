@@ -14,6 +14,7 @@ import { AlertTriangle, BadgeCheck, ClipboardList, Package2, RotateCcw, Truck, X
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useStaffRentalInventory, type StaffRentalAllocation } from "@/hooks/useRentalInventory";
 import { SuccessToast } from "@/components/inventory/_shared";
+import { ListSkeleton } from "@/components/loading/ModuleSkeletons";
 
 // ── Data from the Bookings Lambda (get_staff_sales_booking_queue) ──
 type ConsumableLine = { itemId: number; productName: string; variantName: string; quantity: number; prepared: boolean; issued: boolean };
@@ -465,7 +466,7 @@ export default function StaffBookingQueue({ search = "", date = "" }: { search?:
             </div>
             {loadError && <p role="alert" className="px-4 py-2 text-[11px] text-red-700">{loadError} <button type="button" className="ml-2 underline" onClick={() => setReloadKey(k => k + 1)}>Retry</button></p>}
             {rental.error && <p role="alert" className="px-4 py-2 text-[11px] text-amber-800">Rental equipment tasks are unavailable: {rental.error} <button type="button" className="ml-2 underline" onClick={() => void rental.refresh(true)}>Retry</button></p>}
-            {loading && rows.length === 0 ? <div className="space-y-3 p-4" aria-busy="true">{[1, 2, 3].map(x => <div key={x} className="h-8 animate-pulse rounded-lg bg-[#F2EDF8]"/>)}</div> :
+            {loading && rows.length === 0 ? <ListSkeleton rows={3} label="Loading booking queue" className="p-4"/> :
                 <div className="min-h-0 flex-1 overflow-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#7C3AED]" role="region" aria-label="Booking tasks list" tabIndex={0}>
                     <table className={tableClass.replace("min-w-0", "min-w-[720px]")}>
                         <colgroup><col className="w-[19%]"/><col className="w-[14%]"/><col className="w-[17%]"/><col className="w-[12%]"/><col className="w-[24%]"/><col className="w-[14%]"/></colgroup>

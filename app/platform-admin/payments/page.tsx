@@ -17,6 +17,7 @@ import {
     SelectFilter,
     StatusPill,
 } from "../_components/AdminUI";
+import { SkeletonBlock, TableSkeleton } from "@/components/loading/ModuleSkeletons";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -268,7 +269,7 @@ export default function PaymentsPage() {
                 <AdminSection>
                     {/* Toolbar */}
                     <div className="flex flex-wrap items-center gap-3">
-                        <div className="min-w-0 flex-1">
+                        <div className="min-w-0 flex-[1_1_240px]">
                             <SearchInput
                                 value={query}
                                 onChange={setQuery}
@@ -281,15 +282,17 @@ export default function PaymentsPage() {
                             options={["ALL", "PENDING", "APPROVED", "REJECTED"]}
                         />
                         <div className="ml-auto text-[11px]">
-                            <span className="font-semibold text-[#A56607]">{pendingCount}</span>{" "}
-                            <span className="text-[#8A7D92]">awaiting review</span>
+                            {isLoading ? <SkeletonBlock className="h-3 w-24" /> : <>
+                                <span className="font-semibold text-[#A56607]">{pendingCount}</span>{" "}
+                                <span className="text-[#8A7D92]">awaiting review</span>
+                            </>}
                         </div>
                     </div>
 
                     {/* Table */}
                     <Card className="overflow-hidden p-0">
                         {isLoading ? (
-                            <div className="px-6 py-12 text-center text-xs text-[#B0A2BE]">Loading payments...</div>
+                            <TableSkeleton bare rows={6} columns={6} label="Loading payments" />
                         ) : (
                             <table className="w-full text-left text-xs">
                                 <thead>

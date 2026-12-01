@@ -230,11 +230,8 @@ function peakAndLow(points: MonthlyPoint[]) {
  * ------------------------------------------------------- */
 
 export function AnalyticsLoadingScreen() {
-    return (
-        <div className="bg-[#FDFAF4] p-6">
-            <ModuleSkeleton variant="analytics" />
-        </div>
-    );
+    // Rendered inside the page section, which already provides the standard px-6 py-5 padding.
+    return <ModuleSkeleton variant="analytics" />;
 }
 
 /* -------------------------------------------------------

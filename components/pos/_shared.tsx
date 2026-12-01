@@ -1,6 +1,6 @@
 import RoleSidebar from "@/components/sidebar/RoleSidebar";
-import { CheckCircle2, RefreshCw } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { CheckCircle2 } from "lucide-react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 export type CartMap = { [key: string]: number };
 
@@ -487,20 +487,89 @@ export function StatCard({
     valueClassName?: string;
 }) {
     return (
-        <section className="flex min-h-[128px] items-center gap-4 rounded-[18px] border border-[#E6DDF0] bg-white px-5 py-4 shadow-sm">
-            <span className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-full ${iconClassName}`}>
+        <section className="flex min-h-[108px] min-w-0 w-full items-center gap-3 rounded-[16px] border border-[#E6DDF0] bg-white px-3.5 py-3 text-left shadow-sm">
+            <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl [&_svg]:h-5 [&_svg]:w-5 ${iconClassName}`}>
                 {icon}
             </span>
-            <div className="min-w-0">
-                <h2 className="text-[14px] font-medium text-[#2B174C]">{label}</h2>
-                <p className={`mt-0.5 break-words text-[26px] font-bold leading-tight ${valueClassName}`}>{value}</p>
-                <p className="mt-1 text-xs text-[#806A8C]">{helper}</p>
+            <div className="min-w-0 flex-1">
+                <h2 className="block text-[12px] font-semibold leading-4 text-[#25153D]">{label}</h2>
+                <p className={`mt-1 block break-words text-[24px] font-bold leading-none tabular-nums ${valueClassName}`}>{value}</p>
+                <p className="mt-1 block text-[11px] leading-4 text-[#806A8C]">{helper}</p>
             </div>
         </section>
     );
 }
 
 /** The POS timestamp is saved in orders.created_at. Display clock time only for Today's Orders. */
+// Shared sale/void notification used by the POS registers (Staff and Manager).
+// Same appearance and 5.6-second auto-dismiss as the existing Manager POS toast.
+export type SaleSuccessToastMessage = {
+    title: string;
+    message: string;
+};
+
+export function SaleSuccessToast({
+                                     toast,
+                                     onClose,
+                                 }: {
+    toast: SaleSuccessToastMessage | null;
+    onClose: () => void;
+}) {
+    // Keep the latest close handler without restarting the timer on every render,
+    // so an inline onClose={() => ...} still closes the toast after 5.6 seconds.
+    const onCloseRef = useRef(onClose);
+
+    useEffect(() => {
+        onCloseRef.current = onClose;
+    }, [onClose]);
+
+    useEffect(() => {
+        if (!toast) {
+            return;
+        }
+
+        const closeTimer = window.setTimeout(() => {
+            onCloseRef.current();
+        }, 5600);
+
+        return () => {
+            window.clearTimeout(closeTimer);
+        };
+    }, [toast]);
+
+    if (!toast) {
+        return null;
+    }
+
+    return (
+        <div
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-5 right-5 z-[140] flex w-[min(360px,calc(100vw-2.5rem))] items-start gap-3 rounded-2xl border border-[#BCE8CA] bg-white p-4 shadow-[0_18px_42px_rgba(43,23,76,0.22)]"
+        >
+            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#E5F8EC] text-[#23834A]">
+                <CheckCircle2 size={20} strokeWidth={2.4} />
+            </span>
+
+            <div className="min-w-0 flex-1">
+                <p className="text-sm font-bold text-[#1A1220]">{toast.title}</p>
+                <p className="mt-0.5 text-xs leading-5 text-[#6A5D6F]">
+                    {toast.message}
+                </p>
+            </div>
+
+            <button
+                type="button"
+                onClick={onClose}
+                aria-label="Dismiss notification"
+                className="shrink-0 text-lg leading-none text-[#9B8AAA] transition hover:text-[#2B174C]"
+            >
+                ×
+            </button>
+        </div>
+    );
+}
+
 export function formatPOSOrderTime(order: Pick<Order, "createdAt" | "date">): string {
     const raw = String(order.createdAt || "").trim();
     // Previous APIs can return ISO UTC times with Z or an explicit offset.
@@ -532,50 +601,19 @@ export function formatPOSOrderTime(order: Pick<Order, "createdAt" | "date">): st
     return "—"; // Never invent a time if hooks/usePOS did not pass createdAt.
 }
 
-function formatCurrentDateTime(value: Date) {
-    const dateLabel = value.toLocaleDateString("en-US", {
-        month: "long",
-        day: "numeric",
-        year: "numeric",
-    });
-
-    const timeLabel = value
-        .toLocaleTimeString("en-US", {
-            hour: "numeric",
-            minute: "2-digit",
-            hour12: true,
-        })
-        .toLowerCase();
-
-    return `${dateLabel} | ${timeLabel}`;
-}
-
 export function POSLayout({
                               role,
                               isOwner,
                               activeBranchName,
-                              onRefresh,
                               children,
                           }: {
     role: string;
     isOwner: boolean;
     activeBranchName: string;
+    // Kept so existing POS pages can pass it unchanged; the header no longer shows a Refresh button.
     onRefresh: () => void | Promise<void>;
     children: ReactNode;
 }) {
-    const [currentDateTime, setCurrentDateTime] = useState<Date | null>(null);
-
-    useEffect(() => {
-        const updateDateTime = () => setCurrentDateTime(new Date());
-
-        updateDateTime();
-
-        const timer = window.setInterval(updateDateTime, 30_000);
-
-        return () => {
-            window.clearInterval(timer);
-        };
-    }, []);
     return (
         <div
             className="flex min-h-screen font-sans text-[#1A1220]"
@@ -584,41 +622,22 @@ export function POSLayout({
             <RoleSidebar />
 
             <main className="min-w-0 flex-1 overflow-x-hidden font-sans">
-                <header className="sticky top-0 z-20 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 backdrop-blur">
-                    <div className="flex items-center justify-between px-6 py-3">
-                        <div className="flex flex-wrap items-center gap-3">
-                            <h1 className="text-[25px] font-bold text-[#1A1220]">
-                                {role === "owner" ? "Sales & Revenue" : role === "manager" ? "Branch Sales" : "POS Register"}
-                            </h1>
-
-                            <span className="rounded-lg bg-[#EFE8F8] px-3.5 py-1.5 text-sm font-medium text-[#4E2C66]">
-                                {isOwner
-                                    ? "Sales Overview"
-                                    : activeBranchName || "Assigned Branch"}
-                            </span>
-                        </div>
-
-                        <div className="flex items-center gap-2.5">
-                            <span className="inline-flex h-[42px] items-center rounded-xl border border-[#E6DDF0] bg-white px-3.5 text-sm font-semibold text-[#2B174C] shadow-sm">
-                                {currentDateTime
-                                    ? formatCurrentDateTime(currentDateTime)
-                                    : "Loading date..."}
-                            </span>
-
-                            <button
-                                onClick={() => void onRefresh()}
-                                className="inline-flex h-[42px] items-center gap-2 rounded-xl bg-[#2B174C] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1B0D31]"
-                                title="Refresh"
-                                type="button"
-                            >
-                                <RefreshCw size={14} />
-                                Refresh
-                            </button>
+                <header className="sticky top-0 z-20 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 font-sans backdrop-blur">
+                    <div className="flex min-h-[72px] flex-wrap items-center justify-between gap-x-4 gap-y-3 px-6 py-3">
+                        <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                                <h1 className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-[#1A1220] sm:text-[25px]">{role === "owner" ? "Sales & Revenue" : role === "manager" ? "Branch Sales" : "POS Register"}</h1>
+                                <span className="inline-block max-w-full truncate rounded-lg border border-[#E2D6F3] bg-[#F7F1FF] px-3 py-1 align-middle text-sm font-medium text-[#5A35A5]">
+    {isOwner
+        ? "Sales Overview"
+        : activeBranchName || "Assigned Branch"}
+</span>
+                            </div>
                         </div>
                     </div>
                 </header>
 
-                <div className="px-6 py-4">{children}</div>
+                <div className="px-6 py-5">{children}</div>
             </main>
         </div>
     );
@@ -821,64 +840,5 @@ export function OrdersTable({
                 </table>
             </div>
         </section>
-    );
-}
-
-export type SaleSuccessToastMessage = {
-    title: string;
-    message: string;
-};
-
-export function SaleSuccessToast({
-                                     toast,
-                                     onClose,
-                                 }: {
-    toast: SaleSuccessToastMessage | null;
-    onClose: () => void;
-}) {
-    useEffect(() => {
-        if (!toast) {
-            return;
-        }
-
-        const closeTimer = window.setTimeout(() => {
-            onClose();
-        }, 5600);
-
-        return () => {
-            window.clearTimeout(closeTimer);
-        };
-    }, [toast, onClose]);
-
-    if (!toast) {
-        return null;
-    }
-
-    return (
-        <div
-            role="status"
-            aria-live="polite"
-            className="fixed bottom-5 right-5 z-[140] flex w-[min(360px,calc(100vw-2.5rem))] items-start gap-3 rounded-2xl border border-[#BCE8CA] bg-white p-4 shadow-[0_18px_42px_rgba(43,23,76,0.22)]"
-        >
-            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E5F8EC] text-[#23834A]">
-                <CheckCircle2 size={20} strokeWidth={2.4} />
-            </span>
-
-            <div className="min-w-0 flex-1">
-                <p className="text-sm font-bold text-[#1A1220]">{toast.title}</p>
-                <p className="mt-0.5 text-xs leading-5 text-[#6A5D6F]">
-                    {toast.message}
-                </p>
-            </div>
-
-            <button
-                type="button"
-                onClick={onClose}
-                aria-label="Dismiss notification"
-                className="shrink-0 text-lg leading-none text-[#9B8AAA] transition hover:text-[#2B174C]"
-            >
-                ×
-            </button>
-        </div>
     );
 }

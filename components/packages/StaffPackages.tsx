@@ -1,7 +1,7 @@
 "use client";
 
 import { Download, Search } from "lucide-react";
-import { ModuleSkeleton } from "@/components/loading/ModuleSkeletons";
+import { GridCardsSkeleton } from "@/components/loading/ModuleSkeletons";
 import { useEffect, useMemo, useState } from "react";
 import {
     getToken,
@@ -22,24 +22,6 @@ import {
     type Product,
 } from "./_shared";
 
-function formatCurrentDateTime(value: Date) {
-    const dateLabel = value.toLocaleDateString("en-US", {
-        month: "long",
-        day: "numeric",
-        year: "numeric",
-    });
-
-    const timeLabel = value
-        .toLocaleTimeString("en-US", {
-            hour: "numeric",
-            minute: "2-digit",
-            hour12: true,
-        })
-        .toLowerCase();
-
-    return `${dateLabel} | ${timeLabel}`;
-}
-
 export default function StaffPackages() {
     const [branchName, setBranchName] = useState("Branch");
     const [storeId, setStoreId] = useState<number | null>(null);
@@ -53,7 +35,6 @@ export default function StaffPackages() {
     const [selectedStatus, setSelectedStatus] = useState<"All" | "Active" | "Inactive">("All");
     const [error, setError] = useState("");
     const [packageAccess, setPackageAccess] = useState<PackageAccess>("none");
-    const [currentDateTime, setCurrentDateTime] = useState<Date | null>(null);
 
     const canView = packageAccess === "view" || packageAccess === "full";
     const canManage = packageAccess === "full";
@@ -119,17 +100,6 @@ export default function StaffPackages() {
             setProducts([]);
         }
     }
-
-    useEffect(() => {
-        const updateDateTime = () => setCurrentDateTime(new Date());
-
-        updateDateTime();
-        const timer = window.setInterval(updateDateTime, 30_000);
-
-        return () => {
-            window.clearInterval(timer);
-        };
-    }, []);
 
     useEffect(() => {
         const savedBranchName =
@@ -205,30 +175,18 @@ export default function StaffPackages() {
 
     return (
         <>
-            <header className="sticky top-0 z-20 shrink-0 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 font-sans backdrop-blur">
-                <div className="flex min-h-[72px] flex-wrap items-center justify-between gap-4 px-6 py-3">
-                    <div className="flex min-w-0 items-center gap-3">
-                        <h1 className="text-[25px] font-bold text-[#1A1220]">
-                            Packages
-                        </h1>
-
-                        <span
-                            title={branchName}
-                            className="max-w-[220px] truncate rounded-lg bg-[#EFE8F8] px-3.5 py-1.5 text-sm font-medium text-[#4E2C66]"
-                        >
-                            {branchName}
-                        </span>
-                    </div>
-
-                    <div className="flex items-center gap-2.5">
-                        <span className="inline-flex h-[42px] items-center rounded-xl border border-[#E6DDF0] bg-white px-3.5 text-sm font-semibold text-[#2B174C] shadow-sm">
-                            {currentDateTime ? formatCurrentDateTime(currentDateTime) : "Loading date..."}
-                        </span>
+            <header className="sticky top-0 z-20 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 font-sans backdrop-blur shrink-0">
+                <div className="flex min-h-[72px] flex-wrap items-center justify-between gap-x-4 gap-y-3 px-6 py-3">
+                    <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                            <h1 className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-[#1A1220] sm:text-[25px]">Packages</h1>
+                            <span title={branchName} className="inline-block max-w-full truncate rounded-lg border border-[#E2D6F3] bg-[#F7F1FF] px-3 py-1 align-middle text-sm font-medium text-[#5A35A5]">{branchName}</span>
+                        </div>
                     </div>
                 </div>
             </header>
 
-            <section className="flex flex-1 flex-col px-6 py-4 font-sans lg:min-h-[340px]">
+            <section className="flex flex-1 flex-col px-6 py-5 font-sans lg:min-h-[340px]">
                 <div className="flex flex-1 flex-col gap-3 lg:min-h-0">
                     <Card className="flex min-h-[280px] flex-1 flex-col">
                         <div className="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-3">
@@ -303,7 +261,7 @@ export default function StaffPackages() {
                                     detail="Please contact your manager to update your staff package access."
                                 />
                             ) : loading && packages.length === 0 ? (
-                                <ModuleSkeleton variant="packages" />
+                                <GridCardsSkeleton count={8} label="Loading packages" />
                             ) : filteredPackages.length === 0 ? (
                                 <EmptyState
                                     title={search || selectedCategory !== "All" || selectedStatus !== "All"

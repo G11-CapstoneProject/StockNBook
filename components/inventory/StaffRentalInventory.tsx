@@ -8,6 +8,7 @@ import {
     PackageCheck, PackagePlus, PackageSearch, Search, Truck, X, ChevronLeft, ChevronRight, ChevronDown,
 } from "lucide-react";
 import { useStaffRentalInventory, type StaffRentalEquipment, type StaffRentalAllocation, type StaffRentalAction, type StaffRentalEquipmentSchedule, type StaffRentalEquipmentCalendar } from "@/hooks/useRentalInventory";
+import { KpiCardSkeleton, LinesSkeleton, SkeletonBlock } from "@/components/loading/ModuleSkeletons";
 
 const panel = "min-w-0 overflow-hidden rounded-2xl border border-[#E6DDF0] bg-white shadow-sm";
 const action = "inline-flex h-[40px] items-center justify-center gap-2 rounded-xl border border-[#E6DDF0] bg-white px-4 text-xs font-semibold text-[#2B174C] hover:bg-[#F7F1FF] disabled:opacity-50";
@@ -666,13 +667,13 @@ export default function StaffRentalInventory({branchName,section="inventory",que
                 amber:"bg-[#FFF7E9] text-[#B7832E]",
             };
             const iconTone=iconTones[c.tone];
-            return <section key={c.title} aria-busy={rental.loading} className="flex min-h-[108px] min-w-0 w-full items-center gap-3 rounded-[16px] border border-[#E6DDF0] bg-white px-3.5 py-3 text-left shadow-sm">
-                <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${rental.loading ? "animate-pulse bg-[#EEE8F3]" : iconTone}`} aria-hidden="true">{!rental.loading && c.icon}</span>
+            if(rental.loading) return <KpiCardSkeleton key={c.title} label={`Loading ${c.title}`}/>;
+            return <section key={c.title} className="flex min-h-[108px] min-w-0 w-full items-center gap-3 rounded-[16px] border border-[#E6DDF0] bg-white px-3.5 py-3 text-left shadow-sm">
+                <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${iconTone}`} aria-hidden="true">{c.icon}</span>
                 <span className="min-w-0 flex-1">
                     <span className="block text-[12px] font-semibold leading-4 text-[#25153D]">{c.title}</span>
-                    {rental.loading ? <span className="mt-1 block h-6 w-12 animate-pulse rounded bg-[#EEE8F3]"/> :
-                        <span className="mt-1 block break-words text-[24px] font-bold leading-none tabular-nums text-[#25153D]">{rental.connected ? c.num.toLocaleString("en-PH") : "—"}</span>}
-                    <span className="mt-1 block text-[11px] leading-4 text-[#806A8C]">{rental.loading || rental.connected ? c.caption : "Rental data unavailable"}</span>
+                    <span className="mt-1 block break-words text-[24px] font-bold leading-none tabular-nums text-[#25153D]">{rental.connected ? c.num.toLocaleString("en-PH") : "—"}</span>
+                    <span className="mt-1 block text-[11px] leading-4 text-[#806A8C]">{rental.connected ? c.caption : "Rental data unavailable"}</span>
                 </span>
             </section>;
         })}</div>}
@@ -1068,10 +1069,10 @@ export default function StaffRentalInventory({branchName,section="inventory",que
                         <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#7240CA]"/> Confirmed rental allocation</span>
                         <span>Click a date to view booking details below.</span>
                     </div>
-                    {calendarLoading&&<p role="status" className="mt-2 text-xs text-[#806A8C]">Loading marked dates...</p>}
+                    {calendarLoading&&<LinesSkeleton lines={1} label="Loading marked dates" className="mt-2 max-w-[220px]"/>}
                     {calendarError&&<p role="alert" className="mt-2 text-xs text-red-700">{calendarError}</p>}
                 </div>
-                {scheduleLoading&&<p role="status" className="text-sm text-[#86778F]">Loading booking details for the selected day...</p>}
+                {scheduleLoading&&<div role="status" className="grid grid-cols-2 gap-2 sm:grid-cols-3"><span className="sr-only">Loading booking details for the selected day</span>{[0,1,2,3,4,5].map(index=><div key={index} className="space-y-2 rounded-xl border border-[#E6DDF0] bg-[#FBF9FE] p-3"><SkeletonBlock className="h-2.5 w-20 max-w-full"/><SkeletonBlock className="h-5 w-10"/></div>)}</div>}
                 {scheduleError&&<p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">{scheduleError}</p>}
                 {schedule&&!scheduleLoading&&<>
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">

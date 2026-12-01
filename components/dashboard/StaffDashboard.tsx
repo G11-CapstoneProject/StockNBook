@@ -2,10 +2,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { AlertTriangle, Box, CalendarClock, ClipboardCheck, CornerUpLeft, RefreshCw, Wrench, PieChart, BarChart3, ShoppingCart, Package, ShieldCheck, CheckCircle2, Clock3 } from "lucide-react";
+import { AlertTriangle, Box, CalendarClock, ClipboardCheck, CornerUpLeft, Wrench, PieChart, BarChart3, ShoppingCart, Package, ShieldCheck, CheckCircle2, Clock3 } from "lucide-react";
+import { TableSkeleton } from "@/components/loading/ModuleSkeletons";
 
-type BookingCountStatus = "To Prepare" | "For Release" | "Checking Return";
-type TaskStatus = BookingCountStatus | "Expected Return";
+type TaskStatus = "To Prepare" | "For Release" | "Checking Return";
 type Task = {key:string; reference:string;customer:string;scheduledDate:string;status:TaskStatus};
 type Alert = {key:string;product:string;available:number;status:"Low Stock"|"Out of Stock"};
 type Repair = {key:string;equipmentNo:string;product:string;units:number;status:"Under Repair"};
@@ -15,10 +15,8 @@ type ConsumableHealth = {healthy:number;lowStock:number;outOfStock:number};
 type InventoryAlertSummary = {expiring:number;expired:number;lowStock:number;outOfStock:number;underRepair:number};
 type RentalHealth = {serviceable:number;underRepair:number;otherUnavailable?:number};
 type Summary = {success:true;access:Access;today:string;branchId:number;staffId:string;tasks:Task[]|null;alerts:Alert[]|null;repair:Repair[]|null;condition:RentalHealth|null;consumableHealth?:ConsumableHealth|null;inventoryAlertSummary?:InventoryAlertSummary|null;walkIn:Hour[]|null;errors:string[]};
-// Only these three task types are represented in the existing KPI cards and donut.
-const statuses:BookingCountStatus[]=["To Prepare","For Release","Checking Return"];
-const scheduleStatuses:TaskStatus[]=[...statuses,"Expected Return"];
-const statusColors:Record<TaskStatus,string>={"To Prepare":"#6C3AD6","For Release":"#25865B","Checking Return":"#2169CF","Expected Return":"#A66A00"};
+const statuses:TaskStatus[]=["To Prepare","For Release","Checking Return"];
+const statusColors:Record<TaskStatus,string>={"To Prepare":"#6C3AD6","For Release":"#25865B","Checking Return":"#2169CF"};
 const cardClass = "min-w-0 rounded-2xl border border-[#E7DFEC] bg-white shadow-sm";
 const headerClass = "flex min-h-[64px] min-w-0 items-center gap-2.5 px-4 py-3.5";
 const iconClass = "flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px]";
@@ -34,7 +32,6 @@ function PanelFooter({label,onClick}:{label:string;onClick?:()=>void}) {
 const fmtInt = (value: number) => value.toLocaleString("en-PH");
 function saved(key: string) { return typeof window === "undefined" ? "" : sessionStorage.getItem(key) || localStorage.getItem(key) || ""; }
 function manilaDay(value: Date): string { const parts = new Intl.DateTimeFormat("en-US", {timeZone:"Asia/Manila", year:"numeric", month:"2-digit", day:"2-digit"}).formatToParts(value); const part = (key: string) => parts.find(p=>p.type===key)?.value || ""; return `${part("year")}-${part("month")}-${part("day")}`; }
-function clock(value: Date) { return `${value.toLocaleDateString("en-US",{timeZone:"Asia/Manila",month:"long",day:"numeric",year:"numeric"})} | ${value.toLocaleTimeString("en-US",{timeZone:"Asia/Manila",hour:"numeric",minute:"2-digit",hour12:true}).toLowerCase()}`; }
 const metricColors = {
     violet: "bg-[#F3EBFF] text-[#6C3AD6]",
     green: "bg-[#EAF7F0] text-[#25865B]",
@@ -45,7 +42,7 @@ const metricColors = {
 const kpiCardClass = "flex min-h-[108px] min-w-0 w-full items-center gap-3 rounded-[16px] border border-[#E6DDF0] bg-white px-3.5 py-3 text-left shadow-sm";
 function Metric({label,value,helper,icon,tone,onClick,loading}:{label:string;value:number|null;helper:string;icon:ReactNode;tone:keyof typeof metricColors;onClick?:()=>void;loading:boolean}) {
     const contents = <>
-        <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${loading ? "animate-pulse bg-[#EEE8F3]" : metricColors[tone]}`} aria-hidden="true">{!loading && icon}</span>
+        <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl [&_svg]:h-5 [&_svg]:w-5 ${loading ? "animate-pulse bg-[#EEE8F3]" : metricColors[tone]}`} aria-hidden="true">{!loading && icon}</span>
         <span className="min-w-0 flex-1">
             <span className="block text-[12px] font-semibold leading-4 text-[#25153D]">{label}</span>
             {loading ? <span className="mt-1 block h-6 w-12 animate-pulse rounded bg-[#EEE8F3]"/> : <span className="mt-1 block break-words text-[24px] font-bold leading-none tabular-nums text-[#25153D]">{value===null ? "—" : fmtInt(value)}</span>}
@@ -56,7 +53,7 @@ function Metric({label,value,helper,icon,tone,onClick,loading}:{label:string;val
 }
 
 function Status({value}:{value:TaskStatus|Alert['status']|Repair['status']}) {
-    return <span className="font-semibold" style={{color:scheduleStatuses.includes(value as TaskStatus)?statusColors[value as TaskStatus]:value==='Out of Stock'?'#D52B2B':'#A66A00'}}>{value}</span>;
+    return <span className="font-semibold" style={{color:statuses.includes(value as TaskStatus)?statusColors[value as TaskStatus]:value==='Out of Stock'?'#D52B2B':'#A66A00'}}>{value}</span>;
 }
 function Title({title,description,icon,tone,action}:{title:string;description:string;icon:ReactNode;tone:string;action?:ReactNode}) {
     return <div className={`${headerClass} flex-wrap justify-between`}><div className="flex min-w-0 flex-1 items-center gap-2.5"><span className={`${iconClass} ${tone}`} aria-hidden="true">{icon}</span><div className="min-w-0"><h2 className="break-words text-[15px] font-bold leading-5 text-[#1A1220]">{title}</h2><p className="mt-0.5 text-[11px] leading-4 text-[#86778F]">{description}</p></div></div>{action}</div>;
@@ -216,7 +213,7 @@ export default function StaffDashboard() {
     const openRental=()=>router.push('/inventory?tab=rental');
     const openPOS=()=>router.push('/pos');
     const metrics:ReactNode[]=[];
-    if(B){metrics.push(...counts.map((s,i)=><Metric key={s.label} label={s.label==='Checking Return'?'Checking Returns':s.label} value={data?.tasks===null?null:s.value} helper={['Due within two days or outstanding','Ready for pickup or delivery','Returned items awaiting inspection'][i]} icon={[<ClipboardCheck key="p" size={23}/>,<Box key="r" size={23}/>,<CornerUpLeft key="e" size={23}/>][i]} tone={(['violet','green','blue'] as const)[i]} loading={false} onClick={openBookings}/>));}
+    if(B){metrics.push(...counts.map((s,i)=><Metric key={s.label} label={s.label==='Checking Return'?'Checking Returns':s.label} value={data?.tasks===null?null:s.value} helper={['Due within two days or outstanding','Inspect Product Return','Inspect Product Return'][i]} icon={[<ClipboardCheck key="p" size={23}/>,<Box key="r" size={23}/>,<CornerUpLeft key="e" size={23}/>][i]} tone={(['violet','green','blue'] as const)[i]} loading={false} onClick={openBookings}/>));}
     if(I){
         if(!B&&!P)metrics.push(<Metric key="healthy" label="Healthy Stock" value={consumable?.healthy??null} helper="Stock records above alert level" icon={<CheckCircle2 size={23}/>} tone="green" loading={false} onClick={openInventory}/>);
         metrics.push(<Metric key="stock" label="Stock Alerts" value={data?.alerts===null?null:alerts.length} helper="Low or out-of-stock items" icon={<AlertTriangle size={23}/>} tone="orange" loading={false} onClick={openInventory}/>);
@@ -229,13 +226,13 @@ export default function StaffDashboard() {
         if(!I)metrics.push(<Metric key="hours" label="Active Sales Hours" value={hours?hours.filter(h=>h.transactions>0).length:null} helper="Hours with completed transactions today" icon={<Clock3 size={23}/>} tone="teal" loading={false} onClick={openPOS}/>);
     }
     const filtered=filter==='All Statuses'?tasks:tasks.filter(t=>t.status===filter);
-    return <div className="flex min-h-dvh min-w-0 flex-col"><header className="sticky top-0 z-20 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 font-sans backdrop-blur"><div className="flex flex-wrap items-center justify-between gap-3 px-6 py-3"><div className="min-w-0"><h1 className="text-[25px] font-bold text-[#1A1220]">Staff Dashboard</h1><p className="mt-0.5 text-xs text-[#766983]">Daily operations overview for {user?.branch_name||'Assigned Branch'}.</p></div><div className="flex flex-wrap items-center gap-2.5"><time className="inline-flex h-[42px] items-center rounded-xl border border-[#E6DDF0] bg-white px-3.5 text-sm font-semibold text-[#2B174C] shadow-sm">{ready?clock(now):'Loading date...'}</time><button type="button" onClick={()=>void load()} disabled={!userReady||refreshing} className="inline-flex h-[42px] items-center gap-2 rounded-xl bg-[#2B174C] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1B0D31] disabled:opacity-60"><RefreshCw size={16} className={refreshing?'animate-spin':''}/>{refreshing?'Refreshing...':'Refresh'}</button></div></div></header>
-        <main className="flex min-w-0 flex-1 flex-col gap-3 px-5 py-5 font-sans" aria-busy={refreshing||(!data&&!error&&userReady)}>
-            {error?<p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">{error}</p>:!data?<div className={`${cardClass} p-8 text-center text-xs text-[#86778F]`}>{ready&&!userLoading&&!userReady?'Unable to verify your staff account. Please sign in again.':'Loading authorized operational tasks...'}</div>:<>
+    return <div className="flex min-h-dvh min-w-0 flex-col"><header className="sticky top-0 z-20 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 font-sans backdrop-blur"><div className="flex min-h-[72px] flex-wrap items-center justify-between gap-x-4 gap-y-3 px-6 py-3"><div className="min-w-0"><h1 className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-[#1A1220] sm:text-[25px]">Staff Dashboard</h1><p className="mt-1 text-sm leading-5 text-[#7A6A84]">Daily operations overview for {user?.branch_name||'Assigned Branch'}.</p></div></div></header>
+        <main className="flex min-w-0 flex-1 flex-col gap-3 px-6 py-5 font-sans" aria-busy={refreshing||(!data&&!error&&userReady)}>
+            {error?<p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">{error}</p>:!data?(ready&&!userLoading&&!userReady?<div className={`${cardClass} p-8 text-center text-xs text-[#86778F]`}>Unable to verify your staff account. Please sign in again.</div>:<div className="grid grid-cols-1 gap-3 xl:grid-cols-2"><TableSkeleton rows={5} columns={4} label="Loading authorized operational tasks"/><TableSkeleton rows={5} columns={4} label="Loading authorized operational tasks"/></div>):<>
                 {data.errors.length>0&&<p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">{data.errors.join(' ')}</p>}
                 {!metrics.length?<div className={`${cardClass} flex min-h-[180px] flex-col items-center justify-center gap-3 p-6 text-center`}><span className={`${iconClass} bg-[#F3EBFF] text-[#6C3AD6]`}><ShieldCheck size={20}/></span><h2 className="text-sm font-semibold text-[#25153D]">No assigned operational tasks.</h2></div>:<div className={`grid shrink-0 grid-cols-1 gap-3 sm:grid-cols-2 ${metrics.length===3?'xl:grid-cols-3':metrics.length===4?'xl:grid-cols-4':''}`}>{metrics}</div>}
                 {B&&<div className={`grid min-w-0 grid-cols-1 items-stretch gap-3 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] ${!I?'xl:flex-1 xl:min-h-[360px]':''}`}>
-                    <TablePanel title="Booking Task Schedule" description="Booking activities requiring staff attention." icon={<CalendarClock size={18}/>} tone="bg-[#F3EBFF] text-[#6C3AD6]" headers={['Booking No.','Customer','Scheduled Date','Status']} rows={filtered.map(t=>({key:t.key,cells:[t.reference,t.customer,scheduledDateLabel(t.scheduledDate,today),<Status value={t.status}/>]}))} empty={filter==='All Statuses'?'No outstanding booking tasks.':'No tasks match this status.'} unavailable={data.tasks===null} action={<select aria-label="Filter booking tasks" value={filter} onChange={e=>setFilter(e.target.value as typeof filter)} className="h-9 max-w-full rounded-xl border border-[#E3D8EA] bg-white px-2 text-[11px] font-semibold text-[#2B174C] outline-none focus:ring-2 focus:ring-[#7651BA]"><option>All Statuses</option>{scheduleStatuses.map(s=><option key={s}>{s}</option>)}</select>} footer={{label:'View Bookings',onClick:()=>router.push('/bookings')}}/>
+                    <TablePanel title="Booking Task Schedule" description="Booking activities requiring staff attention." icon={<CalendarClock size={18}/>} tone="bg-[#F3EBFF] text-[#6C3AD6]" headers={['Booking No.','Customer','Scheduled Date','Status']} rows={filtered.map(t=>({key:t.key,cells:[t.reference,t.customer,scheduledDateLabel(t.scheduledDate,today),<Status value={t.status}/>]}))} empty={filter==='All Statuses'?'No outstanding booking tasks.':'No tasks match this status.'} unavailable={data.tasks===null} action={<select aria-label="Filter booking tasks" value={filter} onChange={e=>setFilter(e.target.value as typeof filter)} className="h-9 max-w-full rounded-xl border border-[#E3D8EA] bg-white px-2 text-[11px] font-semibold text-[#2B174C] outline-none focus:ring-2 focus:ring-[#7651BA]"><option>All Statuses</option>{statuses.map(s=><option key={s}>{s}</option>)}</select>} footer={{label:'View Bookings',onClick:()=>router.push('/bookings')}}/>
                     <Donut title="Booking Status" description="Overview of current booking tasks." icon={<PieChart size={18}/>} tone="bg-[#ECEEFF] text-[#4F57C5]" slices={counts} unavailable={data.tasks===null} selected={filter} onSelect={label=>setFilter(previous=>previous===label?'All Statuses':label as TaskStatus)}/>
                 </div>}
                 {I&&(!B ? <div className="grid min-w-0 grid-cols-1 items-stretch gap-3 lg:grid-cols-2">

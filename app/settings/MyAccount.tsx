@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useId, type FormEvent, type InputHTMLAttributes } from "react";
 import { UserRound, ShieldCheck, Mail, Eye, EyeOff, Lock, Pencil, ChevronRight, CheckCircle2, AlertCircle } from "lucide-react";
+import { SkeletonBlock } from "@/components/loading/ModuleSkeletons";
 
 type Profile = { full_name: string; email: string; phone?: string; role: string };
 // Same rule as the auth Lambda: 09XXXXXXXXX, +63 9XX..., spaces and dashes are fine.
@@ -112,7 +113,14 @@ export default function MyAccount({ onNameChanged }: { onNameChanged: () => Prom
         const data = await account("self_account_password",{current_password:current,new_password:password,confirm_password:confirm});
         if(data.sign_in_required) signOut();
     }); }
-    if(loading) return <p role="status" className="text-sm text-[#7A6A84]">Loading account information...</p>;
+    if(loading) return <div role="status" className="flex w-full flex-col gap-3">
+        <span className="sr-only">Loading account information</span>
+        {[0, 1, 2].map(index => <section key={index} className={panel} aria-hidden="true">
+            <div className="flex items-center gap-2"><SkeletonBlock className="h-8 w-8 shrink-0 rounded-lg" /><SkeletonBlock className="h-4 w-40" /></div>
+            <SkeletonBlock className="h-3 w-3/4" />
+            <div className="grid gap-2 border-t border-[#EFE8F4] pt-2 sm:grid-cols-3"><SkeletonBlock className="h-9 w-full" /><SkeletonBlock className="h-9 w-full" /><SkeletonBlock className="h-9 w-full" /></div>
+        </section>)}
+    </div>;
     if(!profile) return <section className={panel}>{message("load")}<button type="button" className={button} onClick={()=>{ setLoading(true); setReload(v=>v+1); }}>Retry</button></section>;
     const phoneInvalid = phone.trim() !== "" && !normalizeMobile(phone);
     const phoneMissing = phone.trim() === "" && !!profile.phone;

@@ -1,4 +1,7 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500&display=swap");
+/* DM Sans is the StockNBook interface font. Load the full 400–700 weight range so
+   semibold (600) and bold (700) text renders with real font weights instead of
+   browser-synthesized bold. */
+@import url("https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400..700&display=swap");
 @import "tailwindcss";
 
 :root {
@@ -26,18 +29,54 @@ body {
   font-family: "DM Sans", Arial, Helvetica, sans-serif;
 }
 
-/* StockNBook responsive workspace. This only applies where the authenticated
-   business/admin sidebar is present; public booking/landing pages are untouched. */
+/* StockNBook responsive workspace. These rules only apply where the
+   authenticated business/admin sidebar is present; public booking/landing pages
+   are untouched.
+
+   Application shell: every module renders
+     <div class="flex ..."> <Sidebar /> <main or div (content)> ... </div>
+   The sidebar component outputs its <aside> last, so the module's content area
+   is the element directly after it ([data-...-sidebar] + main/div). */
+
+/* Desktop and laptop (>= 1024px): the shell is fixed to the viewport height.
+   The sidebar stays in place at full height and only the content area scrolls,
+   so long modules never move, resize, or cut off the sidebar. */
+@media (min-width: 1024px) {
+  :has(> [data-stocknbook-sidebar]),
+  :has(> [data-stocknbook-admin-sidebar]) {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  [data-stocknbook-sidebar] + :is(main, div),
+  [data-stocknbook-admin-sidebar] + :is(main, div) {
+    height: 100vh;
+    height: 100dvh;
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
+}
+
 @media (max-width: 1023px) {
-  [data-stocknbook-sidebar] ~ :is(main, div),
-  [data-stocknbook-admin-sidebar] ~ :is(main, div) {
+  /* Phones and tablets keep normal page scrolling under the fixed top bar.
+     Only the content area is offset (not toasts or dialogs placed after it). */
+  [data-stocknbook-sidebar] + :is(main, div),
+  [data-stocknbook-admin-sidebar] + :is(main, div) {
     min-width: 0;
     padding-top: 3.5rem; /* fixed mobile navigation bar */
   }
 
+  /* On phones and tablets the fixed navigation bar already stays on screen.
+     Module page headers scroll with the page instead of sticking below it, so
+     they never leave an empty gap above the title or cover the first cards. */
   [data-stocknbook-sidebar] ~ :is(main, div) header.sticky,
   [data-stocknbook-admin-sidebar] ~ :is(main, div) header.sticky {
-    top: 3.5rem;
+    position: relative;
+    top: auto;
   }
 }
 
@@ -58,8 +97,15 @@ body {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  /* Scroll the immediate table wrapper, not the table itself, to preserve
-     native column sizing, sticky headings, and large minimum table widths. */
+  [data-stocknbook-sidebar] ~ :is(main, div) :is(input, textarea, select),
+  [data-stocknbook-admin-sidebar] ~ :is(main, div) :is(input, textarea, select) {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 767px) {
+  /* Scroll the immediate table wrapper, not the page, to preserve native column
+     sizing, sticky headings, and large minimum table widths. */
   [data-stocknbook-sidebar] ~ :is(main, div) :is(div, section):has(> table),
   [data-stocknbook-admin-sidebar] ~ :is(main, div) :is(div, section):has(> table) {
     min-width: 0;
@@ -69,23 +115,66 @@ body {
     -webkit-overflow-scrolling: touch;
   }
 
-  [data-stocknbook-sidebar] ~ :is(main, div) :is(input, textarea, select),
-  [data-stocknbook-admin-sidebar] ~ :is(main, div) :is(input, textarea, select) {
-    max-width: 100%;
+  /* Tables that were sized to fit a desktop card would otherwise be crushed
+     into unreadable one-word columns on phones. Give them a readable minimum
+     width based on their column count; the wrapper above scrolls horizontally.
+     Tables that already declare their own min-w-[...] keep it. */
+  [data-stocknbook-sidebar] ~ :is(main, div) table:not([class*="min-w-["]):has(> thead > tr > :nth-child(4)),
+  [data-stocknbook-admin-sidebar] ~ :is(main, div) table:not([class*="min-w-["]):has(> thead > tr > :nth-child(4)) {
+    min-width: 36rem;
+  }
+
+  [data-stocknbook-sidebar] ~ :is(main, div) table:not([class*="min-w-["]):has(> thead > tr > :nth-child(6)),
+  [data-stocknbook-admin-sidebar] ~ :is(main, div) table:not([class*="min-w-["]):has(> thead > tr > :nth-child(6)) {
+    min-width: 46rem;
+  }
+
+  [data-stocknbook-sidebar] ~ :is(main, div) table:not([class*="min-w-["]):has(> thead > tr > :nth-child(8)),
+  [data-stocknbook-admin-sidebar] ~ :is(main, div) table:not([class*="min-w-["]):has(> thead > tr > :nth-child(8)) {
+    min-width: 56rem;
   }
 }
 
-/* Responsive overlays and non-dashboard tables; no data/action code changes. */
-@media (max-width: 639px) {
+/* Consistent table column headings across every module and role. */
+[data-stocknbook-sidebar] ~ :is(main, div) thead th,
+[data-stocknbook-admin-sidebar] ~ :is(main, div) thead th {
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #806a8c;
+}
+
+/* Responsive overlays: on phones (and short landscape screens) a dialog that is
+   taller than the screen scrolls inside its backdrop. "safe center" keeps the
+   dialog centred when it fits, and starts it at the top when it does not, so
+   its header, close button and confirmation buttons can always be reached. */
+@media (max-width: 639px), (max-height: 600px) {
   [data-stocknbook-sidebar] ~ :is(main, div) .fixed.inset-0,
   [data-stocknbook-admin-sidebar] ~ :is(main, div) .fixed.inset-0 {
     max-height: 100dvh;
     overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
+  [data-stocknbook-sidebar] ~ :is(main, div) .fixed.inset-0.items-center,
+  [data-stocknbook-admin-sidebar] ~ :is(main, div) .fixed.inset-0.items-center {
+    align-items: safe center;
+  }
+}
+
+@media (max-width: 639px) {
   [data-stocknbook-sidebar] ~ :is(main, div) .sticky.top-0,
   [data-stocknbook-admin-sidebar] ~ :is(main, div) .sticky.top-0 {
     scroll-margin-top: 3.5rem;
+  }
+}
+
+/* Skeleton loading placeholders do not animate for people who prefer reduced motion. */
+@media (prefers-reduced-motion: reduce) {
+  .animate-pulse {
+    animation: none;
   }
 }
 

@@ -3,10 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 import {
     CalendarDays,
-    RefreshCw,
     Search,
 } from "lucide-react";
-import { ModuleSkeleton } from "@/components/loading/ModuleSkeletons";
+import { ModuleSkeleton, ListSkeleton } from "@/components/loading/ModuleSkeletons";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import StaffBookingQueue from "./StaffBookingQueue";
 import {
@@ -52,24 +51,6 @@ type CancelUsedItem = {
     used_quantity: number;
 };
 
-function formatCurrentDateTime(value: Date) {
-    const dateLabel = value.toLocaleDateString("en-US", {
-        month: "long",
-        day: "numeric",
-        year: "numeric",
-    });
-
-    const timeLabel = value
-        .toLocaleTimeString("en-US", {
-            hour: "numeric",
-            minute: "2-digit",
-            hour12: true,
-        })
-        .toLowerCase();
-
-    return `${dateLabel} | ${timeLabel}`;
-}
-
 
 export default function StaffBookings() {
     const [bookings, setBookings] = useState<Booking[]>([]);
@@ -83,7 +64,6 @@ export default function StaffBookings() {
     const [calendarOpen, setCalendarOpen] = useState(false);
     const [priceModal, setPriceModal] = useState<Booking | null>(null);
     const [calendarMonth, setCalendarMonth] = useState(() => new Date());
-    const [currentDateTime, setCurrentDateTime] = useState<Date | null>(null);
     const [cancelModal, setCancelModal] = useState<Booking | null>(null);
     const [cancelItems, setCancelItems] = useState<BookingInventoryItem[]>([]);
     const [cancelUsedQty, setCancelUsedQty] = useState<Record<number, number>>({});
@@ -96,7 +76,7 @@ export default function StaffBookings() {
     const { user: currentUser } = useCurrentUser();
     const inventoryPermission = currentUser?.permissions?.inventory_access ?? currentUser?.permissions?.inventory;
     const canSeeOperationsQueues = ["true", "full", "view", "view_only", "viewOnly"].includes(String(inventoryPermission));
-    const [queueRefreshKey, setQueueRefreshKey] = useState(0);
+    const [queueRefreshKey] = useState(0);
 
     const canView = access === "view" || access === "standard" || access === "full";
     // A Staff "full" legacy flag does not grant Manager price/cancellation controls.
@@ -228,17 +208,6 @@ export default function StaffBookings() {
         };
     }, []);
 
-
-    useEffect(() => {
-        const updateDateTime = () => setCurrentDateTime(new Date());
-
-        updateDateTime();
-        const timer = window.setInterval(updateDateTime, 30_000);
-
-        return () => {
-            window.clearInterval(timer);
-        };
-    }, []);
 
     async function updateStatus(
         id: number,
@@ -713,56 +682,22 @@ export default function StaffBookings() {
     return (
         <>
             <header className="sticky top-0 z-20 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 font-sans backdrop-blur">
-                <div className="flex min-h-[72px] flex-wrap items-center justify-between gap-4 px-6 py-3">
-                    <div className="flex min-w-0 flex-wrap items-center gap-3">
-                        <h1 className="text-[25px] font-bold text-[#1A1220]">
-                            Bookings
-                        </h1>
-
-                        <span
-                            title={branchName}
-                            className="max-w-[220px] truncate rounded-lg bg-[#EFE8F8] px-3.5 py-1.5 text-sm font-medium text-[#4E2C66]"
-                        >
-                            {branchName}
-                        </span>
-
-                        {canView && !canSeeOperationsQueues && (
-                            <span className="rounded-lg border border-[#E6DDF0] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#5F4E75]">
-                                View only
-                            </span>
-                        )}
-                    </div>
-
-                    <div className="flex items-center gap-2.5">
-                        <span className="inline-flex h-[42px] items-center whitespace-nowrap rounded-xl border border-[#E6DDF0] bg-white px-3.5 text-sm font-semibold text-[#2B174C] shadow-sm">
-                            {currentDateTime
-                                ? formatCurrentDateTime(currentDateTime)
-                                : "Loading date..."}
-                        </span>
-
-                        <button
-                            onClick={() => {
-                                void loadBookings();
-                                // Remount the relocated queues so they reload as well.
-                                setQueueRefreshKey((key) => key + 1);
-                            }}
-                            disabled={loading}
-                            aria-label="Refresh bookings"
-                            title="Refresh bookings"
-                            className="inline-flex h-[42px] items-center gap-2 rounded-xl bg-[#2B174C] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1B0D31] disabled:cursor-not-allowed disabled:opacity-60"
-                            type="button"
-                        >
-                            <RefreshCw
-                                size={16}
-                                className={loading ? "animate-spin" : ""}
-                            />
-                            Refresh
-                        </button>
+                <div className="flex min-h-[72px] flex-wrap items-center justify-between gap-x-4 gap-y-3 px-6 py-3">
+                    <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                            <h1 className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-[#1A1220] sm:text-[25px]">Bookings</h1>
+                            <span title={branchName} className="inline-block max-w-full truncate rounded-lg border border-[#E2D6F3] bg-[#F7F1FF] px-3 py-1 align-middle text-sm font-medium text-[#5A35A5]">{branchName}</span>
+                            {canView && !canSeeOperationsQueues && (
+                                <span className="inline-block rounded-lg border border-[#E6DDF0] bg-white px-3 py-1 align-middle text-xs font-semibold text-[#5F4E75]">
+                        View only
+                    </span>
+                            )}
+                        </div>
                     </div>
                 </div>
             </header>
 
-            <section className="px-6 py-4">
+            <section className="px-6 py-5">
                 {actionMessage && (
                     <div role="status" className="mb-3 rounded-xl border border-[#D8CBE7] bg-[#F7F1FF] p-3 text-sm text-[#2B174C]">
                         {actionMessage}
@@ -1044,9 +979,7 @@ function CancelInventoryModal({
 
                 <div className="max-h-[58vh] overflow-y-auto px-5 py-4">
                     {loading ? (
-                        <div className="rounded-xl border border-[#E6DDF0] bg-[#FFFDF8] px-4 py-8 text-center text-sm text-[#806A8C]">
-                            Loading booking items...
-                        </div>
+                        <ListSkeleton rows={3} label="Loading booking items"/>
                     ) : !hasReservedItems ? (
                         <div className="rounded-xl border border-[#F4D79A] bg-[#FFF8E8] px-4 py-4 text-sm text-[#8A5A00]">
                             No reserved inventory was found for this booking. Cancelling will only update the booking status.

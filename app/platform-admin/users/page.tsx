@@ -20,6 +20,7 @@ import {
     TrendingUp,
     X,
 } from "lucide-react";
+import { SkeletonBlock, TableSkeleton } from "@/components/loading/ModuleSkeletons";
 
 type StoreStatus = "ACTIVE" | "EXPIRING" | "EXPIRED" | "CANCELLED";
 
@@ -216,7 +217,7 @@ export default function UsersPage() {
                     )}
 
                     <div className="flex flex-wrap items-center gap-3">
-                        <div className="min-w-0 flex-1">
+                        <div className="min-w-0 flex-[1_1_240px]">
                             <SearchInput
                                 value={query}
                                 onChange={setQuery}
@@ -237,15 +238,13 @@ export default function UsersPage() {
                         />
 
                         <div className="ml-auto inline-flex items-center gap-2 text-[11px]">
-                            <span className="font-semibold text-[#6D35D4]">{storeCountLabel}</span>
+                            {loading ? <SkeletonBlock className="h-3 w-14" /> : <span className="font-semibold text-[#6D35D4]">{storeCountLabel}</span>}
                         </div>
                     </div>
 
                     <Card className="mt-4 overflow-visible p-0">
                         {loading ? (
-                            <div className="px-6 py-14 text-center text-xs text-[#B0A2BE]">
-                                Loading stores...
-                            </div>
+                            <TableSkeleton bare rows={6} columns={6} label="Loading stores" />
                         ) : stores.length === 0 ? (
                             <div className="px-6 py-14 text-center text-xs text-[#B0A2BE]">
                                 No stores match these filters.

@@ -830,6 +830,8 @@ function hashOtp(otp) {
 
 // Authentication controls use the existing account and OTP tables only.
 const AUTH_INVALID = "Invalid email or password.";
+// Shown only after the submitted password has been verified for a deactivated Branch Manager or Staff account.
+const ACCOUNT_DEACTIVATED_MESSAGE = "Your account has been deactivated. Please contact your administrator to restore access.";
 const DUMMY_PASSWORD_HASH = "$2a$10$C6UzMDM.H6dfI/f/IKcEe.5A7Z2O1qsOPzs6swBN9Gh.LzZun5EMG";
 const OTP_MAX_ATTEMPTS = 5;
 const OTP_RESEND_SECONDS = 60;
@@ -982,7 +984,14 @@ async function authenticateAccount(connection, table, email, password, detailedL
         securityEvent("login_blocked", fields);
         throw accountLockedError(account, table, account.lockout_count, Math.max(1, Number(account.lock_retry_seconds) || 1));
     }
-    if (String(account.status).trim().toLowerCase() !== "active" || !account.password_hash) {
+    // Branch Manager and Staff accounts deactivated by the owner/manager (status "inactive")
+    // still go through the normal password check and failed-attempt lockout below, so the
+    // deactivation notice is revealed only to someone who submitted the correct password.
+    const deactivatedEmployee = table === "users" &&
+        String(account.status).trim().toLowerCase() === "inactive" &&
+        ["manager", "staff"].includes(String(account.role).trim().toLowerCase()) &&
+        Boolean(account.password_hash);
+    if ((String(account.status).trim().toLowerCase() !== "active" && !deactivatedEmployee) || !account.password_hash) {
         await bcrypt.compare(String(password), DUMMY_PASSWORD_HASH);
         securityEvent("login_blocked_inactive", fields);
         throw securityError(401, AUTH_INVALID, "AUTH_FAILED");
@@ -1010,9 +1019,16 @@ async function authenticateAccount(connection, table, email, password, detailedL
             }
             throw accountLockedError(account, table, nextLockouts, minutes * 60);
         }
-        throw detailedLoginErrors
+        // A deactivated account keeps the existing generic invalid-credentials message.
+        throw detailedLoginErrors && !deactivatedEmployee
             ? securityError(401, "Invalid password. Please try again.", "INVALID_PASSWORD")
             : securityError(401, AUTH_INVALID, "AUTH_FAILED");
+    }
+    if (deactivatedEmployee) {
+        // Correct password, but the account is deactivated: no token is issued and the
+        // failed-attempt counters are left unchanged (this is not a successful login).
+        securityEvent("login_blocked_inactive", { ...fields, outcome: "deactivated_valid_credentials" });
+        throw securityError(403, ACCOUNT_DEACTIVATED_MESSAGE, "ACCOUNT_DEACTIVATED");
     }
     await connection.execute(`UPDATE ${table} SET failed_login_attempts = 0, first_failed_login_at = NULL, locked_until = NULL${table === "users" ? ", last_login_at = UTC_TIMESTAMP()" : ""} WHERE id = ?`, [account.id]);
     securityEvent("login_succeeded", fields);
@@ -9105,7 +9121,11 @@ module.exports.handler = async (event) => {
     } catch (err) {
         const securityAction = String(action).startsWith("self_account_") || /^(login|platform_admin_login|request_password_reset|verify_password_reset_otp|reset_password|send_signup_otp|verify_signup_otp|update_store_profile|send_manager_invite_otp|verify_manager_invite_otp|send_staff_invite_otp|verify_staff_invite_otp|send_payment_otp|verify_payment_otp|submit_subscription_payment|request_manager_email_change|confirm_manager_email_change)$/.test(String(action));
         if (!securityAction) {
-            console.error("[stocknbook-auth] Error:", { action, message: err?.message, code: err?.code, stack: err?.stack });
+            // Expected rejections (4xx), such as an expired or revoked session for a deactivated
+            // account, are still answered with the same status and message. They are not server
+            // faults, so only unexpected server errors (5xx) print the error and stack trace.
+            if (!err?.statusCode || Number(err.statusCode) >= 500)
+                console.error("[stocknbook-auth] Error:", { action, message: err?.message, code: err?.code, stack: err?.stack });
             return { statusCode: Number(err?.statusCode) || 500, headers, body: JSON.stringify({ error: err?.message || "Internal server error", code: err?.code || "UNKNOWN_ERROR" }) };
         }
         if (!err?.statusCode || Number(err.statusCode) >= 500)

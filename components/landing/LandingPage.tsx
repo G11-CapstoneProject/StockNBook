@@ -46,6 +46,7 @@ import {
 
 
 import AuthModal from "./AuthModal";
+import { SkeletonBlock } from "@/components/loading/ModuleSkeletons";
 import { PolicyAccessLinks } from "@/components/landing/AuthModal";
 
 
@@ -3072,8 +3073,21 @@ function PricingSection({
                 </p>
 
                 {loading ? (
-                    <div className="mt-12 rounded-2xl border border-[#E7E0ED] bg-white px-6 py-16 text-center text-sm text-[#7A6E88]">
-                        Loading current plans...
+                    <div role="status" className="mt-12 grid items-stretch gap-6 lg:grid-cols-3">
+                        <span className="sr-only">Loading current plans</span>
+                        {[0, 1, 2].map((index) => (
+                            <div key={index} aria-hidden="true" className="space-y-4 rounded-2xl border border-[#E7E0ED] bg-white p-6">
+                                <SkeletonBlock className="h-5 w-28" />
+                                <SkeletonBlock className="h-9 w-36" />
+                                <SkeletonBlock className="h-3 w-full" />
+                                <div className="space-y-3 pt-2">
+                                    {[0, 1, 2, 3, 4].map((line) => (
+                                        <SkeletonBlock key={line} className="h-3 w-4/5" />
+                                    ))}
+                                </div>
+                                <SkeletonBlock className="mt-6 h-11 w-full rounded-xl" />
+                            </div>
+                        ))}
                     </div>
                 ) : error ? (
                     <div className="mt-12 rounded-2xl border border-[#F0B9B9] bg-[#FFF0F0] px-6 py-10 text-center">

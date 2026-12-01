@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Lora } from "next/font/google";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -121,6 +121,31 @@ export default function PlatformAdminSidebar({ onOpenSettings }: SidebarProps) {
         };
     }, [mobileMenuOpen]);
 
+    // Logout asks for confirmation first, so a stray click cannot end the session.
+    const [confirmLogout, setConfirmLogout] = useState(false);
+    const [loggingOut, setLoggingOut] = useState(false);
+    const logoutButtonRef = useRef<HTMLButtonElement>(null);
+    const cancelLogoutRef = useRef<HTMLButtonElement>(null);
+
+    const closeLogoutDialog = () => {
+        if (loggingOut) return;
+        setConfirmLogout(false);
+        logoutButtonRef.current?.focus();
+    };
+
+    useEffect(() => {
+        if (!confirmLogout) return;
+        cancelLogoutRef.current?.focus();
+        const onEscape = (event: KeyboardEvent) => {
+            if (event.key === "Escape" && !loggingOut) {
+                setConfirmLogout(false);
+                logoutButtonRef.current?.focus();
+            }
+        };
+        window.addEventListener("keydown", onEscape);
+        return () => window.removeEventListener("keydown", onEscape);
+    }, [confirmLogout, loggingOut]);
+
     async function handleLogout() {
         try {
             const response = await fetch("/api/auth", {
@@ -162,6 +187,16 @@ export default function PlatformAdminSidebar({ onOpenSettings }: SidebarProps) {
         window.location.replace("/");
     }
 
+    async function confirmAndLogout() {
+        setLoggingOut(true);
+        try {
+            await handleLogout();
+        } finally {
+            // Only reached on screen when logout failed; the dialog stays open to retry or cancel.
+            setLoggingOut(false);
+        }
+    }
+
     const overviewItems: AdminNavItem[] = [
         {
             label: "Dashboard",
@@ -195,7 +230,7 @@ export default function PlatformAdminSidebar({ onOpenSettings }: SidebarProps) {
                 >
                     <Menu size={21}/>
                 </button>
-                <span className="min-w-0 truncate text-sm font-bold">Stock<span className="text-[#E2A61A]">N</span>Book · Admin</span>
+                <span className={`${lora.className} min-w-0 truncate text-[16px] font-bold tracking-[-0.045em]`}>Stock<span className="text-[#E2A61A]">N</span>Book · Admin</span>
             </header>
             {mobileMenuOpen && (
                 <button
@@ -205,11 +240,74 @@ export default function PlatformAdminSidebar({ onOpenSettings }: SidebarProps) {
                     className="fixed inset-0 z-[30] bg-[#140B24]/65 lg:hidden"
                 />
             )}
+            {/* Logout confirmation. Kept before the <aside> so the sidebar stays
+                directly next to the page content (layout rule in globals.css). */}
+            {confirmLogout && (
+                <div
+                    className="fixed inset-0 z-[70] flex items-center justify-center bg-black/45 p-4 font-sans"
+                    onMouseDown={(event) => {
+                        if (event.target === event.currentTarget) closeLogoutDialog();
+                    }}
+                >
+                    <div
+                        role="alertdialog"
+                        aria-modal="true"
+                        aria-labelledby="admin-logout-dialog-title"
+                        aria-describedby="admin-logout-dialog-message"
+                        className="w-full max-w-md rounded-[20px] border border-[#E6DDF0] bg-white p-6 text-left shadow-2xl"
+                    >
+                        <div className="flex items-start justify-between gap-4">
+                            <div className="flex min-w-0 items-start gap-3">
+                                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#F3EBFF] text-[#6C3AD6]">
+                                    <LogOut size={20}/>
+                                </span>
+                                <div className="min-w-0">
+                                    <h2 id="admin-logout-dialog-title" className="text-lg font-bold text-[#1A1220]">
+                                        Log out of StockNBook?
+                                    </h2>
+                                    <p id="admin-logout-dialog-message" className="mt-2 text-sm leading-6 text-[#7A6A84]">
+                                        Are you sure you want to log out of the administrator console? You will need to sign in again to access it.
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                aria-label="Close"
+                                disabled={loggingOut}
+                                onClick={closeLogoutDialog}
+                                className="shrink-0 rounded-lg p-1 text-[#7A6A84] hover:bg-[#F7F1FF] disabled:opacity-50"
+                            >
+                                <X size={18}/>
+                            </button>
+                        </div>
+                        <div className="mt-6 flex justify-end gap-2">
+                            <button
+                                ref={cancelLogoutRef}
+                                type="button"
+                                disabled={loggingOut}
+                                onClick={closeLogoutDialog}
+                                className="rounded-xl border border-[#E6DDF0] px-4 py-2 text-sm font-semibold text-[#2B174C] hover:bg-[#F7F1FF] disabled:opacity-50"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                disabled={loggingOut}
+                                onClick={() => void confirmAndLogout()}
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-[#2B174C] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1B0D31] disabled:opacity-50"
+                            >
+                                <LogOut size={15}/>
+                                {loggingOut ? "Logging out..." : "Log Out"}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
             <aside
                 id="stocknbook-admin-navigation"
                 data-stocknbook-admin-sidebar
                 aria-label="Platform administrator navigation"
-                className={`fixed inset-y-0 left-0 z-[35] flex max-h-dvh w-[min(85vw,280px)] shrink-0 flex-col overflow-y-auto bg-[#1E1035] font-sans text-white shadow-[2px_0_12px_rgba(19,8,44,0.10)] transition-transform duration-200 lg:static lg:z-auto lg:min-h-screen lg:max-h-none lg:w-[216px] lg:translate-x-0 lg:overflow-y-visible ${mobileMenuOpen ? "visible translate-x-0" : "invisible -translate-x-full lg:visible"}`}
+                className={`fixed inset-y-0 left-0 z-[35] flex max-h-dvh w-[min(85vw,280px)] shrink-0 flex-col overflow-hidden bg-[#1E1035] font-sans text-white shadow-[2px_0_12px_rgba(19,8,44,0.10)] transition-transform duration-200 lg:sticky lg:top-0 lg:self-start lg:z-auto lg:h-dvh lg:w-[216px] lg:translate-x-0 ${mobileMenuOpen ? "visible translate-x-0" : "invisible -translate-x-full lg:visible"}`}
             >
                 <button
                     type="button"
@@ -220,7 +318,7 @@ export default function PlatformAdminSidebar({ onOpenSettings }: SidebarProps) {
                     <X size={19}/>
                 </button>
                 {/* StockNBook logo */}
-                <div className="border-b border-white/[0.08] px-4 py-4">
+                <div className="shrink-0 border-b border-white/[0.08] px-4 py-4">
                     <Link
                         href="/platform-admin/dashboard"
                         className="flex items-center gap-3 rounded-lg outline-none transition-opacity hover:opacity-95 focus-visible:ring-2 focus-visible:ring-[#E8C15B]"
@@ -252,7 +350,7 @@ export default function PlatformAdminSidebar({ onOpenSettings }: SidebarProps) {
                 </div>
 
                 {/* Console identity */}
-                <div className="border-b border-white/[0.08] px-4 py-4">
+                <div className="shrink-0 border-b border-white/[0.08] px-4 py-4">
                     <div className="min-w-0">
                         <p className="w-full whitespace-normal break-words text-[15px] font-extrabold leading-snug tracking-[-0.02em] text-white [overflow-wrap:anywhere]">
                             Platform Admin
@@ -269,7 +367,7 @@ export default function PlatformAdminSidebar({ onOpenSettings }: SidebarProps) {
                 </div>
 
                 {/* Navigation */}
-                <nav className="px-2.5 py-3" onClickCapture={() => setMobileMenuOpen(false)}>
+                <nav className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 py-3 [scrollbar-color:rgba(255,255,255,0.22)_transparent] [scrollbar-width:thin]" onClickCapture={() => setMobileMenuOpen(false)}>
                     <SidebarSection label="Overview">
                         {overviewItems.map((item) => (
                             <NavItem key={item.href} item={item} pathname={pathname} />
@@ -299,8 +397,9 @@ export default function PlatformAdminSidebar({ onOpenSettings }: SidebarProps) {
                         </button>
 
                         <button
+                            ref={logoutButtonRef}
                             type="button"
-                            onClick={handleLogout}
+                            onClick={() => setConfirmLogout(true)}
                             className="group flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[11px] font-medium leading-none text-white/75 transition-colors duration-150 hover:bg-white/[0.09] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C15B]"
                         >
                             <LogOut

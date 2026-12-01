@@ -21,6 +21,7 @@ import {
     Store as StoreIcon,
     RotateCcw,
 } from "lucide-react";
+import { SkeletonBlock, FormSkeleton, ListSkeleton } from "@/components/loading/ModuleSkeletons";
 
 const STORE_MESSENGER = "your.page.username";
 
@@ -971,19 +972,20 @@ function DetailItem({ label, value, icon }: { label: string; value: string; icon
 // Keep loading layouts the same size as the content to reduce layout shifts.
 function PackageCardsSkeleton({ count = 6 }: { count?: number }) {
     return (
-        <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3" role="status" aria-label="Loading packages">
+        <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3" role="status">
+            <span className="sr-only">Loading packages</span>
             {Array.from({ length: count }, (_, index) => (
-                <div key={index} className="animate-pulse overflow-hidden rounded-[20px] border border-[#E6DDF0] bg-white">
-                    <div className="h-12 bg-[#EEE8F3]" />
+                <div key={index} aria-hidden="true" className="overflow-hidden rounded-[20px] border border-[#E6DDF0] bg-white">
+                    <SkeletonBlock className="h-12 rounded-none" />
                     <div className="space-y-3 p-4 sm:p-5">
-                        <div className="h-5 w-3/4 rounded bg-[#EEE8F3]" />
-                        <div className="h-4 w-1/2 rounded bg-[#F1EBF5]" />
-                        <div className="h-3 w-full rounded bg-[#F1EBF5]" />
-                        <div className="h-3 w-5/6 rounded bg-[#F1EBF5]" />
-                        <div className="h-9 w-1/2 rounded bg-[#EEE8F3]" />
+                        <SkeletonBlock className="h-5 w-3/4" />
+                        <SkeletonBlock className="h-4 w-1/2" />
+                        <SkeletonBlock className="h-3 w-full" />
+                        <SkeletonBlock className="h-3 w-5/6" />
+                        <SkeletonBlock className="h-9 w-1/2" />
                         <div className="flex gap-2 pt-2">
-                            <div className="h-10 flex-1 rounded-xl bg-[#F1EBF5]" />
-                            <div className="h-10 flex-1 rounded-xl bg-[#EEE8F3]" />
+                            <SkeletonBlock className="h-10 flex-1 rounded-xl" />
+                            <SkeletonBlock className="h-10 flex-1 rounded-xl" />
                         </div>
                     </div>
                 </div>
@@ -994,20 +996,31 @@ function PackageCardsSkeleton({ count = 6 }: { count?: number }) {
 
 function CustomerPortalSkeleton() {
     return (
-        <div className="min-h-screen bg-[#FDFAF4] font-sans" role="status" aria-label="Loading customer booking portal">
-            <div className="border-b border-[#E6DDF0] bg-white px-6 py-4">
-                <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 animate-pulse">
-                    <div className="space-y-3"><div className="h-7 w-52 rounded bg-[#EEE8F3]" /><div className="h-4 w-36 rounded bg-[#EEE8F3]" /></div>
-                    <div className="h-10 w-36 rounded-xl bg-[#EEE8F3]" />
+        <div className="min-h-screen bg-[#FDFAF4] font-sans" role="status">
+            <span className="sr-only">Loading customer booking portal</span>
+            {/* Mirrors the real portal: header, "Plan your event" card and the booking form card. */}
+            <div aria-hidden="true">
+                <div className="border-b border-[#E9E0EF] bg-[#FFFDF8]">
+                    <div className="mx-auto flex min-h-[72px] max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-3">
+                        <div className="space-y-2"><SkeletonBlock className="h-7 w-52 max-w-[60vw]" /><SkeletonBlock className="h-3.5 w-40" /></div>
+                        <SkeletonBlock className="h-[42px] w-40 rounded-xl" />
+                    </div>
                 </div>
-            </div>
-            <div className="mx-auto max-w-7xl space-y-4 px-6 py-5">
-                <div className="h-16 animate-pulse rounded-xl border border-[#E6DDF0] bg-[#EEE8F3]" />
-                <div className="rounded-xl border border-[#E6DDF0] bg-white p-4">
-                    <div className="mb-4 h-10 w-full max-w-md animate-pulse rounded-xl bg-[#EEE8F3]" />
-                    <PackageCardsSkeleton />
+                <div className="mx-auto max-w-7xl px-6 py-4">
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white px-5 py-4">
+                        <div className="space-y-2"><SkeletonBlock className="h-5 w-48" /><SkeletonBlock className="h-3.5 w-64 max-w-[70vw]" /></div>
+                        <SkeletonBlock className="h-[42px] w-36 rounded-xl" />
+                    </div>
+                    <div className="overflow-hidden rounded-[20px] border border-[#E6DDF0] bg-white shadow-sm">
+                        <div className="flex items-start gap-3 px-4 py-4 sm:px-5 sm:py-5">
+                            <SkeletonBlock className="h-11 w-11 shrink-0 rounded-xl" />
+                            <div className="min-w-0 flex-1 space-y-2"><SkeletonBlock className="h-5 w-40" /><SkeletonBlock className="h-3 w-full max-w-xl" /><SkeletonBlock className="h-3 w-3/4 max-w-md" /></div>
+                        </div>
+                        <div className="border-t border-[#EFE7F4] px-4 py-5 sm:px-5">
+                            <FormSkeleton fields={4} />
+                        </div>
+                    </div>
                 </div>
-                <div className="h-40 animate-pulse rounded-xl border border-[#E6DDF0] bg-[#EEE8F3]" />
             </div>
         </div>
     );
@@ -2174,7 +2187,7 @@ export default function CustomerBookingPage() {
                         <span>Product</span><span>Price</span><span>Availability</span><span>Quantity</span>
                     </div>
                     <div className="max-h-[420px] divide-y divide-[#F1EAF5] overflow-y-auto overscroll-contain">
-                        {loadingInventory ? <div role="status" className="p-5 text-center text-sm text-[#806A8C]">Loading consumable goods...</div>
+                        {loadingInventory ? <ListSkeleton rows={4} label="Loading consumable goods" className="p-3"/>
                             : filteredInventoryItems.length === 0 ? <p className="p-5 text-center text-sm text-[#806A8C]">
                                 {customBranchId ? "No consumable goods match your search." : "Select a branch to view consumable goods."}
                             </p> : filteredInventoryItems.map(item => {
@@ -2250,7 +2263,7 @@ export default function CustomerBookingPage() {
                         <span>Product</span><span>Rate</span><span>Availability</span><span>Quantity</span>
                     </div>
                     <div className="max-h-[420px] divide-y divide-[#F1EAF5] overflow-y-auto overscroll-contain" aria-busy={rentalCatalogLoading}>
-                        {rentalCatalogLoading ? <div role="status" className="p-5 text-center text-sm text-[#806A8C]">Checking rental availability...</div>
+                        {rentalCatalogLoading ? <ListSkeleton rows={4} label="Checking rental availability" className="p-3"/>
                             : matching.length === 0 ? <p className="p-5 text-center text-sm text-[#806A8C]">
                                 {customBranchId ? "No rental goods match your search." : "Select a booking branch to view rental goods."}
                             </p> : matching.map(item => {
@@ -2404,7 +2417,7 @@ export default function CustomerBookingPage() {
                                 </div>
                             </div>
                             <span className="rounded-full border border-[#E6DDF0] bg-[#F7F1FF] px-3 py-1.5 text-xs font-bold text-[#4E2C66]" aria-live="polite">
-                            {packagesLoading ? "Loading..." : `${filteredPackages.length} ${filteredPackages.length === 1 ? "package" : "packages"}`}
+                            {packagesLoading ? <><span className="sr-only">Loading packages</span><span aria-hidden="true" className="inline-block h-3 w-16 animate-pulse rounded-lg bg-[#EEE8F3] align-middle"/></> : `${filteredPackages.length} ${filteredPackages.length === 1 ? "package" : "packages"}`}
                         </span>
                         </div>
 

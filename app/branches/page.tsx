@@ -2,7 +2,7 @@
 
 import RoleSidebar from "@/components/sidebar/RoleSidebar";
 import RequirePermission from "@/components/permissions/RequirePermission";
-import { ModuleSkeleton } from "@/components/loading/ModuleSkeletons";
+import { DetailCardsSkeleton, KpiCardSkeleton, SkeletonBlock } from "@/components/loading/ModuleSkeletons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -13,7 +13,6 @@ import {
     Pencil,
     Phone,
     Plus,
-    RefreshCw,
     Search,
     Trash2,
     UserRoundCheck,
@@ -402,24 +401,6 @@ function calculateBranchBookingSales(
         );
 }
 
-function formatCurrentDateTime(value: Date) {
-    const dateLabel = value.toLocaleDateString("en-US", {
-        month: "long",
-        day: "numeric",
-        year: "numeric",
-    });
-
-    const timeLabel = value
-        .toLocaleTimeString("en-US", {
-            hour: "numeric",
-            minute: "2-digit",
-            hour12: true,
-        })
-        .toLowerCase();
-
-    return `${dateLabel} | ${timeLabel}`;
-}
-
 type SubscriptionPlan = "starter" | "growth" | "scale";
 
 function normalizeSubscriptionPlan(value: unknown): SubscriptionPlan {
@@ -478,7 +459,6 @@ export default function BranchesPage() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [search, setSearch] = useState("");
-    const [currentDateTime, setCurrentDateTime] = useState<Date | null>(null);
 
     const [showAddModal, setShowAddModal] = useState(false);
     const [addBranchName, setAddBranchName] = useState("");
@@ -715,17 +695,6 @@ export default function BranchesPage() {
     useEffect(() => {
         void loadBranches();
     }, [loadBranches]);
-
-    useEffect(() => {
-        const updateDateTime = () => setCurrentDateTime(new Date());
-
-        updateDateTime();
-        const timer = window.setInterval(updateDateTime, 30_000);
-
-        return () => {
-            window.clearInterval(timer);
-        };
-    }, []);
 
     const filteredBranches = useMemo(() => {
         const query = search.trim().toLowerCase();
@@ -1057,43 +1026,20 @@ export default function BranchesPage() {
                 <RoleSidebar />
 
                 <main className="min-w-0 flex-1 overflow-y-auto">
-                    <header className="sticky top-0 z-20 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 backdrop-blur">
-                        <div className="flex min-h-[72px] flex-wrap items-center justify-between gap-4 px-6 py-3">
-                            <h1 className="text-[25px] font-bold tracking-[-0.025em] text-[#1A1220]">
-                                Branches
-                            </h1>
-
-                            <div className="flex items-center gap-2.5">
-                            <span className="inline-flex h-[42px] items-center rounded-xl border border-[#E6DDF0] bg-white px-3.5 text-sm font-semibold text-[#2B174C] shadow-sm">
-                                {currentDateTime
-                                    ? formatCurrentDateTime(currentDateTime)
-                                    : "Loading date..."}
-                            </span>
-
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        void loadSubscriptionPlan();
-                                        void loadBranches();
-                                    }}
-                                    disabled={loading}
-                                    aria-label="Refresh branches"
-                                    title="Refresh branches"
-                                    className="inline-flex h-[42px] items-center gap-2 rounded-xl bg-[#2B174C] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1B0D31] disabled:cursor-not-allowed disabled:opacity-60"
-                                >
-                                    <RefreshCw
-                                        size={16}
-                                        className={loading ? "animate-spin" : ""}
-                                    />
-                                    Refresh
-                                </button>
+                    <header className="sticky top-0 z-20 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 font-sans backdrop-blur">
+                        <div className="flex min-h-[72px] flex-wrap items-center justify-between gap-x-4 gap-y-3 px-6 py-3">
+                            <div className="min-w-0">
+                                <h1 className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-[#1A1220] sm:text-[25px]">
+                                    Branches
+                                </h1>
                             </div>
                         </div>
                     </header>
 
-                    <section className="space-y-3.5 px-6 py-4">
+                    <section className="space-y-4 px-6 py-5">
                         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                             <SummaryCard
+                                loading={loading && branches.length === 0}
                                 title="Total Branches"
                                 value={summary.totalBranches}
                                 description="All registered business locations"
@@ -1101,6 +1047,7 @@ export default function BranchesPage() {
                                 iconClassName="bg-[#F0E8FA] text-[#5B35A5]"
                             />
                             <SummaryCard
+                                loading={loading && branches.length === 0}
                                 title="Active Branches"
                                 value={summary.activeBranches}
                                 description="Branches currently operating"
@@ -1108,6 +1055,7 @@ export default function BranchesPage() {
                                 iconClassName="bg-[#EAF7EF] text-[#21844A]"
                             />
                             <SummaryCard
+                                loading={loading && branches.length === 0}
                                 title="Inactive Branches"
                                 value={summary.inactiveBranches}
                                 description="Branches currently inactive"
@@ -1115,6 +1063,7 @@ export default function BranchesPage() {
                                 iconClassName="bg-[#FFF0F0] text-[#C32F2F]"
                             />
                             <SummaryCard
+                                loading={loading && branches.length === 0}
                                 title="Total Staff"
                                 value={summary.totalStaff}
                                 description="Staff assigned across branches"
@@ -1132,7 +1081,7 @@ export default function BranchesPage() {
                         <section className="overflow-hidden rounded-[20px] border border-[#E8E0EF] bg-white shadow-[0_2px_6px_rgba(45,27,78,0.10)]">
                             <div className="flex flex-wrap items-center justify-between gap-3 px-5 pb-3 pt-5">
                                 <div className="min-w-0">
-                                    <h2 className="text-[18px] font-bold tracking-[-0.02em] text-[#1A1220]">
+                                    <h2 className="text-[16px] font-bold leading-[22px] text-[#1A1220]">
                                         Branch Directory
                                     </h2>
                                     <p className="mt-1 text-[13px] leading-5 text-[#806A8C]">
@@ -1140,9 +1089,13 @@ export default function BranchesPage() {
                                     </p>
                                 </div>
 
-                                <span className="text-[13px] font-medium text-[#806A8C]">
-                                    {filteredBranches.length} {filteredBranches.length === 1 ? "branch" : "branches"}
-                                </span>
+                                {loading && branches.length === 0 ? (
+                                    <SkeletonBlock className="h-3.5 w-20" />
+                                ) : (
+                                    <span className="text-[13px] font-medium text-[#806A8C]">
+                                        {filteredBranches.length} {filteredBranches.length === 1 ? "branch" : "branches"}
+                                    </span>
+                                )}
                             </div>
 
                             <div className="flex flex-wrap items-center gap-3 px-5 pb-4">
@@ -1181,7 +1134,7 @@ export default function BranchesPage() {
 
                             <div className="border-t border-[#EEE7F2] p-4">
                                 {loading && branches.length === 0 ? (
-                                    <ModuleSkeleton variant="branches" />
+                                    <DetailCardsSkeleton count={4} label="Loading branches" />
                                 ) : branches.length === 0 ? (
                                     <EmptyBranches
                                         title="No branches added yet."
@@ -1319,7 +1272,7 @@ export default function BranchesPage() {
                                             >
                                             <span
                                                 className={[
-                                                    "flex h-9 w-9 shrink-0 items-center justify-center rounded-full",
+                                                    "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl",
                                                     addBranchStatus === "active"
                                                         ? "bg-[#DDF6E6] text-[#168344]"
                                                         : "bg-[#F1F4F2] text-[#6F7D74]",
@@ -1356,7 +1309,7 @@ export default function BranchesPage() {
                                             >
                                             <span
                                                 className={[
-                                                    "flex h-9 w-9 shrink-0 items-center justify-center rounded-full",
+                                                    "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl",
                                                     addBranchStatus === "inactive"
                                                         ? "bg-[#FFE0E0] text-[#C32F2F]"
                                                         : "bg-[#F5F1F1] text-[#857777]",
@@ -1508,7 +1461,7 @@ export default function BranchesPage() {
                                         >
                                         <span
                                             className={[
-                                                "flex h-9 w-9 shrink-0 items-center justify-center rounded-full",
+                                                "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl",
                                                 editBranchStatus === "active"
                                                     ? "bg-[#DDF6E6] text-[#168344]"
                                                     : "bg-[#F1F4F2] text-[#6F7D74]",
@@ -1545,7 +1498,7 @@ export default function BranchesPage() {
                                         >
                                         <span
                                             className={[
-                                                "flex h-9 w-9 shrink-0 items-center justify-center rounded-full",
+                                                "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl",
                                                 editBranchStatus === "inactive"
                                                     ? "bg-[#FFE0E0] text-[#C32F2F]"
                                                     : "bg-[#F5F1F1] text-[#857777]",
@@ -1615,35 +1568,37 @@ export default function BranchesPage() {
 }
 
 function SummaryCard({
+                         loading = false,
                          title,
                          value,
                          description,
                          icon,
                          iconClassName,
                      }: {
+    loading?: boolean;
     title: string;
     value: number;
     description: string;
     icon: React.ReactNode;
     iconClassName: string;
 }) {
+    if (loading) return <KpiCardSkeleton label={`Loading ${title}`} />;
+
     return (
-        <div className="min-h-[142px] rounded-[20px] border border-[#E6DDF0] bg-white px-5 py-4 shadow-[0_2px_6px_rgba(45,27,78,0.10)]">
-            <div className="flex h-full items-center gap-4">
-                <span className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-full ${iconClassName}`}>
-                    {icon}
-                </span>
-                <div className="min-w-0">
-                    <p className="text-[15px] font-medium text-[#2B174C]">
-                        {title}
-                    </p>
-                    <p className="mt-1 text-[28px] font-bold leading-none tracking-[-0.02em] text-[#1A1220]">
-                        {value}
-                    </p>
-                    <p className="mt-2 text-[12px] leading-5 text-[#806A8C]">
-                        {description}
-                    </p>
-                </div>
+        <div className="flex min-h-[108px] min-w-0 w-full items-center gap-3 rounded-[16px] border border-[#E6DDF0] bg-white px-3.5 py-3 text-left shadow-sm">
+            <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl [&_svg]:h-5 [&_svg]:w-5 ${iconClassName}`}>
+                {icon}
+            </span>
+            <div className="min-w-0 flex-1">
+                <p className="block text-[12px] font-semibold leading-4 text-[#25153D]">
+                    {title}
+                </p>
+                <p className="mt-1 block break-words text-[24px] font-bold leading-none tabular-nums text-[#25153D]">
+                    {value}
+                </p>
+                <p className="mt-1 block text-[11px] leading-4 text-[#806A8C]">
+                    {description}
+                </p>
             </div>
         </div>
     );
@@ -2139,7 +2094,7 @@ function ModuleConfirmationDialog({ confirmation, onResolve }: {
         >
             <div onClick={(event) => event.stopPropagation()}>
                 <div className="flex items-start gap-3 border-b border-[#E9E1EE] px-5 py-5">
-                    <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${confirmation.danger ? "bg-[#FDEDED] text-[#C13333]" : "bg-[#F1EBFF] text-[#6D35D4]"}`}>
+                    <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${confirmation.danger ? "bg-[#FDEDED] text-[#C13333]" : "bg-[#F1EBFF] text-[#6D35D4]"}`}>
                         {confirmation.danger ? <AlertCircle size={22} /> : <CheckCircle2 size={22} />}
                     </span>
                     <div className="min-w-0 flex-1">
@@ -2170,7 +2125,7 @@ function ModuleNotification({ toast, onClose }: { toast: ModuleToast; onClose: (
     return (
         <div role={toast.kind === "error" ? "alert" : "status"} aria-live={toast.kind === "error" ? "assertive" : "polite"}
              className={`fixed bottom-5 right-5 z-[140] flex w-[min(360px,calc(100vw-2.5rem))] items-start gap-3 rounded-2xl border ${tone.border} bg-white p-4 shadow-[0_18px_42px_rgba(43,23,76,0.22)]`}>
-            <span className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${tone.icon}`}>
+            <span className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${tone.icon}`}>
                 {toast.kind === "success" ? <CheckCircle2 size={20} strokeWidth={2.4} /> : <AlertCircle size={20} strokeWidth={2.4} />}
             </span>
             <div className="min-w-0 flex-1">

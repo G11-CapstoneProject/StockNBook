@@ -539,6 +539,10 @@ export default function AuthModal({
                     } else if (data.code === "INVALID_PASSWORD") {
                         setLoginErrorField("password");
                         setLoginError("Invalid password. Please try again.");
+                    } else if (data.code === "ACCOUNT_DEACTIVATED") {
+                        // Sent only after the password was verified for a deactivated manager/staff account.
+                        setLoginErrorField("password");
+                        setLoginError("Your account has been deactivated. Please contact your administrator to restore access.");
                     } else {
                         setLoginErrorField("password");
                         setLoginError(data.error === "Invalid email or password." || data.code === "AUTH_FAILED"

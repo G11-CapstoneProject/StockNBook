@@ -12,6 +12,7 @@
  */
 
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { LinesSkeleton } from "@/components/loading/ModuleSkeletons";
 import {
     Armchair,
     Boxes,
@@ -238,7 +239,7 @@ export function Empty({ children }: { children: ReactNode }) {
 }
 
 export function Loading({ label }: { label: string }) {
-    return <div role="status" style={{ border: `1px solid ${C.line}`, borderRadius: 16, padding: 18, textAlign: "center", fontSize: 13, color: C.muted, background: "#fff" }}>Loading {label}…</div>;
+    return <div style={{ border: `1px solid ${C.line}`, borderRadius: 16, padding: 18, background: "#fff" }}><LinesSkeleton lines={4} label={`Loading ${label}`} /></div>;
 }
 
 export function ErrorBox({ message, onRetry }: { message: string; onRetry?: () => void }) {

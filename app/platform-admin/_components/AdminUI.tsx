@@ -61,10 +61,10 @@ export function AdminHeader({
 }) {
     return (
         <header className="sticky top-0 z-20 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 font-sans backdrop-blur">
-            <div className="flex min-h-[88px] min-w-0 flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+            <div className="flex min-h-[72px] min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-3 sm:px-6">
                 <div className="min-w-0">
-                    <h1 className="break-words text-xl font-bold tracking-[-0.02em] text-[#1A1220] sm:text-[25px]">{title}</h1>
-                    <p className="mt-1 text-[12px] leading-5 text-[#7A6A84]">{subtitle}</p>
+                    <h1 className="break-words text-[22px] font-bold leading-tight tracking-[-0.025em] text-[#1A1220] sm:text-[25px]">{title}</h1>
+                    <p className="mt-1 text-sm leading-5 text-[#7A6A84]">{subtitle}</p>
                 </div>
                 {action}
             </div>
@@ -74,7 +74,7 @@ export function AdminHeader({
 
 export function AdminSection({ children }: { children: ReactNode }) {
     return (
-        <section className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-3 py-4 font-sans sm:px-6 sm:py-5">
+        <section className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-6 py-5 font-sans">
             <div className="mx-auto max-w-none space-y-3.5">{children}</div>
         </section>
     );
@@ -104,8 +104,8 @@ export function CardHeader({
     return (
         <div className="flex items-center justify-between gap-3 border-b border-[#EEE8F2] pb-4">
             <div className="min-w-0">
-                <h2 className="truncate text-[18px] font-bold leading-6 text-[#24152F]">{title}</h2>
-                {subtitle && <p className="mt-0.5 truncate text-[9px] leading-5 text-[#8A7D92]">{subtitle}</p>}
+                <h2 className="break-words text-[16px] font-bold leading-[22px] text-[#1A1220]">{title}</h2>
+                {subtitle && <p className="mt-0.5 text-[12px] leading-[18px] text-[#806A8C]">{subtitle}</p>}
             </div>
             {action}
         </div>
@@ -139,13 +139,13 @@ export function KpiTile({
     tintText: string;
 }) {
     return (
-        <div className="flex min-h-[124px] items-center gap-3 rounded-[16px] border border-[#E6DDF0] bg-white px-4 py-5 shadow-sm">
-      <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${tintBg} ${tintText}`}>
-        {icon}
-      </span>
+        <div className="flex min-h-[108px] min-w-0 w-full items-center gap-3 rounded-[16px] border border-[#E6DDF0] bg-white px-3.5 py-3 text-left shadow-sm">
+            <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl [&_svg]:h-5 [&_svg]:w-5 ${tintBg} ${tintText}`}>
+                {icon}
+            </span>
             <div className="min-w-0 flex-1">
-                <p className="break-words text-[12px] font-semibold leading-4 text-[#4B3E55]">{label}</p>
-                <p className={`mt-1 text-[25px] font-bold leading-none ${tintText}`}>{value}</p>
+                <p className="break-words text-[12px] font-semibold leading-4 text-[#25153D]">{label}</p>
+                <p className={`mt-1 block break-words text-[24px] font-bold leading-none tabular-nums ${tintText}`}>{value}</p>
             </div>
         </div>
     );
@@ -166,13 +166,13 @@ export function TopKpiCard({
     iconClass: string;
 }) {
     return (
-        <article className="flex min-h-[128px] items-center gap-5 rounded-[16px] border border-[#E6DDF0] bg-white px-5 py-5 shadow-sm">
-      <span className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-full ${iconClass}`}>
-        {icon}
-      </span>
+        <article className="flex min-h-[108px] min-w-0 w-full items-center gap-3 rounded-[16px] border border-[#E6DDF0] bg-white px-3.5 py-3 text-left shadow-sm">
+            <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl [&_svg]:h-5 [&_svg]:w-5 ${iconClass}`}>
+                {icon}
+            </span>
             <div className="min-w-0 flex-1">
-                <p className="text-[14px] font-semibold leading-5 text-[#4B3E55]">{title}</p>
-                <p className="mt-2 truncate text-[26px] font-bold leading-none tracking-[-0.03em] text-[#1A1220]">
+                <p className="text-[12px] font-semibold leading-4 text-[#25153D]">{title}</p>
+                <p className="mt-1 block break-words text-[24px] font-bold leading-none tabular-nums text-[#25153D]">
                     {value}
                 </p>
                 {trend && (

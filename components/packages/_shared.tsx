@@ -1,5 +1,6 @@
 import { CalendarDays, ChevronDown, Download, Package2, RefreshCw, Search, Truck, X } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { KpiCardSkeleton, ListSkeleton } from "@/components/loading/ModuleSkeletons";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -355,22 +356,25 @@ export function PackageSummaryCard({
                                        detail,
                                        icon,
                                        iconClassName = "bg-[#F0E9FF] text-[#5A35A5]",
+                                       loading = false,
                                    }: {
     title: string;
     value: number;
     detail: string;
     icon: ReactNode;
     iconClassName?: string;
+    loading?: boolean;
 }) {
+    if (loading) return <KpiCardSkeleton label={`Loading ${title}`} />;
     return (
-        <section className="flex min-h-[128px] items-center gap-4 rounded-[18px] border border-[#E6DDF0] bg-white px-5 py-4 shadow-sm">
-            <span className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-full ${iconClassName}`}>
+        <section className="flex min-h-[108px] min-w-0 w-full items-center gap-3 rounded-[16px] border border-[#E6DDF0] bg-white px-3.5 py-3 text-left shadow-sm">
+            <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl [&_svg]:h-5 [&_svg]:w-5 ${iconClassName}`}>
                 {icon}
             </span>
-            <div className="min-w-0">
-                <h2 className="text-[14px] font-medium text-[#2B174C]">{title}</h2>
-                <p className="mt-0.5 text-[26px] font-bold leading-tight text-[#1A1220]">{value}</p>
-                <p className="mt-1 text-xs text-[#806A8C]">{detail}</p>
+            <div className="min-w-0 flex-1">
+                <h2 className="block text-[12px] font-semibold leading-4 text-[#25153D]">{title}</h2>
+                <p className="mt-1 block break-words text-[24px] font-bold leading-none tabular-nums text-[#25153D]">{value}</p>
+                <p className="mt-1 block text-[11px] leading-4 text-[#806A8C]">{detail}</p>
             </div>
         </section>
     );
@@ -1539,7 +1543,7 @@ export function PackageFormModal({
                                         <span>Product</span><span className="text-center">{goodsTab === "rental" ? "Total Units" : "Available Items"}</span><span className="text-right">{goodsTab === "rental" ? "Rate / day" : "Price"}</span><span className="text-center">Qty</span>
                                     </div>
                                     <div className="max-h-[340px] divide-y divide-[#F1EAF5] overflow-y-auto">
-                                        {rentalLoading && goodsTab === "rental" ? <p className="p-6 text-center text-sm text-[#806A8C]">Loading branch rental equipment...</p>
+                                        {rentalLoading && goodsTab === "rental" ? <ListSkeleton rows={4} label="Loading branch rental equipment" className="p-3"/>
                                             : filteredInclusionProducts.length === 0 ? <p className="p-6 text-center text-sm text-[#806A8C]">No {goodsTab === "rental" ? "rental equipment" : "products"} match the filters.</p>
                                                 : filteredInclusionProducts.map((product) => {
                                                     const selectedQty = getSelectedQuantity(product.key);
@@ -1765,8 +1769,6 @@ export function usePackageForm(
     branchId: number | null,
     onSuccess: () => Promise<void>,
     options?: {
-        confirmCreate?: (packageName: string) => Promise<boolean>;
-        onCreated?: (packageName: string) => void;
         confirmUpdate?: (packageName: string) => Promise<boolean>;
         onUpdated?: (packageName: string) => void;
     }
@@ -2103,8 +2105,8 @@ export function usePackageForm(
 
         try {
             // Managers confirm only after the existing form validation passes.
-            const confirmSave = editingId ? options?.confirmUpdate : options?.confirmCreate;
-            if (confirmSave && !(await confirmSave(name.trim()))) return;
+            if (editingId && options?.confirmUpdate &&
+                !(await options.confirmUpdate(name.trim()))) return;
 
             setSubmitting(true);
             setError("");
@@ -2144,7 +2146,6 @@ export function usePackageForm(
             reset();
             setShowForm(false);
             if (editingId) options?.onUpdated?.(name.trim());
-            else options?.onCreated?.(name.trim());
         } catch {
             setError("Failed to save package. Please try again.");
         } finally {

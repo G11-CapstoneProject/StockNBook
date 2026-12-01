@@ -4,14 +4,13 @@ import {
     Building2,
     Check,
     ChevronDown,
-    RefreshCw,
     Search,
     Boxes,
     CheckCircle2,
     CircleOff,
     Download,
 } from "lucide-react";
-import { ModuleSkeleton } from "@/components/loading/ModuleSkeletons";
+import { GridCardsSkeleton } from "@/components/loading/ModuleSkeletons";
 import {
     useCallback,
     useEffect,
@@ -76,24 +75,6 @@ function normalizeBranch(rawBranch: RawBranch): Branch | null {
     };
 }
 
-function formatCurrentDateTime(value: Date) {
-    const dateLabel = value.toLocaleDateString("en-US", {
-        month: "long",
-        day: "numeric",
-        year: "numeric",
-    });
-
-    const timeLabel = value
-        .toLocaleTimeString("en-US", {
-            hour: "numeric",
-            minute: "2-digit",
-            hour12: true,
-        })
-        .toLowerCase();
-
-    return `${dateLabel} | ${timeLabel}`;
-}
-
 
 export default function OwnerPackages() {
     const [branches, setBranches] = useState<Branch[]>([]);
@@ -116,9 +97,7 @@ export default function OwnerPackages() {
 
     const [loadingBranches, setLoadingBranches] = useState(true);
     const [loadingPackages, setLoadingPackages] = useState(false);
-    const [isRefreshing, setIsRefreshing] = useState(false);
     const [error, setError] = useState("");
-    const [currentDateTime, setCurrentDateTime] = useState<Date | null>(null);
 
     const branchSelectorRef = useRef<HTMLDivElement>(null);
 
@@ -375,17 +354,6 @@ export default function OwnerPackages() {
     ]);
 
     useEffect(() => {
-        const updateDateTime = () => setCurrentDateTime(new Date());
-
-        updateDateTime();
-        const timer = window.setInterval(updateDateTime, 30_000);
-
-        return () => {
-            window.clearInterval(timer);
-        };
-    }, []);
-
-    useEffect(() => {
         const closeBranchMenuOnOutsideClick = (event: MouseEvent) => {
             if (
                 branchSelectorRef.current &&
@@ -431,6 +399,9 @@ export default function OwnerPackages() {
         ? loadedPackageScope === "all"
         : selectedBranchId !== null &&
         loadedPackageScope === selectedBranchId;
+    // UI only: same first-load condition the package list already used, shared with the KPI cards.
+    const packagesFirstLoad = (loadingBranches && branches.length === 0) ||
+        ((loadingPackages || !hasLoadedSelectedScope) && packages.length === 0);
 
     const totalPackages = packages.length;
     const activePackages = packages.filter(
@@ -472,62 +443,21 @@ export default function OwnerPackages() {
         }
     };
 
-    const handleRefresh = async () => {
-        setIsRefreshing(true);
-
-        try {
-            // Only reloads branch/package data. It does not reload the page.
-            const latestBranches = await loadBranches();
-
-            if (isAllBranchesView) {
-                await loadPackagesForAllBranches(latestBranches);
-            } else if (selectedBranchId) {
-                await loadPackagesForBranch(selectedBranchId);
-            }
-        } finally {
-            setIsRefreshing(false);
-        }
-    };
-
     return (
         <>
-            <header className="sticky top-0 z-20 shrink-0 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 font-sans backdrop-blur">
-                <div className="flex min-h-[72px] flex-wrap items-center justify-between gap-4 px-6 py-3">
-                    <div className="flex items-center gap-3">
-                        <h1 className="text-[25px] font-bold text-[#1A1220]">
-                            Packages
-                        </h1>
-                    </div>
-
-                    <div className="flex items-center gap-2.5">
-                        <span className="inline-flex h-[42px] items-center rounded-xl border border-[#E6DDF0] bg-white px-3.5 text-sm font-semibold text-[#2B174C] shadow-sm">
-                            {currentDateTime
-                                ? formatCurrentDateTime(currentDateTime)
-                                : "Loading date..."}
-                        </span>
-
-                        <button
-                            type="button"
-                            onClick={() => void handleRefresh()}
-                            disabled={isRefreshing}
-                            aria-label="Refresh packages"
-                            title="Refresh packages"
-                            className="inline-flex h-[42px] items-center gap-2 rounded-xl bg-[#2B174C] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1B0D31] disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                            <RefreshCw
-                                size={16}
-                                className={isRefreshing ? "animate-spin" : ""}
-                            />
-                            Refresh
-                        </button>
+            <header className="sticky top-0 z-20 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 font-sans backdrop-blur shrink-0">
+                <div className="flex min-h-[72px] flex-wrap items-center justify-between gap-x-4 gap-y-3 px-6 py-3">
+                    <div className="min-w-0">
+                        <h1 className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-[#1A1220] sm:text-[25px]">Packages</h1>
                     </div>
                 </div>
             </header>
 
-            <section className="flex flex-1 flex-col px-6 py-4 font-sans lg:min-h-[490px]">
+            <section className="flex flex-1 flex-col px-6 py-5 font-sans lg:min-h-[490px]">
                 <div className="flex flex-1 flex-col gap-3 lg:min-h-0">
                     <div className="grid shrink-0 gap-3 md:grid-cols-3">
                         <PackageSummaryCard
+                            loading={packagesFirstLoad}
                             title="Total Packages"
                             value={totalPackages}
                             icon={<Boxes size={20} />}
@@ -539,6 +469,7 @@ export default function OwnerPackages() {
                             }
                         />
                         <PackageSummaryCard
+                            loading={packagesFirstLoad}
                             title="Active Packages"
                             value={activePackages}
                             icon={<CheckCircle2 size={20} />}
@@ -550,6 +481,7 @@ export default function OwnerPackages() {
                             }
                         />
                         <PackageSummaryCard
+                            loading={packagesFirstLoad}
                             title="Inactive Packages"
                             value={inactivePackages}
                             icon={<CircleOff size={20} />}
@@ -784,9 +716,8 @@ export default function OwnerPackages() {
                         </div>
 
                         <div className="min-h-0 flex-1 lg:overflow-y-auto lg:overscroll-contain lg:p-1">
-                            {(loadingBranches && branches.length === 0) ||
-                            ((loadingPackages || !hasLoadedSelectedScope) && packages.length === 0) ? (
-                                <ModuleSkeleton variant="packages" />
+                            {packagesFirstLoad ? (
+                                <GridCardsSkeleton count={8} label="Loading packages" />
                             ) : filteredPackages.length === 0 ? (
                                 <EmptyState
                                     title="No packages found."

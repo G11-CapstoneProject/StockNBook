@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { LockKeyhole, ArrowUpRight, RefreshCw } from "lucide-react";
+import { ModuleSkeleton } from "@/components/loading/ModuleSkeletons";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 
 export type PlanFeature = "analytics" | "forecasting";
@@ -109,9 +110,12 @@ function LockCard({
 export default function PlanFeatureGate({
                                             feature,
                                             children,
+                                            loadingFallback,
                                         }: {
     feature: PlanFeature;
     children: ReactNode;
+    /** Optional skeleton shown while plan access is being checked (defaults to the module skeleton). */
+    loadingFallback?: ReactNode;
 }) {
     const { user, loading: userLoading } = useCurrentUser();
     const [subscription, setSubscription] = useState<SubscriptionResponse | null>(null);
@@ -161,14 +165,7 @@ export default function PlanFeatureGate({
     }, []);
 
     if (userLoading || loading) {
-        return (
-            <div className="flex min-h-[430px] items-center justify-center px-6 py-8">
-                <div className="flex items-center gap-3 rounded-[14px] border border-[#E6DDF0] bg-white px-5 py-4 text-sm font-semibold text-[#5F4E75] shadow-sm">
-                    <RefreshCw size={17} className="animate-spin text-[#5E32A7]" />
-                    Checking your {feature} plan access...
-                </div>
-            </div>
-        );
+        return loadingFallback ?? <ModuleSkeleton variant={feature} />;
     }
 
     if (error) {

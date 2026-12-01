@@ -13,6 +13,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, X } from "lucide-react";
 import { Booking, peso } from "./_shared";
+import { ListSkeleton } from "@/components/loading/ModuleSkeletons";
 
 type ReturnRecord = {
     allocationId: number; equipmentName: string; issuedQuantity: number; allocationStatus: string;
@@ -218,7 +219,7 @@ export default function RentalReturnSettlementDialog({ booking, onClose, onSaved
             </header>
 
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 text-sm text-[#2B174C]">
-                {loading && <p role="status" className="text-[#806A8C]">Loading the return and payment records...</p>}
+                {loading && <ListSkeleton rows={3} label="Loading the return and payment records"/>}
 
                 {/* Step 1: what came back */}
                 {sources && <section className={card} aria-label="Step 1: Check what came back">

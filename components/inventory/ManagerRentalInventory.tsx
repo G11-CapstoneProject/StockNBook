@@ -17,6 +17,7 @@ import {
     calculateCostBasedRentalRate,
 } from "@/hooks/useRentalInventory";
 import { SuccessToast } from "./_shared";
+import { TableSkeleton, TableRowsSkeleton } from "@/components/loading/ModuleSkeletons";
 
 // Use the shared StockNBook report format for the manager's read-only panels.
 async function exportRentalPanelPdf(title: string, headers: string[], rows: string[][], range: string, filters: string[] = []) {
@@ -420,7 +421,7 @@ export default function ManagerRentalInventory({ branchId }: { branchId?: number
                         </tr>
                         </thead>
                         <tbody>
-                        {rental.loading ? <tr><td colSpan={10} className="p-5"><PanelSkeleton/></td></tr> :
+                        {rental.loading ? <TableRowsSkeleton rows={5} columns={10} align="center" cellClassName="px-2 py-2.5" label="Loading rental equipment"/> :
                             !rental.connected ? <tr><td colSpan={10} className="px-5 py-12 text-center text-sm text-[#86778F]">Rental data is not connected. No equipment is displayed here.</td></tr> :
                                 filtered.length === 0 ? <tr><td colSpan={10} className="px-5 py-12 text-center text-sm text-[#86778F]">No matching rental equipment.</td></tr> :
                                     filtered.map(item => (
@@ -745,9 +746,7 @@ function EmptyPanel({label}:{label:string}) {
         <Boxes size={24} className="text-[#9C8EB8]"/><p className="text-xs text-[#86778F]">{label}</p></div>;
 }
 function PanelSkeleton() {
-    return <div aria-label="Loading rental inventory" className="space-y-3 px-4 py-5">
-        {[0,1,2].map(index => <div key={index} className="h-8 animate-pulse rounded-lg bg-[#F3EFF8]"/>)}
-    </div>;
+    return <TableSkeleton bare rows={4} columns={6} label="Loading rental inventory"/>;
 }
 function RentalMetric({label,value,description,icon,tone,loading}: {
     label:string; value:RentalSummary[keyof RentalSummary]; description:string;

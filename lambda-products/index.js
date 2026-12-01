@@ -3872,26 +3872,7 @@ exports.handler = async (event) => {
                  ORDER BY m.created_at DESC, m.id DESC LIMIT 100`,
                 [storeId, activeBranchId, dayStartEpoch, dayStartEpoch + 86400]
             );
-            // Booking handover writes both reserved and on-hand movements.
-            // Only physical deductions belong in consumable stock-out history.
-            const [bookingMovements] = await connection.execute(
-                `SELECT m.id, m.created_at AS recordedAt,
-                        CONCAT(p.product_name, CASE WHEN pv.is_default=0 AND pv.variant_name<>''
-                            THEN CONCAT(' - ', pv.variant_name) ELSE '' END) AS productName,
-                        -m.quantity_change AS quantity, b.booking_reference AS bookingReference
-                 FROM inventory_movements m
-                 JOIN branch_inventory bi ON bi.id=m.branch_inventory_id
-                    AND bi.store_id=m.store_id AND bi.branch_id=m.branch_id
-                 JOIN product_variants pv ON pv.id=bi.variant_id AND pv.store_id=m.store_id
-                 JOIN products p ON p.id=pv.product_id AND p.store_id=m.store_id
-                 JOIN bookings b ON b.id=m.reference_id AND b.store_id=m.store_id AND b.branch_id=m.branch_id
-                 WHERE m.store_id=? AND m.branch_id=? AND m.reference_type='BOOKING'
-                   AND m.quantity_bucket='on_hand' AND m.quantity_change<0
-                   AND m.movement_type IN ('BOOKING_ISSUE','BOOKING_CANCEL_USED')
-                 ORDER BY m.created_at DESC, m.id DESC LIMIT 100`,
-                [storeId, activeBranchId]
-            );
-            return jsonResponse(200, headers, { success: true, disposals: rows, deletionMovements, bookingMovements });
+            return jsonResponse(200, headers, { success: true, disposals: rows, deletionMovements });
         }
         if (action === "dispose_expired_batch") {
             if (tokenRole !== "manager" || !activeBranchId) return unauthorized(headers,"Manager authorization is required to record disposal.");

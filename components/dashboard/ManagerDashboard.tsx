@@ -14,7 +14,6 @@ import {
     ArrowRight,
     Info,
     PackageX,
-    RefreshCw,
     Sparkles,
     TriangleAlert,
     Wrench as MdWrench, Wallet as MdWallet,
@@ -22,6 +21,7 @@ import {
 } from "lucide-react";
 import DashboardExportMenu from "./DashboardExportMenu";
 import type { ExportContext, ExportTable } from "./_shared";
+import { KpiCardSkeleton } from "@/components/loading/ModuleSkeletons";
 
 // Keep the very large Reports/_shared module out of the initial dashboard bundle.
 // It is loaded only if the user actually exports a dashboard table.
@@ -225,24 +225,6 @@ function belongsToAssignedBranch<
 function getUserValue(user: unknown, key: string) {
     if (!user || typeof user !== "object") return "";
     return String((user as Record<string, unknown>)[key] ?? "");
-}
-
-function formatCurrentDashboardDateTime(value: Date) {
-    const dateLabel = value.toLocaleDateString("en-US", {
-        month: "long",
-        day: "numeric",
-        year: "numeric",
-    });
-
-    const timeLabel = value
-        .toLocaleTimeString("en-US", {
-            hour: "numeric",
-            minute: "2-digit",
-            hour12: true,
-        })
-        .toLowerCase();
-
-    return `${dateLabel} | ${timeLabel}`;
 }
 
 type ApiRecord = Record<string, unknown>;
@@ -1074,7 +1056,7 @@ function formatDashboardTime(dateValue?: string, explicitTime?: string) {
 /* ----------------------------------------------------------------------- */
 
 function ManagerSkeletonBar({ className = "" }: { className?: string }) {
-    return <div className={`rounded-full bg-[#ECE7F0] ${className}`} />;
+    return <div className={`animate-pulse rounded-lg bg-[#EEE8F3] ${className}`} />;
 }
 
 function ManagerMetricSkeleton() {
@@ -1227,16 +1209,16 @@ function ManagerForecastSkeleton() {
 }
 
 function ManagerDashboardSkeleton() {
-    return <div className="space-y-4 animate-pulse" role="status" aria-label="Loading manager dashboard">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">{[0,1,2,3].map(item=><div key={item} className={managerKpiCardClass}><span className="h-12 w-12 shrink-0 rounded-xl bg-[#EEE8F3]"/><span className="min-w-0 flex-1 space-y-2"><span className="block h-3.5 w-24 rounded bg-[#EEE8F3]"/><span className="block h-7 w-12 rounded bg-[#EEE8F3]"/></span></div>)}</div>
+    return <div className="space-y-4" role="status" aria-label="Loading manager dashboard">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">{[0,1,2,3].map(item=><KpiCardSkeleton key={item}/>)}</div>
         <div className="grid grid-cols-1 items-stretch gap-3 xl:grid-cols-2">
             <div className="flex min-w-0 flex-col gap-3">
-                <div className={`${managerPanelClass} min-h-[220px] p-4`}><ManagerSkeletonBar className="h-4 w-40"/><div className="mt-5 flex flex-wrap items-center gap-4"><div className="mx-auto h-[132px] w-[132px] rounded-full border-[22px] border-[#EEE8F3]"/><div className="min-w-[120px] flex-1 space-y-2">{[0,1,2,3].map(i=><ManagerSkeletonBar key={i} className="h-6 w-full"/>)}</div></div></div>
+                <div className={`${managerPanelClass} min-h-[220px] p-4`}><ManagerSkeletonBar className="h-4 w-40"/><div className="mt-5 flex flex-wrap items-center gap-4"><div className="mx-auto h-[132px] w-[132px] animate-pulse rounded-full border-[22px] border-[#EEE8F3]"/><div className="min-w-[120px] flex-1 space-y-2">{[0,1,2,3].map(i=><ManagerSkeletonBar key={i} className="h-6 w-full"/>)}</div></div></div>
                 <div className={`${managerPanelClass} min-h-[200px] flex-1 p-4`}><ManagerSkeletonBar className="h-4 w-40"/><div className="mt-6 space-y-5">{[0,1,2].map(row=><ManagerSkeletonBar key={row} className="h-3 w-full"/>)}</div></div>
             </div>
-            <div className={`${managerPanelClass} flex min-h-[360px] flex-col p-4`}><ManagerSkeletonBar className="h-4 w-40"/><div className="mt-5 grid flex-1 grid-cols-7 gap-1">{Array.from({length:35},(_,i)=><div key={i} className="min-h-9 rounded-md bg-[#F1EDF4]"/>)}</div><ManagerSkeletonBar className="mt-3 h-4 w-32"/><ManagerSkeletonBar className="mt-3 h-3 w-full"/></div>
+            <div className={`${managerPanelClass} flex min-h-[360px] flex-col p-4`}><ManagerSkeletonBar className="h-4 w-40"/><div className="mt-5 grid flex-1 grid-cols-7 gap-1">{Array.from({length:35},(_,i)=><div key={i} className="min-h-9 animate-pulse rounded-lg bg-[#EEE8F3]"/>)}</div><ManagerSkeletonBar className="mt-3 h-4 w-32"/><ManagerSkeletonBar className="mt-3 h-3 w-full"/></div>
         </div>
-        <div className={`${managerPanelClass} min-h-[270px] p-4`}><ManagerSkeletonBar className="h-4 w-36"/><div className="mt-5 flex h-[150px] items-end justify-around gap-4">{[40,25,70,52,62,90].map((h,i)=><div key={i} className="w-[8%] rounded-t-md bg-[#EEE8F3]" style={{height:`${h}%`}}/>)}</div></div>
+        <div className={`${managerPanelClass} min-h-[270px] p-4`}><ManagerSkeletonBar className="h-4 w-36"/><div className="mt-5 flex h-[150px] items-end justify-around gap-4">{[40,25,70,52,62,90].map((h,i)=><div key={i} className="w-[8%] animate-pulse rounded-t-lg bg-[#EEE8F3]" style={{height:`${h}%`}}/>)}</div></div>
     </div>;
 }
 
@@ -1619,8 +1601,8 @@ export default function ManagerDashboard() {
     ];
     const navigate = (href:string)=>router.push(href);
     return <>
-        <header className="sticky top-0 z-20 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 font-sans backdrop-blur"><div className="flex flex-wrap items-center justify-between gap-3 px-6 py-3"><div className="min-w-0"><h1 className="text-[25px] font-bold text-[#1A1220]">Manager Dashboard</h1><p className="mt-0.5 text-xs text-[#766983]">Booking and inventory overview for {branchName}.</p></div><div className="flex flex-wrap items-center gap-2.5"><time className="inline-flex h-[42px] items-center rounded-xl border border-[#E6DDF0] bg-white px-3.5 text-sm font-semibold text-[#2B174C] shadow-sm">{formatCurrentDashboardDateTime(currentDateTime)}</time><button type="button" onClick={()=>void loadManagerDashboard()} disabled={isRefreshing} className="inline-flex h-[42px] items-center gap-2 rounded-xl bg-[#2B174C] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1B0D31] disabled:opacity-60"><RefreshCw size={16} className={isRefreshing?"animate-spin":""}/>{isRefreshing?"Refreshing...":"Refresh"}</button></div></div></header>
-        <section className="px-5 py-5 font-sans" aria-busy={!current || isRefreshing}>
+        <header className="sticky top-0 z-20 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 font-sans backdrop-blur"><div className="flex min-h-[72px] flex-wrap items-center justify-between gap-x-4 gap-y-3 px-6 py-3"><div className="min-w-0"><h1 className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-[#1A1220] sm:text-[25px]">Manager Dashboard</h1><p className="mt-1 text-sm leading-5 text-[#7A6A84]">Booking and inventory overview for {branchName}.</p></div></div></header>
+        <section className="px-6 py-5 font-sans" aria-busy={!current || isRefreshing}>
             {!current ? <ManagerDashboardSkeleton/> : <div className="space-y-4">
                 {current.errors.length>0 && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-xs text-red-700">{current.errors.join(" ")}</p>}
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -2198,7 +2180,7 @@ function ManagerMetricCard({ title, value, subtitle, icon, tone, onClick }: {
     onClick?: () => void;
 }) {
     return <button type="button" onClick={onClick} className={managerKpiCardClass}>
-        <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${managerDashboardTones[tone]}`} aria-hidden="true">{icon}</span>
+        <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl [&_svg]:h-5 [&_svg]:w-5 ${managerDashboardTones[tone]}`} aria-hidden="true">{icon}</span>
         <span className="min-w-0 flex-1">
             <span className="block text-[12px] font-semibold leading-4 text-[#25153D]">{title}</span>
             <span className="mt-1 block break-words text-[24px] font-bold leading-none tabular-nums text-[#25153D]">{value === null ? "—" : value.toLocaleString("en-PH")}</span>

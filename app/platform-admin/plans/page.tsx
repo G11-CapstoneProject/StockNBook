@@ -12,6 +12,7 @@ import {
     Modal,
     PrimaryButton,
 } from "../_components/AdminUI";
+import { DetailCardsSkeleton, SkeletonBlock } from "@/components/loading/ModuleSkeletons";
 
 type Plan = {
     id: number;
@@ -253,7 +254,7 @@ export default function PlansPage() {
                                 Subscriber mix
                             </span>
 
-                            <div className="flex h-2 flex-1 overflow-hidden rounded-full bg-[#F3EFE3]">
+                            {loading ? <SkeletonBlock className="h-2 flex-1 rounded-full" /> : <div className="flex h-2 flex-1 overflow-hidden rounded-full bg-[#F3EFE3]">
                                 {plans
                                     .filter(
                                         (p) =>
@@ -274,20 +275,16 @@ export default function PlansPage() {
                                             title={`${p.name}: ${p.active_subscribers}`}
                                         />
                                     ))}
-                            </div>
+                            </div>}
 
-                            <span className="shrink-0 text-[11px] text-[#8A7D92]">
+                            {loading ? <SkeletonBlock className="h-3 w-20 shrink-0" /> : <span className="shrink-0 text-[11px] text-[#8A7D92]">
                                 {totalActiveSubscribers} active total
-                            </span>
+                            </span>}
                         </div>
                     </Card>
 
                     {loading ? (
-                        <Card>
-                            <p className="py-8 text-center text-xs text-[#8A7D92]">
-                                Loading plans...
-                            </p>
-                        </Card>
+                        <DetailCardsSkeleton count={4} className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4" label="Loading plans" />
                     ) : (
                         <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
                             {plans.map((plan) => (

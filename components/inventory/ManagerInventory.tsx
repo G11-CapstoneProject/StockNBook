@@ -15,7 +15,6 @@ import {
     Download,
     Pencil,
     Plus,
-    RefreshCw,
     Search,
     Settings2,
     ShoppingCart,
@@ -26,6 +25,7 @@ import {
     useInventoryController,
     type InventoryController,
 } from "@/hooks/useInventory";
+import { FormSkeleton, LinesSkeleton, TableSkeleton } from "@/components/loading/ModuleSkeletons";
 
 // Keep Inventory filters visually consistent without changing their values or handlers.
 function ManagerInventoryFilterSelect({ containerClassName = "", className = "", children, ...props }:
@@ -251,24 +251,6 @@ const DAY_IN_MILLISECONDS = 24 * 60 * 60 * 1000;
 const labelClass = "text-xs font-semibold text-[#5A476A]";
 const fieldClass =
     "w-full rounded-xl border border-[#E3D8EA] bg-white p-3 text-sm text-[#1A1220] placeholder:text-[#9B8AAA] focus:border-[#2B174C] focus:outline-none focus:ring-1 focus:ring-[#2B174C]";
-
-function formatCurrentDateTime(value: Date) {
-    const dateLabel = value.toLocaleDateString("en-US", {
-        month: "long",
-        day: "numeric",
-        year: "numeric",
-    });
-
-    const timeLabel = value
-        .toLocaleTimeString("en-US", {
-            hour: "numeric",
-            minute: "2-digit",
-            hour12: true,
-        })
-        .toLowerCase();
-
-    return `${dateLabel} | ${timeLabel}`;
-}
 
 function formatNumber(value: number | string) {
     return Number(value || 0).toLocaleString("en-PH");
@@ -1088,9 +1070,6 @@ export default function ManagerInventory() {
     const inv = useInventoryController();
     // UI-only switch: the existing Sales inventory remains unchanged.
     const [inventoryTab, setInventoryTab] = React.useState<"sales" | "rentals">("sales");
-    const [currentDateTime, setCurrentDateTime] = React.useState<Date | null>(
-        null
-    );
     const [statusFilter, setStatusFilter] = React.useState("All Status");
     const [salesOrders, setSalesOrders] = React.useState<ManagerPosOrder[]>([]);
     const [salesRefreshKey, setSalesRefreshKey] =
@@ -1103,14 +1082,6 @@ export default function ManagerInventory() {
     const [disposalSelection, setDisposalSelection] = React.useState<{product: Product; variantId: number | null} | null>(null);
     const [restockToast, setRestockToast] = React.useState<SuccessToastMessage | null>(null);
     const closeRestockToast = React.useCallback(() => setRestockToast(null), []);
-
-    React.useEffect(() => {
-        const updateDateTime = () => setCurrentDateTime(new Date());
-        updateDateTime();
-
-        const timer = window.setInterval(updateDateTime, 30_000);
-        return () => window.clearInterval(timer);
-    }, []);
 
     const branchBadge = inv.assignedBranchName || "Assigned Branch";
     const branchSelection = inv as InventoryController & {
@@ -1469,43 +1440,18 @@ export default function ManagerInventory() {
     return (
         <>
             <header className="sticky top-0 z-20 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 font-sans backdrop-blur">
-                <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-3">
-                    <div>
-                        <div className="flex items-center gap-3">
-                            <h1 className="text-[25px] font-bold text-[#1A1220]">
-                                Inventory
-                            </h1>
-
-                            <span className="rounded-lg bg-[#EFE8F8] px-3.5 py-1.5 text-sm font-medium text-[#4E2C66]">
-                                {branchBadge}
-                            </span>
+                <div className="flex min-h-[72px] flex-wrap items-center justify-between gap-x-4 gap-y-3 px-6 py-3">
+                    <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                            <h1 className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-[#1A1220] sm:text-[25px]">Inventory</h1>
+                            <span className="inline-block max-w-full truncate rounded-lg border border-[#E2D6F3] bg-[#F7F1FF] px-3 py-1 align-middle text-sm font-medium text-[#5A35A5]">{branchBadge}</span>
                         </div>
-
-                        <p className="mt-0.5 text-xs text-[#766983]">
-                            Manage products for sales and equipment for rentals.
-                        </p>
-                    </div>
-
-                    <div className="flex items-center gap-2.5">
-                        <span className="inline-flex h-[42px] items-center rounded-xl border border-[#E6DDF0] bg-white px-3.5 text-sm font-semibold text-[#2B174C] shadow-sm">
-                            {currentDateTime
-                                ? formatCurrentDateTime(currentDateTime)
-                                : "Loading date..."}
-                        </span>
-
-                        <button
-                            type="button"
-                            onClick={() => window.location.reload()}
-                            className="inline-flex h-[42px] items-center gap-2 rounded-xl bg-[#2B174C] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1B0D31]"
-                        >
-                            <RefreshCw size={16} />
-                            Refresh
-                        </button>
+                        <p className="mt-1 text-sm leading-5 text-[#7A6A84]">Manage products for sales and equipment for rentals.</p>
                     </div>
                 </div>
             </header>
 
-            <main className="space-y-4 px-5 py-5 font-sans">
+            <main className="space-y-4 px-6 py-5 font-sans">
                 {/* Sales / Rentals are separate inventory views. No sales data is reused for rentals. */}
                 <section aria-label="Inventory type" className="flex flex-col gap-3 rounded-2xl bg-gradient-to-r from-[#F1F3FF] to-[#F7F5FF] px-4 py-3 shadow-sm sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex min-w-0 items-center gap-3">
@@ -1513,7 +1459,7 @@ export default function ManagerInventory() {
                             {inventoryTab === "sales" ? <ShoppingCart size={22} /> : <CalendarClock size={22} />}
                         </span>
                         <div className="min-w-0">
-                            <h2 className="text-[25px] font-bold text-[#1A1220]">
+                            <h2 className="text-[18px] font-bold leading-snug text-[#1A1220] sm:text-[20px]">
                                 {inventoryTab === "sales" ? "Consumable Inventory" : "Rental Inventory"}
                             </h2>
                             <p className="mt-0.5 text-xs text-[#766983]">
@@ -1587,6 +1533,7 @@ export default function ManagerInventory() {
                         <div className="grid min-w-0 grid-cols-1 gap-4">
                             <StockActionCenter
 
+                                loading={inv.productsLoading}
                                 search={inv.search}
                                 rows={actionRows}
                                 branchName={branchBadge}
@@ -1691,7 +1638,7 @@ function ManagerMetricCard({label, value, helper, icon, tone, loading = false}: 
                     <span className="block h-2.5 w-40 max-w-full animate-pulse rounded-lg bg-[#EEE8F3]"/>
                 </span>
             </> : <>
-                <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${iconClassName}`} aria-hidden="true">{icon}</span>
+                <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl [&_svg]:h-5 [&_svg]:w-5 ${iconClassName}`} aria-hidden="true">{icon}</span>
                 <span className="min-w-0 flex-1">
                     <span className="block text-[12px] font-semibold leading-4 text-[#25153D]">{label}</span>
                     <span className="mt-1 block break-words text-[24px] font-bold leading-none text-[#25153D] tabular-nums">{formatNumber(value)}</span>
@@ -1810,7 +1757,7 @@ function ExpiredStockDisposalDialog({product, variantId, onClose, onCompleted}: 
                 <p className="rounded-xl border border-[#F3D0D5] bg-[#FFF4F4] p-3 text-xs leading-5 text-[#AA2435]">
                     Expired batches are already unavailable for POS and Bookings. This action records physical disposal; it does not delete the product or its history. Confirm the actual units removed before saving.
                 </p>
-                {loading ? <p className="text-sm text-[#806A8C]">Loading expired batches...</p>
+                {loading ? <FormSkeleton fields={2} button={false} label="Loading expired batches"/>
                     : batches.length === 0 ? <p className="text-sm text-[#806A8C]">No expired units remain pending disposal for this product or variant.</p>
                         : <>
                             <div className="space-y-1"><label className={labelClass} htmlFor="expired-disposal-batch">Expired batch</label>
@@ -2039,7 +1986,7 @@ function ReceiveStockDialog({ product, onClose, onSaved }: {
                             </div>
 
                         </div>
-                        {loading ? <p className="text-sm text-[#806A8C]">Loading receiving details...</p> : (
+                        {loading ? <FormSkeleton fields={3} button={false} label="Loading receiving details"/> : (
                             <>
                                 <section className="space-y-3">
                                     <h3 className="text-sm font-bold text-[#21132E]">{details.hasVariants ? "Variants to Restock" : "Stock to Receive"}</h3>
@@ -2088,6 +2035,7 @@ function ReceiveStockDialog({ product, onClose, onSaved }: {
 
 function StockActionCenter({
 
+                               loading = false,
                                rows,
                                search,
                                branchName,
@@ -2106,6 +2054,7 @@ function StockActionCenter({
     onDispose: (product: Product, variantId: number | null) => void;
     onDelete: (product: Product) => void;
     onVariantRemoved: (name: string, mode: "archive" | "permanent") => Promise<void>;
+    loading?: boolean;
 }) {
     const [filter, setFilter] = React.useState<ActionCenterFilter>("All");
     const [reviewRow, setReviewRow] = React.useState<ActionCenterRow | null>(null);
@@ -2161,7 +2110,9 @@ function StockActionCenter({
             </div>
             {exportError && <p role="alert" className="px-4 py-1 text-xs text-red-600">{exportError}</p>}
 
-            {visibleRows.length === 0 ? (
+            {loading && rows.length === 0 ? (
+                <TableSkeleton bare rows={3} columns={5} label="Loading stock actions"/>
+            ) : visibleRows.length === 0 ? (
                 <div className="px-5 py-8 text-center text-sm text-[#8A7D90]">
                     No items found for the selected stock action filter.
                 </div>
@@ -2657,7 +2608,9 @@ function ManagerInventoryTable({
                 <ManagerSearchActions inv={inv} />
             </div>
 
-            {products.length === 0 ? (
+            {inv.productsLoading && products.length === 0 ? (
+                <TableSkeleton bare rows={5} columns={8} label="Loading branch inventory"/>
+            ) : products.length === 0 ? (
                 <div className="flex min-h-[180px] items-center justify-center px-5 text-center text-sm text-[#8A7D90]">
                     No products found for the current filters.
                 </div>
@@ -2991,7 +2944,7 @@ function SuccessToast({
         >
             <span
                 className={[
-                    "mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full",
+                    "mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl",
                     isError
                         ? "bg-[#FFE7EA] text-[#D92C3F]"
                         : "bg-[#E5F8EC] text-[#23834A]",
@@ -3932,7 +3885,7 @@ export function InventoryDialogs({ inv }: { inv: InventoryController }) {
                             }
                         >
                             {inv.formMode === "product" && purchaseLoading && (
-                                <p className="rounded-xl bg-[#F7F1FF] p-3 text-sm text-[#4E2C66]">Loading saved pricing details...</p>
+                                <LinesSkeleton lines={2} label="Loading saved pricing details" className="rounded-xl border border-[#EEE8F3] bg-white p-3"/>
                             )}
                             {inv.formMode === "product" && purchaseError && (
                                 <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{purchaseError}. Close and reopen Edit Product to retry.</p>

@@ -807,7 +807,7 @@ export function StatCard({
                 </p>
 
                 <span
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${iconClassName}`}
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${iconClassName}`}
                 >
                     {icon}
                 </span>
@@ -915,7 +915,7 @@ function StockAlertsDialog({
             <div className="w-full max-w-4xl rounded-2xl bg-white p-5 shadow-xl sm:p-6">
                 <div className="mb-4 flex items-start justify-between gap-4">
                     <div className="flex items-start gap-3">
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#FFF8D8] text-[#8A5A00]">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FFF8D8] text-[#8A5A00]">
                             <AlertTriangle size={20} />
                         </div>
 
@@ -1202,7 +1202,7 @@ function ExpirationAlertsDialog({
             <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#E6DDF0] bg-white shadow-xl">
                 <div className="flex items-start justify-between gap-4 border-b border-[#E6DDF0] px-5 py-4 sm:px-6">
                     <div className="flex items-start gap-3">
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#F3ECFF] text-[#6D35D4]">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#F3ECFF] text-[#6D35D4]">
                             <CalendarClock size={20} />
                         </div>
 
@@ -2227,7 +2227,7 @@ export function SuccessToast({
                     : "translate-y-0 opacity-100",
             ].join(" ")}
         >
-            <span className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${isError ? "bg-[#FFE7EA] text-[#D92C3F]" : "bg-[#E5F8EC] text-[#23834A]"}`}>
+            <span className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${isError ? "bg-[#FFE7EA] text-[#D92C3F]" : "bg-[#E5F8EC] text-[#23834A]"}`}>
                 {isError ? <AlertTriangle size={20} strokeWidth={2.4} /> : <CheckCircle2 size={20} strokeWidth={2.4} />}
             </span>
 

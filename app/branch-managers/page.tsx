@@ -2,7 +2,7 @@
 
 import RoleSidebar from "@/components/sidebar/RoleSidebar";
 import RequirePermission from "@/components/permissions/RequirePermission";
-import { ModuleSkeleton } from "@/components/loading/ModuleSkeletons";
+import { KpiCardSkeleton, TableSkeleton, SkeletonBlock } from "@/components/loading/ModuleSkeletons";
 import {
     type ReactNode,
     useCallback,
@@ -19,7 +19,6 @@ import {
     Filter,
     Mail,
     Plus,
-    RefreshCw,
     Search,
     UserCheck,
     UsersRound,
@@ -125,24 +124,6 @@ function normalizeManager(value: unknown): BranchManager {
     };
 }
 
-function formatCurrentDateTime(value: Date) {
-    const dateLabel = value.toLocaleDateString("en-US", {
-        month: "long",
-        day: "numeric",
-        year: "numeric",
-    });
-
-    const timeLabel = value
-        .toLocaleTimeString("en-US", {
-            hour: "numeric",
-            minute: "2-digit",
-            hour12: true,
-        })
-        .toLowerCase();
-
-    return `${dateLabel} | ${timeLabel}`;
-}
-
 function getStatusLabel(status: ManagerStatus) {
     if (status === "active") return "Active";
     if (status === "inactive") return "Inactive";
@@ -175,7 +156,6 @@ export default function BranchManagersPage() {
         "all" | ManagerStatus
     >("all");
     const [error, setError] = useState("");
-    const [currentDateTime, setCurrentDateTime] = useState<Date | null>(null);
 
     const [resendingManagerId, setResendingManagerId] =
         useState<number | null>(null);
@@ -279,17 +259,6 @@ export default function BranchManagersPage() {
         const timeout = window.setTimeout(() => setNotice(null), 5600);
         return () => window.clearTimeout(timeout);
     }, [notice]);
-
-    useEffect(() => {
-        const updateDateTime = () => setCurrentDateTime(new Date());
-
-        updateDateTime();
-        const timer = window.setInterval(updateDateTime, 30_000);
-
-        return () => {
-            window.clearInterval(timer);
-        };
-    }, []);
 
     const totals = useMemo(() => {
         const active = managers.filter(
@@ -580,40 +549,11 @@ export default function BranchManagersPage() {
                 <RoleSidebar />
 
                 <main className="min-w-0 flex-1 overflow-y-auto font-sans">
-                    <header className="sticky top-0 z-20 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 backdrop-blur">
-                        <div className="flex min-h-[86px] flex-wrap items-center justify-between gap-4 px-6 py-3.5">
+                    <header className="sticky top-0 z-20 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 font-sans backdrop-blur">
+                        <div className="flex min-h-[72px] flex-wrap items-center justify-between gap-x-4 gap-y-3 px-6 py-3">
                             <div className="min-w-0">
-                                <h1 className="text-[26px] font-bold tracking-[-0.02em] text-[#1A1220]">
-                                    Branch Managers
-                                </h1>
-                                <p className="mt-1 text-[12px] text-[#7A6A84]">
-                                    Manage branch managers and their access across all branches.
-                                </p>
-                            </div>
-
-                            <div className="flex items-center gap-2.5">
-                            <span className="inline-flex h-[42px] items-center rounded-xl border border-[#E6DDF0] bg-white px-3.5 text-sm font-semibold text-[#2B174C] shadow-sm">
-                                {currentDateTime
-                                    ? formatCurrentDateTime(currentDateTime)
-                                    : "Loading date..."}
-                            </span>
-
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        void loadManagers();
-                                    }}
-                                    disabled={loading}
-                                    aria-label="Refresh branch managers"
-                                    title="Refresh branch managers"
-                                    className="inline-flex h-[42px] items-center gap-2 rounded-xl bg-[#2B174C] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1B0D31] disabled:cursor-not-allowed disabled:opacity-60"
-                                >
-                                    <RefreshCw
-                                        size={16}
-                                        className={loading ? "animate-spin" : ""}
-                                    />
-                                    {loading ? "Refreshing..." : "Refresh"}
-                                </button>
+                                <h1 className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-[#1A1220] sm:text-[25px]">Branch Managers</h1>
+                                <p className="mt-1 text-sm leading-5 text-[#7A6A84]">Manage branch managers and their access across all branches.</p>
                             </div>
                         </div>
                     </header>
@@ -621,6 +561,7 @@ export default function BranchManagersPage() {
                     <section className="space-y-4 px-6 py-5">
                         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                             <StatCard
+                                loading={loading && managers.length === 0}
                                 title="Total Managers"
                                 value={totals.total}
                                 subtitle="Across all branches"
@@ -628,6 +569,7 @@ export default function BranchManagersPage() {
                                 tone="violet"
                             />
                             <StatCard
+                                loading={loading && managers.length === 0}
                                 title="Active Managers"
                                 value={totals.active}
                                 subtitle="Currently active"
@@ -635,6 +577,7 @@ export default function BranchManagersPage() {
                                 tone="green"
                             />
                             <StatCard
+                                loading={loading && managers.length === 0}
                                 title="Inactive Managers"
                                 value={totals.inactive}
                                 subtitle="Currently inactive"
@@ -642,6 +585,7 @@ export default function BranchManagersPage() {
                                 tone="red"
                             />
                             <StatCard
+                                loading={loading && managers.length === 0}
                                 title="Pending Invitations"
                                 value={pendingInvites.length}
                                 subtitle="Awaiting account activation"
@@ -663,7 +607,7 @@ export default function BranchManagersPage() {
                                         <UsersRound size={21} strokeWidth={2} />
                                     </span>
                                     <div className="min-w-0">
-                                        <h2 className="text-[18px] font-bold tracking-[-0.015em] text-[#1A1220]">Manager List</h2>
+                                        <h2 className="text-[16px] font-bold leading-[22px] text-[#1A1220]">Manager List</h2>
                                         <p className="mt-0.5 text-xs text-[#7A6A84]">Managers assigned across all branches.</p>
                                     </div>
                                 </div>
@@ -714,10 +658,10 @@ export default function BranchManagersPage() {
                             </div>
 
                             {loading && managers.length === 0 ? (
-                                <div className="p-4"><ModuleSkeleton variant="team" /></div>
+                                <TableSkeleton bare rows={6} columns={6} label="Loading branch managers" />
                             ) : listedManagers.length === 0 ? (
                                 <div className="flex min-h-[136px] flex-col items-center justify-center px-4 text-center">
-                                <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[#F1EBFF] text-[#6D35D4]">
+                                <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#F1EBFF] text-[#6D35D4]">
                                     <UsersRound size={22} />
                                 </span>
                                     <p className="mt-3 text-sm font-semibold text-[#1A1220]">
@@ -835,7 +779,7 @@ export default function BranchManagersPage() {
                                     </div>
                                 </div>
                                 <div className="flex items-center gap-2.5">
-                                    <span className="text-xs font-semibold text-[#A56607]">{pendingInvites.length} pending</span>
+                                    {loading && managers.length === 0 ? <SkeletonBlock className="h-3 w-16" /> : <span className="text-xs font-semibold text-[#A56607]">{pendingInvites.length} pending</span>}
                                     {pendingInvites.length > 0 && (
                                         <button type="button" onClick={exportManagerInvites} title="Download pending manager invites as PDF" aria-label="Download pending manager invites as PDF"
                                                 className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#E6DDF0] bg-white text-[#6D35D4] transition hover:bg-[#F7F1FF]"><Download size={17} /></button>
@@ -926,7 +870,7 @@ export default function BranchManagersPage() {
                     </div>}
 
                     {notice && <div role="status" aria-live="polite" className="fixed bottom-5 right-5 z-[100] flex w-[min(390px,calc(100vw-32px))] items-start gap-3 rounded-[18px] border border-[#E6DDF0] bg-white p-4 shadow-xl">
-                        <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${notice.kind === "success" ? "bg-[#E8F7EE] text-[#138342]" : notice.kind === "warning" ? "bg-[#FFF6DF] text-[#A56607]" : "bg-[#FDEDED] text-[#C13333]"}`}>{notice.kind === "success" ? <CheckCircle2 size={20}/> : notice.kind === "warning" ? <Mail size={20}/> : <UserX size={20}/>}</span>
+                        <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${notice.kind === "success" ? "bg-[#E8F7EE] text-[#138342]" : notice.kind === "warning" ? "bg-[#FFF6DF] text-[#A56607]" : "bg-[#FDEDED] text-[#C13333]"}`}>{notice.kind === "success" ? <CheckCircle2 size={20}/> : notice.kind === "warning" ? <Mail size={20}/> : <UserX size={20}/>}</span>
                         <div className="flex-1"><p className="text-sm font-bold text-[#1A1220]">{notice.title}</p><p className="mt-1 text-xs text-[#7A6A84]">{notice.message}</p></div><button type="button" onClick={() => setNotice(null)} aria-label="Dismiss notification" className="text-[#7A6A84]"><X size={16}/></button>
                     </div>}
 
@@ -969,41 +913,45 @@ const statToneStyles: Record<
 };
 
 function StatCard({
+                      loading = false,
                       title,
                       value,
                       subtitle,
                       icon,
                       tone,
                   }: {
+    loading?: boolean;
     title: string;
     value: number;
     subtitle: string;
     icon: ReactNode;
     tone: StatTone;
 }) {
+    if (loading) return <KpiCardSkeleton label={`Loading ${title}`} />;
+
     const style = statToneStyles[tone];
 
     return (
         <div
-            className="flex min-h-[132px] items-center gap-3 rounded-[18px] bg-white px-4 py-4"
+            className="flex min-h-[108px] min-w-0 w-full items-center gap-3 rounded-[16px] bg-white px-3.5 py-3 text-left"
             style={{
                 boxShadow: `inset 0 0 0 1px ${style.borderColor}, 0 2px 8px rgba(45, 27, 78, 0.06)`,
             }}
         >
             <span
-                className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-full ${style.iconBackground} ${style.iconColor}`}
+                className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl [&_svg]:h-5 [&_svg]:w-5 ${style.iconBackground} ${style.iconColor}`}
             >
                 {icon}
             </span>
 
             <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-[#281246]">
+                <p className="block text-[12px] font-semibold leading-4 text-[#25153D]">
                     {title}
                 </p>
-                <p className="mt-1.5 text-[26px] font-bold leading-none text-[#1A1220]">
+                <p className="mt-1 block break-words text-[24px] font-bold leading-none tabular-nums text-[#25153D]">
                     {value}
                 </p>
-                <p className="mt-2 text-xs text-[#8A7D92]">
+                <p className="mt-1 block text-[11px] leading-4 text-[#806A8C]">
                     {subtitle}
                 </p>
             </div>

@@ -4,7 +4,8 @@ import { useRouter } from "next/navigation";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { AlertTriangle, Box, CalendarClock, ClipboardCheck, CornerUpLeft, RefreshCw, Wrench, PieChart, BarChart3, ShoppingCart, Package, ShieldCheck, CheckCircle2, Clock3 } from "lucide-react";
 
-type TaskStatus = "To Prepare" | "For Release" | "Checking Return";
+type BookingCountStatus = "To Prepare" | "For Release" | "Checking Return";
+type TaskStatus = BookingCountStatus | "Expected Return";
 type Task = {key:string; reference:string;customer:string;scheduledDate:string;status:TaskStatus};
 type Alert = {key:string;product:string;available:number;status:"Low Stock"|"Out of Stock"};
 type Repair = {key:string;equipmentNo:string;product:string;units:number;status:"Under Repair"};
@@ -14,8 +15,10 @@ type ConsumableHealth = {healthy:number;lowStock:number;outOfStock:number};
 type InventoryAlertSummary = {expiring:number;expired:number;lowStock:number;outOfStock:number;underRepair:number};
 type RentalHealth = {serviceable:number;underRepair:number;otherUnavailable?:number};
 type Summary = {success:true;access:Access;today:string;branchId:number;staffId:string;tasks:Task[]|null;alerts:Alert[]|null;repair:Repair[]|null;condition:RentalHealth|null;consumableHealth?:ConsumableHealth|null;inventoryAlertSummary?:InventoryAlertSummary|null;walkIn:Hour[]|null;errors:string[]};
-const statuses:TaskStatus[]=["To Prepare","For Release","Checking Return"];
-const statusColors:Record<TaskStatus,string>={"To Prepare":"#6C3AD6","For Release":"#25865B","Checking Return":"#2169CF"};
+// Only these three task types are represented in the existing KPI cards and donut.
+const statuses:BookingCountStatus[]=["To Prepare","For Release","Checking Return"];
+const scheduleStatuses:TaskStatus[]=[...statuses,"Expected Return"];
+const statusColors:Record<TaskStatus,string>={"To Prepare":"#6C3AD6","For Release":"#25865B","Checking Return":"#2169CF","Expected Return":"#A66A00"};
 const cardClass = "min-w-0 rounded-2xl border border-[#E7DFEC] bg-white shadow-sm";
 const headerClass = "flex min-h-[64px] min-w-0 items-center gap-2.5 px-4 py-3.5";
 const iconClass = "flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px]";
@@ -53,7 +56,7 @@ function Metric({label,value,helper,icon,tone,onClick,loading}:{label:string;val
 }
 
 function Status({value}:{value:TaskStatus|Alert['status']|Repair['status']}) {
-    return <span className="font-semibold" style={{color:statuses.includes(value as TaskStatus)?statusColors[value as TaskStatus]:value==='Out of Stock'?'#D52B2B':'#A66A00'}}>{value}</span>;
+    return <span className="font-semibold" style={{color:scheduleStatuses.includes(value as TaskStatus)?statusColors[value as TaskStatus]:value==='Out of Stock'?'#D52B2B':'#A66A00'}}>{value}</span>;
 }
 function Title({title,description,icon,tone,action}:{title:string;description:string;icon:ReactNode;tone:string;action?:ReactNode}) {
     return <div className={`${headerClass} flex-wrap justify-between`}><div className="flex min-w-0 flex-1 items-center gap-2.5"><span className={`${iconClass} ${tone}`} aria-hidden="true">{icon}</span><div className="min-w-0"><h2 className="break-words text-[15px] font-bold leading-5 text-[#1A1220]">{title}</h2><p className="mt-0.5 text-[11px] leading-4 text-[#86778F]">{description}</p></div></div>{action}</div>;
@@ -213,7 +216,7 @@ export default function StaffDashboard() {
     const openRental=()=>router.push('/inventory?tab=rental');
     const openPOS=()=>router.push('/pos');
     const metrics:ReactNode[]=[];
-    if(B){metrics.push(...counts.map((s,i)=><Metric key={s.label} label={s.label==='Checking Return'?'Checking Returns':s.label} value={data?.tasks===null?null:s.value} helper={['Due within two days or outstanding','Inspect Product Return','Inspect Product Return'][i]} icon={[<ClipboardCheck key="p" size={23}/>,<Box key="r" size={23}/>,<CornerUpLeft key="e" size={23}/>][i]} tone={(['violet','green','blue'] as const)[i]} loading={false} onClick={openBookings}/>));}
+    if(B){metrics.push(...counts.map((s,i)=><Metric key={s.label} label={s.label==='Checking Return'?'Checking Returns':s.label} value={data?.tasks===null?null:s.value} helper={['Due within two days or outstanding','Ready for pickup or delivery','Returned items awaiting inspection'][i]} icon={[<ClipboardCheck key="p" size={23}/>,<Box key="r" size={23}/>,<CornerUpLeft key="e" size={23}/>][i]} tone={(['violet','green','blue'] as const)[i]} loading={false} onClick={openBookings}/>));}
     if(I){
         if(!B&&!P)metrics.push(<Metric key="healthy" label="Healthy Stock" value={consumable?.healthy??null} helper="Stock records above alert level" icon={<CheckCircle2 size={23}/>} tone="green" loading={false} onClick={openInventory}/>);
         metrics.push(<Metric key="stock" label="Stock Alerts" value={data?.alerts===null?null:alerts.length} helper="Low or out-of-stock items" icon={<AlertTriangle size={23}/>} tone="orange" loading={false} onClick={openInventory}/>);
@@ -232,7 +235,7 @@ export default function StaffDashboard() {
                 {data.errors.length>0&&<p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">{data.errors.join(' ')}</p>}
                 {!metrics.length?<div className={`${cardClass} flex min-h-[180px] flex-col items-center justify-center gap-3 p-6 text-center`}><span className={`${iconClass} bg-[#F3EBFF] text-[#6C3AD6]`}><ShieldCheck size={20}/></span><h2 className="text-sm font-semibold text-[#25153D]">No assigned operational tasks.</h2></div>:<div className={`grid shrink-0 grid-cols-1 gap-3 sm:grid-cols-2 ${metrics.length===3?'xl:grid-cols-3':metrics.length===4?'xl:grid-cols-4':''}`}>{metrics}</div>}
                 {B&&<div className={`grid min-w-0 grid-cols-1 items-stretch gap-3 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] ${!I?'xl:flex-1 xl:min-h-[360px]':''}`}>
-                    <TablePanel title="Booking Task Schedule" description="Booking activities requiring staff attention." icon={<CalendarClock size={18}/>} tone="bg-[#F3EBFF] text-[#6C3AD6]" headers={['Booking No.','Customer','Scheduled Date','Status']} rows={filtered.map(t=>({key:t.key,cells:[t.reference,t.customer,scheduledDateLabel(t.scheduledDate,today),<Status value={t.status}/>]}))} empty={filter==='All Statuses'?'No outstanding booking tasks.':'No tasks match this status.'} unavailable={data.tasks===null} action={<select aria-label="Filter booking tasks" value={filter} onChange={e=>setFilter(e.target.value as typeof filter)} className="h-9 max-w-full rounded-xl border border-[#E3D8EA] bg-white px-2 text-[11px] font-semibold text-[#2B174C] outline-none focus:ring-2 focus:ring-[#7651BA]"><option>All Statuses</option>{statuses.map(s=><option key={s}>{s}</option>)}</select>} footer={{label:'View Bookings',onClick:()=>router.push('/bookings')}}/>
+                    <TablePanel title="Booking Task Schedule" description="Booking activities requiring staff attention." icon={<CalendarClock size={18}/>} tone="bg-[#F3EBFF] text-[#6C3AD6]" headers={['Booking No.','Customer','Scheduled Date','Status']} rows={filtered.map(t=>({key:t.key,cells:[t.reference,t.customer,scheduledDateLabel(t.scheduledDate,today),<Status value={t.status}/>]}))} empty={filter==='All Statuses'?'No outstanding booking tasks.':'No tasks match this status.'} unavailable={data.tasks===null} action={<select aria-label="Filter booking tasks" value={filter} onChange={e=>setFilter(e.target.value as typeof filter)} className="h-9 max-w-full rounded-xl border border-[#E3D8EA] bg-white px-2 text-[11px] font-semibold text-[#2B174C] outline-none focus:ring-2 focus:ring-[#7651BA]"><option>All Statuses</option>{scheduleStatuses.map(s=><option key={s}>{s}</option>)}</select>} footer={{label:'View Bookings',onClick:()=>router.push('/bookings')}}/>
                     <Donut title="Booking Status" description="Overview of current booking tasks." icon={<PieChart size={18}/>} tone="bg-[#ECEEFF] text-[#4F57C5]" slices={counts} unavailable={data.tasks===null} selected={filter} onSelect={label=>setFilter(previous=>previous===label?'All Statuses':label as TaskStatus)}/>
                 </div>}
                 {I&&(!B ? <div className="grid min-w-0 grid-cols-1 items-stretch gap-3 lg:grid-cols-2">

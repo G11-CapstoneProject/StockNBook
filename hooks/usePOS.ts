@@ -340,6 +340,13 @@ export function usePOS() {
     const [ownerOrderEndDate, setOwnerOrderEndDate] = useState<string>("");
     const [ownerOrderSearch, setOwnerOrderSearchState] = useState("");
     const [ownerOrderPage, setOwnerOrderPage] = useState(1);
+    const [ownerBaseLoading, setOwnerBaseLoading] = useState(false);
+    const [ownerLoadedScope, setOwnerLoadedScope] = useState<string | null>(null);
+    const [ownerLoadingMore, setOwnerLoadingMore] = useState(false);
+    const [ownerLoadMoreError, setOwnerLoadMoreError] = useState<string | null>(null);
+    const ownerHistoryRef = useRef<{
+        scope: string; page: number; totalPages: number; loading: boolean;
+    } | null>(null);
     const ownerOrderPageSize = 50;
     const [ownerOrderTotal, setOwnerOrderTotal] = useState(0);
     const [ownerOrderTotalPages, setOwnerOrderTotalPages] = useState(1);
@@ -356,14 +363,27 @@ export function usePOS() {
     const [ownerPaymentFilter, setOwnerPaymentFilterState] = useState("");
     const [ownerDateSort, setOwnerDateSortState] = useState<"NEWEST" | "OLDEST">("NEWEST");
     const setOwnerSalesSource = useCallback((value: "ALL" | "BOOKING" | "WALK_IN") => {
-        setOwnerSalesSourceState(value); setOwnerOrderPage(1);
+        setOwnerSalesSourceState(value);
     }, []);
     const setOwnerPaymentFilter = useCallback((value: string) => {
-        setOwnerPaymentFilterState(value); setOwnerOrderPage(1);
+        setOwnerPaymentFilterState(value);
     }, []);
     const setOwnerDateSort = useCallback((value: "NEWEST" | "OLDEST") => {
-        setOwnerDateSortState(value); setOwnerOrderPage(1);
+        setOwnerDateSortState(value);
     }, []);
+
+    // Both the first page and subsequent scroll requests must use exactly the same filters.
+    const ownerReportFilters = useMemo(() => ({
+        sales_source: ownerSalesSource,
+        payment_method: ownerPaymentFilter,
+        sort: ownerDateSort,
+        ...(selectedSalesBranchId ? { branch_id: Number(selectedSalesBranchId) } : {}),
+        ...(ownerOrderStartDate ? { date_from: ownerOrderStartDate } : {}),
+        ...(ownerOrderEndDate ? { date_to: ownerOrderEndDate } : {}),
+        ...(ownerOrderSearch.trim() ? { search: ownerOrderSearch.trim() } : {}),
+    }), [ownerSalesSource, ownerPaymentFilter, ownerDateSort, selectedSalesBranchId,
+        ownerOrderStartDate, ownerOrderEndDate, ownerOrderSearch]);
+    const ownerOrderScope = JSON.stringify(ownerReportFilters);
 
     // Manager sees the complete history of their assigned branch, in pages.
     // Search and date filtering are performed by MySQL, not just on the current page.
@@ -410,19 +430,16 @@ export function usePOS() {
         (startDate: string, endDate: string) => {
             setOwnerOrderStartDate(startDate);
             setOwnerOrderEndDate(endDate);
-            setOwnerOrderPage(1);
         },
         []
     );
 
     const setOwnerOrderSearch = useCallback((value: string) => {
         setOwnerOrderSearchState(value);
-        setOwnerOrderPage(1);
     }, []);
 
     const setSelectedSalesBranchId = useCallback((value: string) => {
         setSelectedSalesBranchIdState(value);
-        setOwnerOrderPage(1);
     }, []);
 
     const [categoryFilter, setCategoryFilter] = useState<string>("All");
@@ -476,6 +493,15 @@ export function usePOS() {
             currentRole === "manager" || currentRole === "staff";
         const todayISO = getManilaDateInputValue();
 
+        // A fresh Owner report always starts at page one. Invalidate any older
+        // scroll request so it cannot append rows after a refresh/filter change.
+        ownerHistoryRef.current = null;
+        if (isCurrentOwner) {
+            setOwnerBaseLoading(true);
+            setOwnerLoadingMore(false);
+            setOwnerLoadMoreError(null);
+        }
+
         try {
             /*
              * Owner is monitoring-only in POS. Do not download the full product
@@ -521,20 +547,7 @@ export function usePOS() {
                         sales_source: managerSalesSource,
                         ...(managerPaymentFilter !== "ALL" ? { payment_method: managerPaymentFilter } : {}),
                     } : {}),
-                    ...(isCurrentOwner ? {
-                        sales_source: ownerSalesSource,
-                        payment_method: ownerPaymentFilter,
-                        sort: ownerDateSort,
-                    } : {}),
-                    ...(isCurrentOwner && selectedSalesBranchId
-                        ? { branch_id: Number(selectedSalesBranchId) }
-                        : {}),
-                    ...(isCurrentOwner && ownerOrderStartDate
-                        ? { date_from: ownerOrderStartDate }
-                        : {}),
-                    ...(isCurrentOwner && ownerOrderEndDate
-                        ? { date_to: ownerOrderEndDate }
-                        : {}),
+                    ...(isCurrentOwner ? ownerReportFilters : {}),
                     ...(isCurrentManager && managerOrderStartDate
                         ? { date_from: managerOrderStartDate }
                         : {}),
@@ -544,10 +557,10 @@ export function usePOS() {
                     ...((isCurrentOwner || isCurrentManager)
                         ? {
                             paginate: true,
-                            page: isCurrentOwner ? ownerOrderPage : managerOrderPage,
+                            page: isCurrentOwner ? 1 : managerOrderPage,
                             page_size: isCurrentOwner ? ownerOrderPageSize : managerOrderPageSize,
-                            ...((isCurrentOwner ? ownerOrderSearch : managerOrderSearch).trim()
-                                ? { search: (isCurrentOwner ? ownerOrderSearch : managerOrderSearch).trim() }
+                            ...(isCurrentManager && managerOrderSearch.trim()
+                                ? { search: managerOrderSearch.trim() }
                                 : {}),
                         }
                         : {}),
@@ -663,9 +676,10 @@ export function usePOS() {
                 if (isCurrentOwner) {
                     const pagination = ordersData.pagination;
                     setOwnerOrderTotal(Number(pagination?.total ?? mapped.length));
-                    setOwnerOrderTotalPages(
-                        Math.max(1, Number(pagination?.totalPages ?? 1))
-                    );
+                    const totalPages = Math.max(1, Number(pagination?.totalPages ?? 1));
+                    setOwnerOrderPage(1);
+                    setOwnerOrderTotalPages(totalPages);
+                    ownerHistoryRef.current = { scope: ownerOrderScope, page: 1, totalPages, loading: false };
 
                     // Owner KPIs use the dedicated revenue report, not page-sized POS totals.
                     const reportSummary = ordersData.summary as unknown as OwnerRevenueReport["summary"];
@@ -717,17 +731,16 @@ export function usePOS() {
                 setOwnerOrderTotal(0);
                 setOwnerOrderTotalPages(1);
             }
+        } finally {
+            if (isCurrentOwner && requestId === loadRequestIdRef.current) {
+                setOwnerLoadedScope(ownerOrderScope);
+                setOwnerBaseLoading(false);
+            }
         }
     }, [
         buildProductsPayload,
-        selectedSalesBranchId,
-        ownerOrderStartDate,
-        ownerOrderEndDate,
-        ownerOrderSearch,
-        ownerOrderPage,
-        ownerSalesSource,
-        ownerPaymentFilter,
-        ownerDateSort,
+        ownerReportFilters,
+        ownerOrderScope,
         managerOrderStartDate,
         managerOrderEndDate,
         managerOrderSearch,
@@ -735,6 +748,66 @@ export function usePOS() {
         managerPaymentFilter,
         managerOrderPage,
     ]);
+
+    // Fetch older records only when the Owner scrolls near the end of the
+    // current list. Keep the existing server-side limit and append, never replace.
+    const loadMoreOwnerOrders = useCallback(async () => {
+        const history = ownerHistoryRef.current;
+        if (!history || history.scope !== ownerOrderScope || history.loading || history.page >= history.totalPages) return;
+        if (readRole() !== "owner") return;
+        const token = sessionStorage.getItem("token");
+        if (!token) {
+            setOwnerLoadMoreError("Please log in again to load more transactions.");
+            return;
+        }
+        history.loading = true;
+        setOwnerLoadingMore(true);
+        setOwnerLoadMoreError(null);
+        const nextPage = history.page + 1;
+        try {
+            const response = await fetch("/api/pos", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                body: JSON.stringify({
+                    action: "get_owner_sales_report",
+                    ...ownerReportFilters,
+                    paginate: true,
+                    page: nextPage,
+                    page_size: ownerOrderPageSize,
+                }),
+            });
+            const data = await safeJson<PosOrdersApiResponse>(response);
+            if (ownerHistoryRef.current !== history || readRole() !== "owner" || sessionStorage.getItem("token") !== token) return;
+            if (!response.ok || !Array.isArray(data.orders) || data.pagination?.page !== nextPage) {
+                throw new Error(data.error || "Unable to load more transactions.");
+            }
+            const mapped = data.orders.map(mapApiOrderToOrder);
+            setOrders(previous => {
+                const key = (order: Order) => `${order.salesSource}:${order.id}`;
+                const seen = new Set(previous.map(key));
+                return [...previous, ...mapped.filter(order => {
+                    const id = key(order);
+                    if (seen.has(id)) return false;
+                    seen.add(id);
+                    return true;
+                })];
+            });
+            history.page = nextPage;
+            history.totalPages = Math.max(1, Number(data.pagination.totalPages));
+            setOwnerOrderPage(history.page);
+            setOwnerOrderTotalPages(history.totalPages);
+            setOwnerOrderTotal(Number(data.pagination.total));
+        } catch (error) {
+            if (ownerHistoryRef.current === history) {
+                setOwnerLoadMoreError(error instanceof Error ? error.message : "Unable to load more transactions.");
+            }
+        } finally {
+            if (ownerHistoryRef.current === history) {
+                history.loading = false;
+                setOwnerLoadingMore(false);
+            }
+        }
+    }, [ownerReportFilters, ownerOrderScope, ownerOrderPageSize]);
 
     const loadBranches = useCallback(async () => {
         if (typeof window === "undefined") return;
@@ -1513,6 +1586,12 @@ export function usePOS() {
         ownerOrderPageSize,
         ownerOrderTotal,
         ownerOrderTotalPages,
+        ownerOrderScope,
+        ownerOrdersMatchFilters: ownerLoadedScope === ownerOrderScope,
+        ownerOrdersLoading: ownerBaseLoading || ownerLoadedScope !== ownerOrderScope,
+        ownerLoadingMore,
+        ownerLoadMoreError,
+        loadMoreOwnerOrders,
         ownerOrderSummary,
         ownerRevenue,
         ownerRevenueError,

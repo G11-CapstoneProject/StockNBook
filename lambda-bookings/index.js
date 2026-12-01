@@ -2913,10 +2913,19 @@ function staffDashboardTasks(rows, today) {
     const groups = new Map();
     for (const r of rows) {
         const status = String(r.bookingStatus).toLowerCase();
-        if (!['confirmed','preparing','released','return inspection','pending settlement'].includes(status)) continue;
+        const active = ['confirmed','preparing','released','return inspection','pending settlement'].includes(status);
+        // Same as Staff Booking Queue: rental item_status='returned' maps to
+        // allocation status 'returned' and inspectionStatus 'pending'.
+        const checkingReturn = r.itemType === 'rental' && r.itemStatus === 'returned'
+            && (active || ['approved','completed'].includes(status));
+        if (!active && !checkingReturn) continue;
         const id = String(r.bookingId);
         let g = groups.get(id);
-        if (!g) { g = {reference:r.reference,customer:r.customer,prepare:[],release:[],returns:[]}; groups.set(id,g); }
+        if (!g) { g = {reference:r.reference,customer:r.customer,prepare:[],release:[],returns:[],inspections:[]}; groups.set(id,g); }
+        if (checkingReturn) {
+            g.inspections.push(r.returnDate);
+            continue;
+        }
         if (r.itemStatus === 'reserved' && !r.releasedAt && ['confirmed','preparing'].includes(status)) {
             if (r.preparedAt) g.release.push(r.releaseDate);
             else g.prepare.push(r.releaseDate);
@@ -2925,16 +2934,19 @@ function staffDashboardTasks(rows, today) {
     }
     const tasks = [];
     for (const [id,g] of groups) {
-        const add = (dates, status, cutoff) => {
-            const date = dates.filter(d=>typeof d==='string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && d<=cutoff).sort()[0];
+        const add = (dates, status, cutoff = null) => {
+            const date = dates.filter(d=>typeof d==='string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && (cutoff === null || d<=cutoff)).sort()[0];
             if (date) tasks.push({key:`${id}:${status}`,reference:g.reference,customer:g.customer,scheduledDate:date,status});
         };
         // One task per booking/status; incomplete preparation blocks release for the same scheduled date.
         add(g.prepare,'To Prepare',prepEnd);
         add(g.release.filter(d=>!g.prepare.includes(d)),'For Release',today);
         add(g.returns,'Expected Return',today);
+        // Pending inspections are actionable now, even when the return was
+        // received before its scheduled date or is overdue. Count each booking once.
+        add(g.inspections,'Checking Return');
     }
-    const rank = {'Expected Return':0,'For Release':1,'To Prepare':2};
+    const rank = {'Checking Return':0,'Expected Return':1,'For Release':2,'To Prepare':3};
     return tasks.sort((a,b)=>a.scheduledDate.localeCompare(b.scheduledDate)||rank[a.status]-rank[b.status]||a.reference.localeCompare(b.reference));
 }
 async function staffDashboardSummary(db, actor, auth) {
@@ -2956,8 +2968,19 @@ async function staffDashboardSummary(db, actor, auth) {
                                                         DATE_FORMAT(COALESCE(b.rental_end_date,b.event_end_date,b.rental_start_date,b.event_date),'%Y-%m-%d') AS returnDate
                                                  FROM bookings b JOIN booking_items bi ON bi.booking_id=b.id AND bi.store_id=b.store_id
                                                                  JOIN customers c ON c.id=b.customer_id AND c.store_id=b.store_id
-                                                 WHERE b.store_id=? AND b.branch_id=? AND LOWER(b.status) IN ('confirmed','preparing','released','return inspection','pending settlement')
-                                                   AND bi.item_type IN ('consumable','rental') AND bi.item_status IN ('reserved','released')`,[storeId,branchId]);
+                                                 WHERE b.store_id=? AND b.branch_id=? AND (
+                                                     (LOWER(b.status) IN ('confirmed','preparing','released','return inspection','pending settlement')
+                                                         AND bi.item_type IN ('consumable','rental') AND bi.item_status IN ('reserved','released'))
+                                                         OR
+                                                     (LOWER(b.status) IN ('confirmed','preparing','released','return inspection','pending settlement','approved','completed')
+                                                         AND bi.item_type='rental' AND bi.item_status='returned'
+                                                         AND EXISTS (
+                                                             SELECT 1 FROM branch_inventory ebi
+                                                                               JOIN equipment e ON e.id=ebi.equipment_id AND e.store_id=ebi.store_id AND e.deleted_at IS NULL
+                                                             WHERE ebi.equipment_id=bi.equipment_id
+                                                               AND ebi.store_id=b.store_id AND ebi.branch_id=b.branch_id
+                                                         ))
+                                                     )`,[storeId,branchId]);
                 result.tasks=staffDashboardTasks(rows,today);
             } catch(e) { console.error('Staff dashboard tasks:',e.code); result.errors.push('Booking tasks unavailable.'); }
         }

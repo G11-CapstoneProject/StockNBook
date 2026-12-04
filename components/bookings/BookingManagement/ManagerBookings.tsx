@@ -1526,10 +1526,8 @@ export default function ManagerBookings() {
             <header className="sticky top-0 z-20 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 font-sans backdrop-blur">
                 <div className="flex min-h-[72px] flex-wrap items-center justify-between gap-x-4 gap-y-3 px-6 py-3">
                     <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                            <h1 className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-[#1A1220] sm:text-[25px]">Bookings</h1>
-                            <span title={branchName} className="inline-block max-w-full truncate rounded-lg border border-[#E2D6F3] bg-[#F7F1FF] px-3 py-1 align-middle text-sm font-medium text-[#5A35A5]">{branchName}</span>
-                        </div>
+                        <h1 className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-[#1A1220] sm:text-[25px]">Bookings</h1>
+                        <p className="mt-1 text-sm leading-5 text-[#7A6A84]">Manage customer bookings, payments, and equipment schedules.</p>
                     </div>
                 </div>
             </header>

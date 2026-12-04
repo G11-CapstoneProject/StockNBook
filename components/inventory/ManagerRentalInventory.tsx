@@ -102,15 +102,38 @@ export default function ManagerRentalInventory({ branchId }: { branchId?: number
     const [conditionEndDate,setConditionEndDate] = React.useState("");
     const [conditionDetail,setConditionDetail] = React.useState<ManagerConditionIssue|RentalMaintenanceHistory|null>(null);
     const [categoriesOpen, setCategoriesOpen] = React.useState(false);
-    const [dateFiltersOpen, setDateFiltersOpen] = React.useState(false);
-    // Date Availability opens on today (Asia/Manila) and loads automatically (see below).
-    const [fromDate, setFromDate] = React.useState(rentalToday);
-    const [toDate, setToDate] = React.useState(rentalToday);
-    const [appliedDates, setAppliedDates] = React.useState<{from:string;to:string}|null>(null);
-    const [datesAvailability, setDatesAvailability] = React.useState<Map<number,number>|null>(null);
-    const [datesReserved, setDatesReserved] = React.useState<Map<number,number>|null>(null);
-    const [datesLoading, setDatesLoading] = React.useState(false);
-    const [datesError, setDatesError] = React.useState("");
+    // The list always represents today's availability (Asia/Manila).
+    // Keep the server's allocation result, which supplies the Reserved column.
+    const [todayAvailability, setTodayAvailability] = React.useState<{
+        equipment: RentalEquipment[];
+        available: Map<number,number>;
+        reserved: Map<number,number>;
+    }|null>(null);
+    const [todayError, setTodayError] = React.useState("");
+    React.useEffect(() => {
+        let active = true;
+        setTodayError("");
+        if (!rental.connected) {
+            setTodayAvailability(null);
+            return;
+        }
+        const today = rentalToday();
+        void rental.checkAvailability(today,today).then(rows=>{
+            if(active)setTodayAvailability({
+                equipment:rental.equipment,
+                available:new Map(rows.map(row=>[row.equipmentId,row.availableUnits])),
+                reserved:new Map(rows.map(row=>[row.equipmentId,row.reservedUnits])),
+            });
+        }).catch(error=>{
+            if(active){
+                setTodayAvailability(null);
+                setTodayError(error instanceof Error?error.message:"Unable to refresh rental availability.");
+            }
+        });
+        return ()=>{active=false;};
+    },[rental.connected,rental.equipment,rental.checkAvailability]);
+    const todayAvailable=todayAvailability?.equipment===rental.equipment?todayAvailability.available:null;
+    const todayReserved=todayAvailability?.equipment===rental.equipment?todayAvailability.reserved:null;
 
     const categories = rental.categories;
     // The equipment list search also narrows the condition panel and its export.
@@ -127,10 +150,10 @@ export default function ManagerRentalInventory({ branchId }: { branchId?: number
         const query = search.trim().toLowerCase();
         const found = !query || [item.name, item.category, item.equipmentNumber, ...item.unitNumbers]
             .some(value => value.toLowerCase().includes(query));
-        const availability = appliedDates ? datesAvailability?.get(item.id) : item.bookableToday;
+        const availability = todayAvailable?.get(item.id) ?? item.bookableToday;
         return found && (category === "All Categories" || item.category === category) &&
             (status === "All Status" || equipmentStatusGroup(item, availability) === status);
-    }), [rental.equipment, search, category, status, datesAvailability, appliedDates]);
+    }), [rental.equipment, search, category, status, todayAvailable]);
 
     const managerConditionIssues=React.useMemo(()=>buildManagerConditionIssues(
             rental.maintenanceRecords,rental.missingReports,rental.pendingInspections),
@@ -156,70 +179,9 @@ export default function ManagerRentalInventory({ branchId }: { branchId?: number
     const conditionRange = conditionDateFilter === "all" ? "All loaded dates" : conditionDateFilter === "today" ? inventoryTodayLabel() : inventoryDateRangeLabel(conditionStartDate, conditionEndDate);
     const conditionFilters = [`Status: ${conditionStatusFilter === "all" ? "All Status" : conditionStatusFilter}`];
 
-    const resetDates = () => {
-        setAppliedDates(null); setDatesAvailability(null); setDatesReserved(null);
-        // Returning to today retains the valid Fully Booked status filter.
-        setDatesError("");
-    };
-    const checkDates = async (from = fromDate, to = toDate) => {
-        if (!from || !to || to < from) {
-            setDatesError("Choose a valid start and end date."); return;
-        }
-        setDatesError(""); setDatesLoading(true); setAppliedDates(null); setDatesAvailability(null); setDatesReserved(null);
-        try {
-            const rows = await rental.checkAvailability(from, to);
-            setDatesAvailability(new Map(rows.map(row => [row.equipmentId,row.availableUnits]))); setDatesReserved(new Map(rows.map(row=>[row.equipmentId,row.reservedUnits])));
-            setAppliedDates({from,to});
-        } catch(error) {
-            setDatesError(error instanceof Error ? error.message : "Unable to check availability.");
-        } finally { setDatesLoading(false); }
-    };
-    // Load today's availability when the page opens (no Check Dates click needed).
-    const initialDatesChecked = React.useRef(false);
-    React.useEffect(() => {
-        if (initialDatesChecked.current) return;
-        initialDatesChecked.current = true;
-        void checkDates();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
-    React.useEffect(() => {
-        if (!appliedDates) return;
-        let active=true;
-        const update = async () => {
-            if (document.visibilityState !== "visible") return;
-            try {
-                const rows=await rental.checkAvailability(appliedDates.from,appliedDates.to);
-                if (active) {
-                    setDatesAvailability(new Map(rows.map(row=>[row.equipmentId,row.availableUnits]))); setDatesReserved(new Map(rows.map(row=>[row.equipmentId,row.reservedUnits])));
-                    setDatesError("");
-                }
-            } catch (error) {
-                if (active) {
-                    setDatesAvailability(null); setDatesReserved(null); // Never leave a stale date availability on screen.
-                    setDatesError(error instanceof Error ? error.message : "Unable to refresh rental availability.");
-                }
-            }
-        };
-        const onFocus=()=>{void update();};
-        window.addEventListener("focus",onFocus);
-        const timer=window.setInterval(onFocus,15_000);
-        return ()=>{active=false;window.removeEventListener("focus",onFocus);window.clearInterval(timer);};
-    }, [appliedDates, rental.checkAvailability]);
     const onSaved = async (mutation:RentalMutation) => {
         if(!canManage)throw new Error("Full Inventory access is required to change equipment records.");
         const reference = await rental.mutate(mutation);
-        if (appliedDates) {
-            // Keep the selected booking period after a stock operation; the
-            // quantities may have changed and must be rechecked immediately.
-            try {
-                const rows=await rental.checkAvailability(appliedDates.from,appliedDates.to);
-                setDatesAvailability(new Map(rows.map(row=>[row.equipmentId,row.availableUnits]))); setDatesReserved(new Map(rows.map(row=>[row.equipmentId,row.reservedUnits])));
-                setDatesError("");
-            } catch (error) {
-                setDatesAvailability(null); setDatesReserved(null);
-                setDatesError(error instanceof Error ? error.message : "Unable to refresh rental availability.");
-            }
-        } else resetDates();
         if (mutation.action === "receive_equipment") {
             // Same confirmation as Consumable Inventory's Receive Stock.
             const restocked = rental.equipment.find(item => item.id === mutation.equipmentId) || dialog?.item;
@@ -256,14 +218,12 @@ export default function ManagerRentalInventory({ branchId }: { branchId?: number
                             ? `Rental units received and recorded${reference ? ` · ${reference}` : ""}. Availability has been updated.`
                             : `Rental inventory saved${reference ? ` · ${reference}` : ""}.`);
     };
-    const unconfirmedDateRange = appliedDates ? fromDate !== appliedDates.from || toDate !== appliedDates.to
-        : fromDate !== rentalToday() || toDate !== rentalToday();
-    const inventoryExportDisabled = rental.loading || !rental.connected || datesLoading || !!datesError || unconfirmedDateRange || !!(appliedDates && (!datesAvailability || !datesReserved));
+    const inventoryExportDisabled = rental.loading || !rental.connected || !todayAvailable || !todayReserved ||
+        filtered.some(item=>!todayAvailable.has(item.id)||!todayReserved.has(item.id));
     const downloadExport = () => {
         if (inventoryExportDisabled) return;
-        const dateRange = appliedDates && (appliedDates.from !== rentalToday() || appliedDates.to !== rentalToday())
-            ? `${appliedDates.from} to ${appliedDates.to}` : inventoryTodayLabel();
-        const {headings, rows} = rentalReportRows(filtered, {appliedDates, reserved: datesReserved}, datesAvailability);
+        const dateRange = inventoryTodayLabel();
+        const {headings, rows} = rentalReportRows(filtered, todayAvailable, todayReserved);
         downloadPanel("Branch Rental Equipment List", headings, rows, dateRange,
             [`Category: ${category} | Status: ${status}`]);
     };
@@ -352,7 +312,7 @@ export default function ManagerRentalInventory({ branchId }: { branchId?: number
                         <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-[#F1EBFF] text-[#5A35A5]"><Boxes size={18}/></span>
                         <div>
                             <h2 className="text-[15px] font-bold text-[#21132E]">Branch Rental Equipment List</h2>
-                            <p className="mt-0.5 text-[11px] text-[#86778F]">Check physical stock and condition, or choose dates to check booking availability.</p>
+                            <p className="mt-0.5 text-[11px] text-[#86778F]">Check current equipment stock, reservations, and condition.</p>
                         </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -363,29 +323,12 @@ export default function ManagerRentalInventory({ branchId }: { branchId?: number
                             {/* Available / Unavailable group the existing availability labels (see equipmentStatusGroup). */}
                             {["All Status","Available","Unavailable"].map(value=><option key={value}>{value}</option>)}
                         </RentalInventoryFilterSelect>
-                        <button type="button" aria-expanded={dateFiltersOpen} onClick={()=>setDateFiltersOpen(v=>!v)}
-                                className="flex h-9 items-center gap-2 rounded-xl border border-[#E3D8EA] bg-white px-3 text-xs font-semibold text-[#2B174C] hover:bg-[#F8F3FC]">
-                            <CalendarClock size={15}/> {appliedDates ? (appliedDates.from === rentalToday() && appliedDates.to === rentalToday() ? "Today" : "Dates Applied") : "Date Availability"} <ChevronDown size={14}/>
-                        </button>
                         <button type="button" onClick={downloadExport} disabled={inventoryExportDisabled}
-                                aria-label="Download filtered rental inventory PDF" title={unconfirmedDateRange ? "Check selected dates before downloading" : "Download PDF"}
+                                aria-label="Download filtered rental inventory PDF" title={inventoryExportDisabled ? "Waiting for current availability" : "Download PDF"}
                                 className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#D9CDF0] bg-white text-[#2B174C] hover:bg-[#F8F3FC] disabled:opacity-40"><Download size={17}/></button>
                     </div>
                 </div>
-                {dateFiltersOpen && <div className="flex flex-wrap items-end gap-3 border-t border-[#E9E1EE] bg-[#FCFAFF] px-4 py-3 text-xs">
-                    <label className="space-y-1 font-semibold text-[#4E2C66]">From
-                        <input type="date" value={fromDate} onChange={e=>{setFromDate(e.target.value);resetDates();}} className="block h-10 rounded-xl border border-[#E3D8EA] bg-white px-3 text-[#2B174C]"/>
-                    </label>
-                    <label className="space-y-1 font-semibold text-[#4E2C66]">To (inclusive)
-                        <input type="date" min={fromDate||undefined} value={toDate} onChange={e=>{setToDate(e.target.value);resetDates();}} className="block h-10 rounded-xl border border-[#E3D8EA] bg-white px-3 text-[#2B174C]"/>
-                    </label>
-                    <button type="button" disabled={!fromDate||!toDate||toDate<fromDate||datesLoading} onClick={()=>void checkDates()}
-                            className="h-10 rounded-xl bg-[#2B174C] px-4 font-semibold text-white disabled:opacity-50">{datesLoading?"Checking...":"Check Dates"}</button>
-                    <button type="button" onClick={()=>{const today=rentalToday();setFromDate(today);setToDate(today);void checkDates(today,today);}}
-                            className="h-10 rounded-xl border border-[#E3D8EA] bg-white px-4 font-semibold text-[#2B174C]">Clear</button>
-                    {datesError && <p role="alert" className="w-full text-red-700">{datesError}</p>}
-                    <p className="w-full text-[#86778F]">Checking dates changes the Status and available quantity for that period. Fully Booked counts only confirmed reservations. Physical stock and equipment conditions are shown separately.</p>
-                </div>}
+                {todayError&&<p role="alert" className="px-4 pb-3 text-xs text-[#A92741]">Unable to load current reservations. {todayError}</p>}
                 <div className="grid gap-3 px-4 pb-4 xl:grid-cols-[minmax(0,1fr)_auto_auto_auto]">
                     <label className="relative min-w-0">
                         <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-[#9B8AAA]"/>
@@ -431,14 +374,14 @@ export default function ManagerRentalInventory({ branchId }: { branchId?: number
                                             <td className="px-2 py-2 font-semibold text-[#2B174C]">{item.name}</td>
                                             <td className="px-2 py-2 text-[#5F4E75]">{item.category}</td>
                                             <td className="px-2 py-2 text-center font-semibold">{item.totalUnits}</td>
-                                            <td className="px-2 py-2 text-center font-semibold" title={appliedDates ? "Available units for the selected date range" : "Available today after confirmed reservations; physically ready units are tracked separately"}>{appliedDates ? (datesAvailability?.get(item.id) ?? "—") : item.bookableToday}</td>
-                                            <td className="px-2 py-2 text-center" title="Confirmed bookings not yet released, for the selected dates">{appliedDates ? (datesReserved?.get(item.id) ?? "—") : "—"}</td>
+                                            <td className="px-2 py-2 text-center font-semibold" title="Available today after confirmed reservations; physically ready units are tracked separately">{todayAvailable?.get(item.id) ?? item.bookableToday}</td>
+                                            <td className="px-2 py-2 text-center" title="Confirmed bookings not yet released, for today">{todayReserved?.get(item.id) ?? "—"}</td>
                                             <td className="px-2 py-2 text-center">{item.rentedOutUnits}</td>
                                             <td className="px-2 py-2 text-center" title={`On hold for inspection, care, or repair: ${item.maintenanceUnits}. Unrecovered missing units: ${item.missingUnits}.`}>
                                                 <span>{item.maintenanceUnits}</span>
                                                 {item.missingUnits > 0 && <span className="mt-1 block whitespace-nowrap text-[10px] font-semibold text-[#B45309]">Missing: {item.missingUnits}</span>}
                                             </td>
-                                            <td className="px-2 py-2 text-center"><IssueBadge issue={equipmentDisplayStatus(item, true, appliedDates ? datesAvailability?.get(item.id) : item.bookableToday)} /></td>
+                                            <td className="px-2 py-2 text-center"><IssueBadge issue={equipmentDisplayStatus(item, true, todayAvailable?.get(item.id) ?? item.bookableToday)} /></td>
                                             <td className="px-2 py-2 text-center">
                                                 <div className="flex flex-nowrap items-center justify-center gap-1.5 whitespace-nowrap">
                                                     <button type="button" onClick={()=>setDialog({mode:"receive",item})} disabled={!canManage||!item.active}
@@ -536,10 +479,10 @@ function IssueBadge({issue}:{issue:string}) {
         "Available": "Some units are available; other units may be booked, rented out, missing or on hold.",
         "Low Availability": "Bookable units are at or below this equipment's configured alert level.",
         "Unavailable": "No physically usable units available.",
-        "Fully Booked": "All usable units are allocated to overlapping confirmed rentals for the selected dates.",
+        "Fully Booked": "All usable units are allocated to overlapping confirmed rentals today.",
         "Needs Review": "Missing units or a stock discrepancy needs Manager attention.",
         "On Hold": "Equipment awaiting inspection, cleaning or repair.",
-        "Not Checked": "No date availability result returned for this equipment.",
+        "Not Checked": "No current availability result returned for this equipment.",
     };
     return <span title={explanation[issue]} className={`inline-block text-[10px] font-semibold ${style}`}>{issue}</span>;
 }
@@ -1202,14 +1145,13 @@ function peso(value:number|null|undefined) {
     return value == null ? "—" : `₱${value.toLocaleString("en-PH",{minimumFractionDigits:2,maximumFractionDigits:2})}`;
 }
 
-type RentalExportFilters = { appliedDates: {from:string;to:string}|null; reserved: Map<number,number>|null };
-function rentalReportRows(items: RentalEquipment[], filters: RentalExportFilters, availability: Map<number,number>|null) {
-    const headings = ["Equipment No.", "Rental Product", "Category", "Total Units", "Available (Dates)", "Reserved", "Rented Out", "On Hold", "Status / Alert", "Cost / Rate (PHP)"];
+function rentalReportRows(items: RentalEquipment[], availability: Map<number,number>|null, reserved: Map<number,number>|null) {
+    const headings = ["Equipment No.", "Rental Product", "Category", "Total Units", "Available Today", "Reserved", "Rented Out", "On Hold", "Status / Alert", "Cost / Rate (PHP)"];
     const rows = items.map(item => [item.equipmentNumber || "—", item.name, item.category, String(item.totalUnits),
-        ` ${filters.appliedDates ? availability?.get(item.id) ?? "—" : item.bookableToday} | Ready now: ${availableNow(item)}`.trim(),
-        String(filters.appliedDates ? filters.reserved?.get(item.id) ?? "—" : "—"), String(item.rentedOutUnits),
+        ` ${availability?.get(item.id) ?? item.bookableToday} | Ready now: ${availableNow(item)}`.trim(),
+        String(reserved?.get(item.id) ?? "—"), String(item.rentedOutUnits),
         `${item.maintenanceUnits}${item.missingUnits > 0 ? ` | Missing: ${item.missingUnits}` : ""}`,
-        [equipmentDisplayStatus(item, true, filters.appliedDates ? availability?.get(item.id) : item.bookableToday),
+        [equipmentDisplayStatus(item, true, availability?.get(item.id) ?? item.bookableToday),
             ...(hasRentalStockDiscrepancy(item) || item.missingUnits > 0 ? ["Needs Review"] : []), ...(item.maintenanceUnits > 0 ? ["On Hold"] : [])].join(" | "),
         `Avg cost: ${item.averageUnitCost ?? "—"} | Daily rate: ${item.rentalRatePerDay ?? "—"}`]);
     return {headings, rows};

@@ -9,6 +9,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
     BadgeCheck,
+    Building2,
     CircleDollarSign,
     Wallet,
     X,
@@ -214,15 +215,7 @@ export default function OwnerBookings() {
                 <div className="flex min-h-[72px] flex-wrap items-center justify-between gap-x-4 gap-y-3 px-6 py-3">
                     <div className="min-w-0">
                         <h1 className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-[#1A1220] sm:text-[25px]">Bookings</h1>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2.5">
-                        <label className="sr-only" htmlFor="owner-booking-period">Period</label>
-                        <select id="owner-booking-period" value={period} onChange={(e) => setPeriod(e.target.value as Period)}
-                                className="h-[42px] rounded-xl border border-[#E6DDF0] bg-white px-3.5 text-sm font-semibold text-[#2B174C] shadow-sm outline-none">
-                            <option value="month">This month</option>
-                            <option value="year">This year</option>
-                            <option value="all">All time</option>
-                        </select>
+                        <p className="mt-1 text-sm leading-5 text-[#7A6A84]">Booking sales, collections, and performance across all branches.</p>
                     </div>
                 </div>
             </header>
@@ -260,17 +253,33 @@ export default function OwnerBookings() {
                             </p>
                         )}
 
-                        {/* 2. Sales per branch, side by side */}
-                        <div className="mb-2.5 mt-4">
-                            <h2 className="text-[16px] font-bold leading-[22px] text-[#1A1220]">Sales by Branch</h2>
-                            <p className="text-xs text-[#7A6A84]">All branches · {PERIOD_LABEL[period]} · highest sales first</p>
-                        </div>
-                        {branchRows.length === 0 ? (
-                            <div className="rounded-[14px] border border-[#E6DDF0] bg-white px-4 py-10 text-center text-sm text-[#75657E] shadow-sm">
-                                No bookings {period === "all" ? "yet" : `with an event date ${PERIOD_LABEL[period].toLowerCase()}`}.
+                        {/* 2. Sales per branch */}
+                        <section aria-label="Sales by Branch" className="mt-4 flex min-w-0 flex-col rounded-[16px] border border-[#E7DFEC] bg-white shadow-sm overflow-hidden">
+                            <div className="flex flex-col gap-3 border-b border-[#E9E1EE] px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+                                <div className="flex items-start gap-3">
+                                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#F1EBFF] text-[#5A35A5]">
+                                        <Building2 size={18} />
+                                    </span>
+                                    <div>
+                                        <h2 className="text-[15px] font-bold text-[#21132E]">Sales by Branch</h2>
+                                        <p className="mt-0.5 text-[11px] text-[#86778F]">All branches · {PERIOD_LABEL[period]} · highest sales first</p>
+                                    </div>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-2">
+                                    <label className="sr-only" htmlFor="owner-booking-period">Period</label>
+                                    <select id="owner-booking-period" value={period} onChange={(e) => setPeriod(e.target.value as Period)}
+                                            className="h-[42px] w-full rounded-xl border border-[#E6DDF0] bg-white px-3.5 text-sm font-semibold text-[#2B174C] shadow-sm outline-none sm:w-auto">
+                                        <option value="month">This month</option>
+                                        <option value="year">This year</option>
+                                        <option value="all">All time</option>
+                                    </select>
+                                </div>
                             </div>
-                        ) : (
-                            <div className="overflow-hidden rounded-[14px] border border-[#E6DDF0] bg-white shadow-sm">
+                            {branchRows.length === 0 ? (
+                                <div className="px-4 py-10 text-center text-sm text-[#75657E]">
+                                    No bookings {period === "all" ? "yet" : `with an event date ${PERIOD_LABEL[period].toLowerCase()}`}.
+                                </div>
+                            ) : (
                                 <div className="overflow-x-auto">
                                     <table className="w-full min-w-[930px] border-collapse">
                                         <thead>
@@ -323,8 +332,8 @@ export default function OwnerBookings() {
                                         )}
                                     </table>
                                 </div>
-                            </div>
-                        )}
+                            )}
+                        </section>
 
                         {/* 3. What gets booked */}
                         <div className="mt-4" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 12, alignItems: "start" }}>

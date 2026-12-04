@@ -449,6 +449,7 @@ export default function OwnerPackages() {
                 <div className="flex min-h-[72px] flex-wrap items-center justify-between gap-x-4 gap-y-3 px-6 py-3">
                     <div className="min-w-0">
                         <h1 className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-[#1A1220] sm:text-[25px]">Packages</h1>
+                        <p className="mt-1 text-sm leading-5 text-[#7A6A84]">View event packages and pricing across all branches.</p>
                     </div>
                 </div>
             </header>

@@ -870,7 +870,7 @@ async function variantCost(db, variantId, storeId) {
 }
 
 // Resolve a product/variant from the catalog. Products without variants use their default variant.
-async function resolveVariant(db, { storeId, branchId, productId = null, variantId = null }) {
+async function resolveVariant(db, { storeId, branchId, productId = null, variantId = null, requireBranchInventory = true }) {
     const base = `SELECT pv.id AS variantId, pv.product_id AS productId, pv.variant_name, pv.selling_price,
                          pv.status AS vStatus, pv.deleted_at AS vDeleted, pv.is_default,
                          p.product_name, p.has_variants, p.status AS pStatus, p.deleted_at AS pDeleted,
@@ -896,9 +896,11 @@ async function resolveVariant(db, { storeId, branchId, productId = null, variant
     }
     if (row.pDeleted || row.vDeleted || lower(row.pStatus) !== "active" || lower(row.vStatus) !== "active")
         throw rentalError(`${row.product_name} is no longer active.`);
-    const inv = await getVariantInventory(db, { storeId, branchId, variantId: row.variantId });
-    if (!inv || lower(inv.status) !== "active")
-        throw rentalError(`${row.product_name} is not stocked at the selected branch.`);
+    if (requireBranchInventory) {
+        const inv = await getVariantInventory(db, { storeId, branchId, variantId: row.variantId });
+        if (!inv || lower(inv.status) !== "active")
+            throw rentalError(`${row.product_name} is not stocked at the selected branch.`);
+    }
     return {
         variantId: Number(row.variantId), productId: Number(row.productId), productName: row.product_name,
         variantName: Number(row.has_variants) === 1 ? row.variant_name : null,
@@ -1576,7 +1578,7 @@ const PUBLIC_ACTIONS = {
             if (!isId(packageId)) return response(400, { error: "Please select a valid package from the branch catalog." });
             const [rows] = await db.execute(
                 `SELECT id, package_name, package_price, down_payment_amount FROM packages
-                 WHERE id=? AND store_id=? AND branch_id=? AND LOWER(status)='active' LIMIT 1`, [packageId, storeId, branchId]);
+                 WHERE id=? AND store_id=? AND branch_id=? AND LOWER(TRIM(status))='active' LIMIT 1`, [packageId, storeId, branchId]);
             pkg = rows[0];
             if (!pkg) return response(400, { error: "Selected package is not active or does not belong to this branch." });
             const rawName = typeof body.package === "string" ? cleanPackageName(body.package) : cleanPackageName(body.packageName || body.package_name);
@@ -1658,7 +1660,8 @@ const PUBLIC_ACTIONS = {
                     packageRowId = await insertItem({ type: ITEM.PACKAGE, packageId: Number(pkg.id), name: pkg.package_name,
                         quantity: 1, unitPrice: packagePrice, lineTotal: packagePrice });
                     for (const line of packageLines.filter((l) => l.item_type === ITEM.CONSUMABLE)) {
-                        const v = await resolveVariant(db, { storeId, branchId, variantId: line.variant_id });
+                        // Package membership is validated above; pending requests do not allocate consumable stock.
+                        const v = await resolveVariant(db, { storeId, branchId, variantId: line.variant_id, requireBranchInventory: false });
                         await insertItem({ type: ITEM.CONSUMABLE, parentId: packageRowId, variantId: v.variantId, name: v.productName,
                             variantName: v.variantName, quantity: Number(line.quantity), unitPrice: v.price, lineTotal: 0 });
                     }

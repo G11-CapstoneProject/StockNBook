@@ -1032,6 +1032,7 @@ export default function BranchesPage() {
                                 <h1 className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-[#1A1220] sm:text-[25px]">
                                     Branches
                                 </h1>
+                                <p className="mt-1 text-sm leading-5 text-[#7A6A84]">Manage your business branches and store locations.</p>
                             </div>
                         </div>
                     </header>

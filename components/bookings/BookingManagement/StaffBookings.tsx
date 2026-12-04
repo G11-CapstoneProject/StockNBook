@@ -54,7 +54,6 @@ type CancelUsedItem = {
 
 export default function StaffBookings() {
     const [bookings, setBookings] = useState<Booking[]>([]);
-    const [branchName, setBranchName] = useState("Assigned Branch");
     const [loading, setLoading] = useState(true);
     const [access, setAccess] = useState<BookingAccess>("none");
 
@@ -131,8 +130,6 @@ export default function StaffBookings() {
         const storeId = getStoreId();
         const branchId = getBranchId();
         const savedBranchName = getSavedBranchName();
-
-        setBranchName(savedBranchName);
 
         if (savedAccess === "none") {
             setBookings([]);
@@ -686,13 +683,13 @@ export default function StaffBookings() {
                     <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                             <h1 className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-[#1A1220] sm:text-[25px]">Bookings</h1>
-                            <span title={branchName} className="inline-block max-w-full truncate rounded-lg border border-[#E2D6F3] bg-[#F7F1FF] px-3 py-1 align-middle text-sm font-medium text-[#5A35A5]">{branchName}</span>
                             {canView && !canSeeOperationsQueues && (
                                 <span className="inline-block rounded-lg border border-[#E6DDF0] bg-white px-3 py-1 align-middle text-xs font-semibold text-[#5F4E75]">
                         View only
                     </span>
                             )}
                         </div>
+                        <p className="mt-1 text-sm leading-5 text-[#7A6A84]">View and handle assigned booking preparations, releases, and returns.</p>
                     </div>
                 </div>
             </header>

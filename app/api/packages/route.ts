@@ -129,10 +129,7 @@ export async function POST(req: NextRequest) {
                 : "PUBLIC"
         );
 
-        console.log(
-            "PACKAGES ROUTE BODY:",
-            body
-        );
+        // Do not log package photo payloads (base64 image data).
 
         const response =
             await callLocalPackagesLambda(
@@ -145,10 +142,7 @@ export async function POST(req: NextRequest) {
             response.status
         );
 
-        console.log(
-            "PACKAGES LOCAL LAMBDA RESPONSE:",
-            response.data
-        );
+        // Do not log package photo payloads (base64 image data).
 
         return NextResponse.json(
             response.data,
@@ -233,10 +227,7 @@ export async function GET(req: NextRequest) {
             response.status
         );
 
-        console.log(
-            "PACKAGES GET LOCAL LAMBDA RESPONSE:",
-            response.data
-        );
+        // Do not log package photo payloads (base64 image data).
 
         return NextResponse.json(
             response.data,

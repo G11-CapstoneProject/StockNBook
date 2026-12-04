@@ -316,7 +316,7 @@ const V2_PACKAGES = `(SELECT
         COALESCE((SELECT SUM(pki.quantity * pki.unit_price_snapshot)
                   FROM package_items pki WHERE pki.package_id = pk.id), 0) AS original_value,
         pk.discount_type, pk.discount_value, pk.package_price, pk.down_payment_amount, pk.duration,
-        pk.status, pk.category, NULL AS inclusions,
+        pk.status, pk.category, pk.cover_image_url, NULL AS inclusions,
         pk.created_at, pk.updated_at
     FROM packages pk)`;
 // ===== END StockNBook v2 packages read model =====
@@ -654,6 +654,7 @@ function normalizePackageRow(row) {
         package_price: Number(row.package_price || 0),
         down_payment_amount: Number(row.down_payment_amount || 0),
         duration: row.duration || "",
+        cover_image_url: row.cover_image_url || null,
         status: row.status || "Active",
         category: row.category || undefined,
         inclusions: parseInclusions(row.inclusions),
@@ -661,7 +662,7 @@ function normalizePackageRow(row) {
     };
 }
 
-async function attachV2Inclusions(connection, rows) {
+async function attachV2Inclusions(connection, rows, includeInventory = true) {
     if (!Array.isArray(rows) || rows.length === 0) return rows || [];
     const ids = rows.map((row) => Number(row.id)).filter(Boolean);
     if (!ids.length) return rows;
@@ -673,18 +674,18 @@ async function attachV2Inclusions(connection, rows) {
                 p.product_name AS productName,
                 CASE WHEN v.is_default = 1 THEN '' ELSE v.variant_name END AS variantName,
                 pi.equipment_id AS equipmentId, e.equipment_name AS equipmentName,
-                CASE WHEN pi.item_type = 'rental'
+                ${includeInventory ? `CASE WHEN pi.item_type = 'rental'
                          THEN GREATEST(COALESCE(bi.on_hand_quantity, 0), 0)
                      ELSE GREATEST(COALESCE(bi.on_hand_quantity, 0) - COALESCE(bi.reserved_quantity, 0)
-                                       - COALESCE(bi.unavailable_quantity, 0), 0) END AS availableStock
+                                       - COALESCE(bi.unavailable_quantity, 0), 0) END` : "NULL"} AS availableStock
          FROM package_items pi
                   JOIN packages pk ON pk.id = pi.package_id
                   LEFT JOIN product_variants v ON v.id = pi.variant_id
                   LEFT JOIN products p ON p.id = v.product_id
                   LEFT JOIN equipment e ON e.id = pi.equipment_id
-                  LEFT JOIN branch_inventory bi ON bi.branch_id = pk.branch_id
+             ${includeInventory ? `LEFT JOIN branch_inventory bi ON bi.branch_id = pk.branch_id
              AND ((pi.variant_id IS NOT NULL AND bi.variant_id = pi.variant_id)
-                 OR (pi.equipment_id IS NOT NULL AND bi.equipment_id = pi.equipment_id))
+                 OR (pi.equipment_id IS NOT NULL AND bi.equipment_id = pi.equipment_id))` : ""}
          WHERE pi.package_id IN (${ids.map(() => "?").join(",")})
          ORDER BY pi.package_id, pi.sort_order, pi.id`,
         ids
@@ -743,10 +744,31 @@ async function getPackageById(
         : null;
 }
 
+const MAX_PACKAGE_COVER_BYTES = 1024 * 1024;
+function validPackageCover(value) {
+    if (value === undefined || value === null) return true;
+    if (typeof value !== "string" || value.length > Math.ceil(MAX_PACKAGE_COVER_BYTES / 3) * 4 + 32) return false;
+    const match = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+    if (!match || match[2].length % 4 !== 0) return false;
+    const bytes = Buffer.from(match[2], "base64");
+    if (!bytes.length || bytes.length > MAX_PACKAGE_COVER_BYTES || bytes.toString("base64") !== match[2]) return false;
+    if (match[1] === "jpeg") return bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff && bytes[bytes.length - 2] === 0xff && bytes[bytes.length - 1] === 0xd9;
+    if (match[1] === "png") return bytes.length >= 24 && bytes.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10])) && bytes.toString("ascii", 12, 16) === "IHDR";
+    return bytes.length >= 12 && bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP";
+}
+
+// A photo-only edit must not require restocking the existing package's inclusions.
+// Only skip the existing item-write validation when the saved relations are identical.
+function samePackageInclusions(a, b) {
+    const key = (line) => JSON.stringify([line.itemType === "rental" ? "rental" : "consumable", Number(line.equipmentId || 0), Number(line.productId || 0), Number(line.variantId || 0), Number(line.quantity), Number(line.unitSalesPrice)]);
+    return a.length === b.length && a.every((line, index) => key(line) === key(b[index]));
+}
+
 function getIncomingPackage(body) {
     return {
         name: toSafeString(body.name, 255),
         description: toSafeString(body.description, 5000),
+        coverPhoto: body.cover_image_url,
         category: toSafeString(body.category, 120),
 
         originalValue:
@@ -773,7 +795,7 @@ function getIncomingPackage(body) {
             ) ?? 0,
 
         duration: toSafeString(body.duration, 100) || "N/A",
-        status: toSafeString(body.status, 30) || "Active",
+        status: toSafeString(body.status ?? "active", 30).toLowerCase(),
 
         inclusions: Array.isArray(body.inclusions)
             ? body.inclusions.map(normalizeInclusion)
@@ -899,6 +921,8 @@ async function replacePackageItemsV2(connection, packageId, storeId, branchId, i
 
 function validatePackageInput(pkg) {
     if (!pkg.name) return "Package name is required.";
+    if (pkg.status !== "active" && pkg.status !== "inactive") return "Invalid package status. Choose Active or Inactive.";
+    if (!validPackageCover(pkg.coverPhoto)) return "Cover photo must be a valid JPEG, PNG or WebP image up to 1 MB.";
 
     if (pkg.inclusions.length === 0) {
         return "Please add at least one consumable or rental inclusion.";
@@ -1111,11 +1135,7 @@ exports.handler = async (event) => {
                 SELECT packages.*
                 FROM ${V2_PACKAGES} packages
                 WHERE packages.store_id = ?
-                  AND (
-                    packages.status IS NULL
-                        OR TRIM(packages.status) = ''
-                        OR LOWER(TRIM(packages.status)) = 'active'
-                    )
+                  AND LOWER(TRIM(packages.status)) = 'active'
             `;
 
             const params = [
@@ -1157,17 +1177,10 @@ exports.handler = async (event) => {
                 rows.length
             );
 
-            /*
-             * IMPORTANT:
-             *
-             * Use the SAME normalizer as the authenticated
-             * get_packages action.
-             *
-             * This keeps the public customer response and
-             * internal package response identical.
-             */
+            // Public packages include every saved inclusion, regardless of current
+            // stock. Only authenticated package management needs inventory metadata.
             const packages =
-                (await attachV2Inclusions(connection, rows)).map(normalizePackageRow);
+                (await attachV2Inclusions(connection, rows, false)).map(normalizePackageRow);
 
             return jsonResponse(
                 200,
@@ -1358,11 +1371,12 @@ exports.handler = async (event) => {
                          package_price,
                          down_payment_amount,
                          duration,
+                         cover_image_url,
                          status,
                          category,
                          updated_by
                      )
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                     [
                         storeId,
                         activeBranchId,
@@ -1374,6 +1388,7 @@ exports.handler = async (event) => {
                         pkg.packagePrice,
                         pkg.downPaymentAmount,
                         pkg.duration,
+                        pkg.coverPhoto ?? null,
                         pkg.status,
                         pkg.category || null,
                         await v2ActorUserId(connection, storeId,
@@ -1493,7 +1508,7 @@ exports.handler = async (event) => {
                         down_payment_amount = ?,
                         duration = ?,
                         status = ?,
-                        category = ?
+                        category = ?${pkg.coverPhoto !== undefined ? ", cover_image_url = ?" : ""}
                     WHERE id = ?
                       AND store_id = ?
                 `;
@@ -1508,6 +1523,7 @@ exports.handler = async (event) => {
                     pkg.duration,
                     pkg.status,
                     pkg.category || null,
+                    ...(pkg.coverPhoto !== undefined ? [pkg.coverPhoto] : []),
                     packageId,
                     storeId,
                 ];
@@ -1524,13 +1540,12 @@ exports.handler = async (event) => {
                     return notFound(headers, "Package not found.");
                 }
 
-                await replacePackageItemsV2(
-                    connection,
-                    packageId,
-                    storeId,
-                    branchId,
-                    pkg.inclusions
-                );
+                const statusChanged = String(existingPackage.status ?? "").trim().toLowerCase() !== pkg.status;
+                const currentPackage = pkg.coverPhoto !== undefined || statusChanged
+                    ? await getPackageById(connection, storeId, branchId, packageId) : null;
+                if (!currentPackage || !samePackageInclusions(currentPackage.inclusions, pkg.inclusions)) {
+                    await replacePackageItemsV2(connection, packageId, storeId, branchId, pkg.inclusions);
+                }
 
                 const actingEmployee = await getActingEmployee(
                     connection,
@@ -1552,14 +1567,19 @@ exports.handler = async (event) => {
                         : `Updated details for ${pkg.name}`,
                 });
 
-                await connection.commit();
-
                 const updatedPackage = await getPackageById(
                     connection,
                     storeId,
                     activeBranchId,
                     packageId
                 );
+
+                if (!updatedPackage || String(updatedPackage.status ?? "").trim().toLowerCase() !== pkg.status) {
+                    await safeRollback(connection);
+                    return jsonResponse(500, headers, { error: "The selected package status could not be saved." });
+                }
+
+                await connection.commit();
 
                 return jsonResponse(200, headers, {
                     success: true,

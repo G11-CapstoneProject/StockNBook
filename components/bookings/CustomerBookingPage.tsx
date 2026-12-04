@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import { createPortal, flushSync } from "react-dom";
+import { PackageCoverPhoto } from "@/components/packages/_shared";
+import BookingFinancialPanel, { type Statement } from "@/components/bookings/BookingManagement/BookingFinancialPanel";
 import { useParams, useSearchParams, useRouter } from "next/navigation";
 import {
     CalendarDays,
@@ -53,6 +56,7 @@ type PackageItem = {
     package_price: number;
     down_payment_amount?: number;
     duration: string;
+    cover_image_url?: string | null;
     status: "Active" | "Inactive";
     inclusions: PackageInclusion[];
 };
@@ -453,24 +457,64 @@ function StatusDrawer({ onClose, storeId }: { onClose: () => void; storeId: numb
     const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
     const [error, setError] = useState("");
     const [statementPhone,setStatementPhone] = useState("");
-    const [statement,setStatement] = useState<null | {
-        packageBase:number;salesSubtotal?:number;salesItems?:{name:string;variantName?:string;quantity:number;unitPrice:number;amount:number}[];
-        rentalItems:{name:string;quantity:number;days:number;dailyRate:number;amount:number}[];
-        deliveryFee:number;setupFee:number;agreedCharges:number;depositRequired:number;depositCollected:number;
-        depositApplied:number;depositRefunded:number;depositHeld:number;claimBalance:number;
-        claims:{id:number;sourceType:string;quantity:number;reason:string;amount:number;amountPaid:number;depositApplied:number;status:string}[];
-        booking:{agreedPrice:number|null;downPayment:number;dpDeadline:string|null;bookingPayments:number;balance:number};
-    }>(null);
+    const [verifiedStatement,setVerifiedStatement] = useState<Statement|null>(null);
     const [statementError,setStatementError] = useState("");
+    const [statementLoading,setStatementLoading] = useState(false);
+    const [printStatement,setPrintStatement] = useState(false);
+    // Invalidate pending verification on booking/phone changes. Late responses
+    // must never replace the statement for a different booking.
+    const statementRequest = useRef(0);
+    const activeReference = (booking ?? selectedBooking)?.bookingReference;
+    const statement = verifiedStatement && activeReference && verifiedStatement.booking.reference === activeReference ? verifiedStatement : null;
+
+    const clearStatement = useCallback(()=>{
+        statementRequest.current++;
+        setVerifiedStatement(null);
+        setPrintStatement(false);
+        setStatementError('');
+        setStatementLoading(false);
+    },[]);
+    useEffect(()=>{
+        clearStatement();
+        return ()=>{statementRequest.current++;};
+    },[activeReference,clearStatement]);
 
     async function fetchStatement(ref:string){
-        if(!/^09\d{9}$/.test(statementPhone.trim())){setStatementError('Enter the phone number used for this booking.');return;}
+        clearStatement();
+        const phone=statementPhone.trim();
+        if(!/^09\d{9}$/.test(phone)){setStatementError('Enter the phone number used for this booking.');return;}
+        const request=statementRequest.current;
+        setStatementLoading(true);
         try{
             const res=await fetch('/api/bookings',{method:'POST',headers:{'Content-Type':'application/json'},
-                body:JSON.stringify({action:'get_public_booking_statement',bookingReference:ref,phone:statementPhone.trim()})});
-            const json=await res.json();if(!res.ok)throw new Error(json.error||'Statement unavailable.');
-            setStatement(json.statement);setStatementError('');
-        }catch(err){setStatementError(err instanceof Error?err.message:'Cannot load statement.');}
+                body:JSON.stringify({action:'get_public_booking_statement',bookingReference:ref,phone})});
+            const json=await res.json();
+            if(!res.ok||json.error||!json.statement?.booking||json.statement.booking.reference!==ref)
+                throw new Error(json.error||'Statement unavailable.');
+            if(request===statementRequest.current)setVerifiedStatement(json.statement as Statement);
+        }catch(err){
+            if(request===statementRequest.current)setStatementError(err instanceof Error?err.message:'Cannot load statement.');
+        }finally{
+            if(request===statementRequest.current)setStatementLoading(false);
+        }
+    }
+
+    useEffect(()=>{
+        const finishPrint=()=>setPrintStatement(false);
+        window.addEventListener('afterprint',finishPrint);
+        return ()=>window.removeEventListener('afterprint',finishPrint);
+    },[]);
+
+    function printVerifiedStatement(){
+        if(!statement||printStatement)return;
+        // Commit a dedicated body-level print target before opening native print.
+        // Clean it up on afterprint (also works when the print dialog is non-blocking).
+        flushSync(()=>setPrintStatement(true));
+        try{window.print();}
+        catch{
+            setPrintStatement(false);
+            setStatementError('Unable to open print preview. Please try again.');
+        }
     }
 
     // Cancellation state
@@ -498,7 +542,7 @@ function StatusDrawer({ onClose, storeId }: { onClose: () => void; storeId: numb
     function reset() {
         setRefInput(""); setPhoneInput(""); setDateInput("");
         setBooking(null); setPhoneBookings([]); setSelectedBooking(null);
-        setStatement(null);setStatementError('');setStatementPhone('');
+        clearStatement();setStatementPhone('');
         setError(""); setLastUpdated(null);
         setShowCancelModal(false);
         setCancelSuccess(false);
@@ -509,7 +553,7 @@ function StatusDrawer({ onClose, storeId }: { onClose: () => void; storeId: numb
 
     // Core fetch by reference — used for initial search + polling
     const fetchByRef = useCallback(async (ref: string, silent = false) => {
-        if (!silent) {setLoading(true);setStatement(null);setStatementError('');}
+        if (!silent) {setLoading(true);clearStatement();}
         else setPolling(true);
         try {
             const res = await fetch("/api/bookings", {
@@ -531,7 +575,7 @@ function StatusDrawer({ onClose, storeId }: { onClose: () => void; storeId: numb
             if (!silent) setLoading(false);
             else setPolling(false);
         }
-    }, []);
+    }, [clearStatement]);
 
     // On mount — if ref in URL, auto-search and open drawer
     useEffect(() => {
@@ -553,6 +597,7 @@ function StatusDrawer({ onClose, storeId }: { onClose: () => void; storeId: numb
     }, [booking?.bookingReference, fetchByRef]);
 
     async function handleSearch() {
+        clearStatement();
         setError("");
         setBooking(null);
         setPhoneBookings([]);
@@ -597,6 +642,7 @@ function StatusDrawer({ onClose, storeId }: { onClose: () => void; storeId: numb
 
     // When user picks a booking from multiple results, start polling it
     function handleSelectBooking(b: Booking) {
+        clearStatement();
         setSelectedBooking(b);
         if (b.bookingReference) saveRefToUrl(b.bookingReference);
     }
@@ -637,6 +683,7 @@ function StatusDrawer({ onClose, storeId }: { onClose: () => void; storeId: numb
                     : null
             );
 
+            clearStatement();
             setCancelSuccess(true);
             setShowCancelModal(false);
         } catch (err) {
@@ -858,9 +905,9 @@ function StatusDrawer({ onClose, storeId }: { onClose: () => void; storeId: numb
                             <h4 className="font-bold text-[#2B174C]">Itemized booking statement</h4>
                             <p className="mt-1 text-xs text-[#806A8C]">Confirm your booking phone to view charges, payments and refundable deposit details. This is not an official tax invoice.</p>
                             <div className="mt-3 flex flex-wrap gap-2">
-                                <input aria-label="Phone for booking statement" type="tel" value={statementPhone} onChange={e=>setStatementPhone(e.target.value)}
+                                <input aria-label="Phone for booking statement" type="tel" value={statementPhone} onChange={e=>{clearStatement();setStatementPhone(e.target.value);}}
                                        placeholder="09XXXXXXXXX" className="min-w-0 flex-1 rounded-lg border border-[#E6DDF0] bg-white px-3 py-2"/>
-                                <button type="button" onClick={()=>void fetchStatement(displayBooking.bookingReference!)} className="rounded-lg bg-[#2B174C] px-3 py-2 text-xs font-bold text-white">View breakdown</button>
+                                <button type="button" disabled={statementLoading} onClick={()=>void fetchStatement(displayBooking.bookingReference!)} className="rounded-lg bg-[#2B174C] px-3 py-2 text-xs font-bold text-white disabled:opacity-60">{statementLoading?'Verifying…':'View breakdown'}</button>
                             </div>
                             {statementError&&<p role="alert" className="mt-2 text-xs text-red-600">{statementError}</p>}
                             {statement&&<div className="mt-3 space-y-2 border-t pt-3 text-xs text-[#2B174C]">
@@ -893,7 +940,47 @@ function StatusDrawer({ onClose, storeId }: { onClose: () => void; storeId: numb
                                     </div>)}
                                 </div>}
                                 <div className="flex justify-between"><span>Outstanding approved equipment claims</span><strong>₱{Number(statement.claimBalance).toFixed(2)}</strong></div>
-                                <button type="button" onClick={()=>window.print()} className="rounded-lg border border-[#D8CBE7] px-3 py-2">Print statement</button>
+                                <button type="button" onClick={printVerifiedStatement} className="rounded-lg border border-[#D8CBE7] px-3 py-2">Print statement</button>
+                                {printStatement&&createPortal(
+                                    <div id="customer-booking-print" className="hidden print:block">
+                                        <style>{`
+                                            @page { size: A4 portrait; margin: 12mm; }
+                                            @media print {
+                                                html:has(#customer-booking-print), body:has(> #customer-booking-print) {
+                                                    display: block !important;
+                                                    height: auto !important;
+                                                    min-height: 0 !important;
+                                                    overflow: visible !important;
+                                                    margin: 0 !important;
+                                                    padding: 0 !important;
+                                                    background: white !important;
+                                                }
+                                                body:has(> #customer-booking-print) > :not(#customer-booking-print) {
+                                                    display: none !important;
+                                                }
+                                                #customer-booking-print {
+                                                    display: block !important;
+                                                    width: 100% !important;
+                                                    color: #2B174C;
+                                                    font-family: "DM Sans", Arial, sans-serif;
+                                                    print-color-adjust: exact;
+                                                    -webkit-print-color-adjust: exact;
+                                                }
+                                                #customer-booking-print .overflow-hidden { overflow: visible !important; }
+                                                #customer-booking-print .shadow-sm { box-shadow: none !important; }
+                                                #customer-booking-print > section > div { max-width: none !important; }
+                                                #customer-booking-print header,
+                                                #customer-booking-print [class*="grid-cols-"],
+                                                #customer-booking-print .flex.items-start.justify-between {
+                                                    break-inside: avoid;
+                                                }
+                                                #customer-booking-print h6 { break-after: avoid; }
+                                            }
+                                        `}</style>
+                                        <BookingFinancialPanel verifiedStatement={statement}/>
+                                    </div>,
+                                    document.body
+                                )}
                             </div>}
                         </div>
 
@@ -1141,8 +1228,6 @@ export default function CustomerBookingPage() {
     const [customOrder, setCustomOrder] = useState("");
 
     const [inventoryItems, setInventoryItems] = useState<CustomInventoryItem[]>([]);
-    // Snapshot identity prevents old-branch / old-date stock from appearing as current.
-    const [inventorySnapshotKey, setInventorySnapshotKey] = useState("");
     const [loadingInventory, setLoadingInventory] = useState(false);
     const [inventoryError, setInventoryError] = useState("");
     const [inventorySearch, setInventorySearch] = useState("");
@@ -1212,35 +1297,12 @@ export default function CustomerBookingPage() {
         const current = liveConsumablesByKey.get(selected.key);
         return !!current && Math.abs(current.salesPrice-selected.salesPrice)>0.009;
     });
-    // Only show packages with verified sellable consumable stock at this branch/date.
-    // Multiple inclusions of the same SKU must be summed, not checked separately.
-    const liveInventoryKey = `${store?.id || 0}:${customBranchId || 0}:${consumableAvailabilityDate}`;
-    const packageStockReady = Boolean(store?.id && customBranchId) &&
-        !loadingInventory && !inventoryError && inventorySnapshotKey === liveInventoryKey;
-    const hasEnoughPackageConsumables = (pkg: PackageItem, stock: Map<string, CustomInventoryItem>) => {
-        const requested = new Map<string, number>();
-        for (const line of pkg.inclusions || []) {
-            if (line.itemType === "rental") continue;
-            const quantity = Number(line.quantity);
-            const productId = Number(line.productId);
-            if (!Number.isSafeInteger(quantity) || quantity <= 0 || !Number.isSafeInteger(productId) || productId <= 0) return false;
-            const variantId = line.variantId == null ? null : Number(line.variantId);
-            const variantKey = `product:${productId}:variant:${variantId}`;
-            // v2: products without variants still have a hidden default variant.
-            const key = variantId != null && stock.has(variantKey) ? variantKey : `product:${productId}:regular`;
-            requested.set(key, (requested.get(key) || 0) + quantity);
-        }
-        return [...requested].every(([key, quantity]) =>
-            stock.has(key) && (stock.get(key)?.stock ?? 0) >= quantity);
-    };
-    const availablePackages = useMemo(() => {
-        if (!packageStockReady) return [];
-        return packages.filter(pkg =>
-            Number(pkg.branch_id ?? pkg.branchId ?? 0) === customBranchId &&
-            hasEnoughPackageConsumables(pkg, liveConsumablesByKey));
-    }, [packages, customBranchId, packageStockReady, liveConsumablesByKey]);
-    const selectedPackageStockAvailable = selectedPackageData != null &&
-        availablePackages.some(pkg => pkg.id === selectedPackageData.id);
+    // Active packages are fixed catalog offers; their consumable quantities do not
+    // determine customer visibility or eligibility to submit a pending request.
+    const availablePackages = useMemo(() => packages.filter(pkg =>
+        String(pkg.status ?? "").trim().toLowerCase() === "active" &&
+        Number(pkg.branch_id ?? pkg.branchId ?? 0) === customBranchId
+    ), [packages, customBranchId]);
 
     const selectedBranchName = branches.find(b => b.id === customBranchId)?.name || "";
     const eventEndDate = eventDurationType === "multiple" ? rentalEndDate : date;
@@ -1467,10 +1529,6 @@ export default function CustomerBookingPage() {
             errors.selection = "Select a valid branch before booking.";
         if (bookingType === "package" && selectedPackage && !selectedPackageData)
             errors.selection = "Please select a current package.";
-        if (bookingType === "package" && selectedPackageData && !selectedPackageStockAvailable)
-            errors.selection = packageStockReady
-                ? "This package is no longer available in sufficient stock for your event date. Choose another package."
-                : "Checking package availability for your date. Please wait.";
         if (bookingType === "package" && selectedPackageData && packageBranchId !== urlBranchId)
             errors.selection = "This package is not available at this branch. Choose another package.";
         if (eventDurationType === "multiple") {
@@ -1629,51 +1687,86 @@ export default function CustomerBookingPage() {
     },[urlBranchId,store?.id]);
 
     useEffect(() => {
-        if (!store || !urlBranchId) {
+        if (!store?.id || !urlBranchId) {
             setPackages([]);
             setPackagesError("");
             setPackagesLoading(false);
+            setDetailsPackage(null);
             return;
         }
         const controller = new AbortController();
+        const storeId = store.id;
+        const branchId = urlBranchId;
+        let refreshInFlight = false;
+        let hasLoaded = false;
         setPackagesLoading(true);
         setPackagesError("");
         setPackages([]);
+        setDetailsPackage(null);
 
         const fetchPackages = async () => {
+            if (controller.signal.aborted || refreshInFlight) return;
+            refreshInFlight = true;
             try {
                 const res = await fetch("/api/packages", {
                     method: "POST",
+                    cache: "no-store",
                     headers: { "Content-Type": "application/json" },
                     signal: controller.signal,
                     body: JSON.stringify({
-                        action: "get_packages",
-                        store_id: store.id,
-                        branch_id: urlBranchId,
+                        action: "get_public_packages",
+                        store_id: storeId,
+                        branch_id: branchId,
                     }),
                 });
                 if (!res.ok) throw new Error("Unable to load packages. Please try again.");
                 const data = await res.json();
                 if (controller.signal.aborted) return;
-                if (data?.error) throw new Error("Unable to load packages. Please try again.");
-                setPackages(
-                    (Array.isArray(data.packages) ? data.packages : []).filter(
-                        (p: PackageItem) => p.status === "Active" &&
-                            Number(p.branch_id ?? p.branchId) === urlBranchId
-                    )
+                if (data?.error || !Array.isArray(data?.packages)) {
+                    throw new Error("Unable to load packages. Please try again.");
+                }
+                const nextPackages: PackageItem[] = data.packages.filter(
+                    (p: PackageItem) => String(p.status ?? "").trim().toLowerCase() === "active" &&
+                        Number(p.branch_id ?? p.branchId) === branchId
                 );
+                setPackages(nextPackages);
+                // Keep an open details dialog in sync with the same saved cover.
+                // Selected package data already derives from the current packages list.
+                setDetailsPackage(previous => previous
+                    ? nextPackages.find(pkg => pkg.id === previous.id) ?? null
+                    : null);
+                setPackagesError("");
+                hasLoaded = true;
             } catch (err) {
                 if (controller.signal.aborted) return;
                 console.error("Error loading packages:", err);
-                setPackagesError(err instanceof Error ? err.message : "Unable to load packages.");
-                setPackages([]);
+                // A background refresh must not clear the catalog or booking form.
+                if (!hasLoaded) {
+                    setPackagesError(err instanceof Error ? err.message : "Unable to load packages.");
+                    setPackages([]);
+                }
             } finally {
+                refreshInFlight = false;
                 if (!controller.signal.aborted) setPackagesLoading(false);
             }
         };
 
+        // A customer may already have this tab open while the Manager uploads,
+        // replaces or removes a cover. Re-read the public catalog on returning
+        // to the tab, without resetting the customer's booking selections.
+        const refreshOnReturn = () => {
+            if (document.visibilityState === "visible") void fetchPackages();
+        };
         void fetchPackages();
-        return () => controller.abort();
+        window.addEventListener("focus", refreshOnReturn);
+        window.addEventListener("pageshow", refreshOnReturn);
+        document.addEventListener("visibilitychange", refreshOnReturn);
+        return () => {
+            controller.abort();
+            window.removeEventListener("focus", refreshOnReturn);
+            window.removeEventListener("pageshow", refreshOnReturn);
+            document.removeEventListener("visibilitychange", refreshOnReturn);
+        };
     }, [store?.id, urlBranchId]);
 
     // Switching the branch invalidates all rental selections. Changing event
@@ -1806,7 +1899,6 @@ export default function CustomerBookingPage() {
     useEffect(() => {
         setSelectedCustomItems([]);
         setInventoryItems([]);
-        setInventorySnapshotKey("");
         setInventoryError("");
     }, [store?.id, customBranchId]);
 
@@ -1832,36 +1924,33 @@ export default function CustomerBookingPage() {
     useEffect(() => {
         if (!store || !customBranchId || !branches.some(b=>b.id===customBranchId)) {
             setInventoryItems([]);
-            setInventorySnapshotKey("");
             setLoadingInventory(false);
             return;
         }
         const controller=new AbortController();
         setLoadingInventory(true);
         setInventoryError("");
-        setInventorySnapshotKey("");
-        const fetchedSnapshotKey = `${store.id}:${customBranchId}:${consumableAvailabilityDate}`;
         void loadPublicConsumables(controller.signal).then(items=>{
-            if(!controller.signal.aborted){setInventoryItems(items);setInventorySnapshotKey(fetchedSnapshotKey);setInventoryError("");}
+            if(!controller.signal.aborted){setInventoryItems(items);setInventoryError("");}
         }).catch(error=>{
-            if(!controller.signal.aborted){setInventorySnapshotKey("");setInventoryError(error instanceof Error?error.message:'Unable to load public inventory.');}
+            if(!controller.signal.aborted){setInventoryError(error instanceof Error?error.message:'Unable to load public inventory.');}
         }).finally(()=>{if(!controller.signal.aborted)setLoadingInventory(false);});
         // Keep an open public portal in sync with Manager/Staff/POS actions.
         // The backend remains authoritative at final booking confirmation.
         const poll=window.setInterval(()=>{
             if(document.visibilityState!=='visible' || controller.signal.aborted)return;
             void loadPublicConsumables(controller.signal).then(items=>{
-                if(!controller.signal.aborted){setInventoryItems(items);setInventorySnapshotKey(fetchedSnapshotKey);setInventoryError("");}
+                if(!controller.signal.aborted){setInventoryItems(items);setInventoryError("");}
             }).catch(error=>{
-                if(!controller.signal.aborted)setInventorySnapshotKey("");setInventoryError(error instanceof Error?error.message:'Unable to refresh public inventory.');
+                if(!controller.signal.aborted)setInventoryError(error instanceof Error?error.message:'Unable to refresh public inventory.');
             });
         },15000);
         const onFocus=()=>{
             if(controller.signal.aborted || document.visibilityState!=='visible')return;
             void loadPublicConsumables(controller.signal).then(items=>{
-                if(!controller.signal.aborted){setInventoryItems(items);setInventorySnapshotKey(fetchedSnapshotKey);setInventoryError("");}
+                if(!controller.signal.aborted){setInventoryItems(items);setInventoryError("");}
             }).catch(error=>{
-                if(!controller.signal.aborted)setInventorySnapshotKey("");setInventoryError(error instanceof Error?error.message:'Unable to refresh public inventory.');
+                if(!controller.signal.aborted)setInventoryError(error instanceof Error?error.message:'Unable to refresh public inventory.');
             });
         };
         window.addEventListener('focus',onFocus);
@@ -1981,26 +2070,6 @@ export default function CustomerBookingPage() {
 
         try {
             setSubmitting(true);
-            if (bookingType === "package" && selectedPackageData) {
-                try {
-                    const latestItems = await loadPublicConsumables();
-                    const latestStock = new Map(latestItems.map(item => [item.key, item]));
-                    if (!hasEnoughPackageConsumables(selectedPackageData, latestStock)) {
-                        setInventoryItems(latestItems);
-                        setInventorySnapshotKey(liveInventoryKey);
-                        setFieldErrors(prev => ({...prev, selection:
-                                "This package no longer has sufficient stock for the selected event date. Choose another available package."}));
-                        setBookingStep(3);
-                        formRef.current?.scrollIntoView({behavior:"smooth"});
-                        return;
-                    }
-                } catch (err) {
-                    setFieldErrors(prev => ({...prev, selection:
-                            `Could not verify package inventory: ${err instanceof Error ? err.message : "Please retry."}`}));
-                    setBookingStep(3);
-                    return;
-                }
-            }
             if (bookingType === 'custom' && selectedCustomItems.length) {
                 // Polling helps presentation; the final read catches changes made
                 // immediately before checkout by POS, restock or other bookings.
@@ -2467,10 +2536,10 @@ export default function CustomerBookingPage() {
                         {urlBranchId && <p className="mb-3 rounded-lg bg-[#F7F1FF] px-3 py-2 text-xs text-[#5F4E75]">Packages shown here belong to this branch.</p>}
                         {branchesError && <p role="alert" className="mb-3 text-xs text-red-600">{branchesError}</p>}
 
-                        {packagesLoading || loadingInventory || (!!customBranchId && !packageStockReady && !inventoryError) ? (
+                        {packagesLoading ? (
                             <PackageCardsSkeleton />
-                        ) : packagesError || inventoryError ? (
-                            <div role="alert" className="rounded-xl border border-[#F2C4C4] bg-[#FFF0F0] px-4 py-6 text-sm text-[#C32F2F]">{packagesError || inventoryError}</div>
+                        ) : packagesError ? (
+                            <div role="alert" className="rounded-xl border border-[#F2C4C4] bg-[#FFF0F0] px-4 py-6 text-sm text-[#C32F2F]">{packagesError}</div>
                         ) : filteredPackages.length === 0 ? (
                             <div className="flex min-h-[260px] flex-col items-center justify-center rounded-[18px] border border-dashed border-[#D8CBE7] bg-[#FFFCF8] px-5 text-center">
                                 <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F0EAFE] text-[#4E2C66]">
@@ -2478,7 +2547,7 @@ export default function CustomerBookingPage() {
                                 </div>
                                 <h3 className="text-base font-bold text-[#1A1220]">No matching packages</h3>
                                 <p className="mt-1 max-w-sm text-xs leading-5 text-[#806A8C]">
-                                    No packages are available for this date. Try another date or contact the store.
+                                    No active packages match your selection. Try another category or contact the store.
                                 </p>
                             </div>
                         ) : (
@@ -2494,6 +2563,11 @@ export default function CustomerBookingPage() {
                                                 chosen ? "border-[#6B43A1] ring-2 ring-[#E9DDF7]" : "border-[#E6DDF0] hover:border-[#CBB6DF]"
                                             }`}
                                         >
+                                            {pkg.cover_image_url && (
+                                                <div className="relative aspect-video min-h-[160px] w-full shrink-0 overflow-hidden bg-[#2D1B4E]">
+                                                    <PackageCoverPhoto src={pkg.cover_image_url} name={pkg.name} fill />
+                                                </div>
+                                            )}
                                             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6DDF0] bg-[#F7F1FF] px-4 py-3">
                                                 <span className="rounded-full bg-white px-3 py-1 text-[11px] font-bold text-[#4E2C66]">{pkg.category || "Event"}</span>
                                                 {chosen && <span className="inline-flex items-center gap-1 rounded-full bg-[#2B174C] px-3 py-1 text-[11px] font-semibold text-white"><Check size={12} /> Selected</span>}
@@ -2715,6 +2789,11 @@ export default function CustomerBookingPage() {
                                                 <p className="text-xs font-semibold text-[#4E2C66]">Package selected from the catalog</p>
                                                 <p className="mt-1 text-sm font-semibold text-[#2B174C]">{selectedPackageData.name}</p>
                                                 <p className="mt-1 text-xs text-[#806A8C]">{peso(selectedPackageData.package_price)} · Continue to enter your event details. Your package will still be selected in Step 3.</p>
+                                                {selectedPackageData.cover_image_url && (
+                                                    <div className="relative mt-3 aspect-video min-h-[160px] w-full max-w-md overflow-hidden rounded-xl bg-[#2D1B4E]">
+                                                        <PackageCoverPhoto src={selectedPackageData.cover_image_url} name={selectedPackageData.name} fill />
+                                                    </div>
+                                                )}
                                             </div>
                                         )}
                                         <p className="mt-3 text-xs leading-5 text-[#806A8C]">
@@ -2873,14 +2952,17 @@ export default function CustomerBookingPage() {
                                                     ))}
                                                 </select>
                                                 {selectedPackageData && <p className="mt-2 text-xs text-[#806A8C]">Handled by: <strong>{selectedBranchName || `Branch #${packageBranchId}`}</strong></p>}
-                                                {selectedPackageData && !selectedPackageStockAvailable &&
-                                                    <p role="alert" className="mt-2 text-xs text-red-700">This package isn't available for your date. Please choose another package.</p>}
                                                 {packageRentalIssues.length > 0 &&
                                                     <p role="status" className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-900">
                                                         The rental equipment in this package isn't available for these dates. Choose different dates or contact the branch.
                                                     </p>}
                                                 {fieldErrors.selection && <p className="mt-2 text-xs text-red-600">{fieldErrors.selection}</p>}
                                             </div>
+                                            {selectedPackageData?.cover_image_url && (
+                                                <div className="relative aspect-video min-h-[160px] w-full max-w-md overflow-hidden rounded-xl bg-[#2D1B4E]">
+                                                    <PackageCoverPhoto src={selectedPackageData.cover_image_url} name={selectedPackageData.name} fill />
+                                                </div>
+                                            )}
                                             {selectedPackageData && <div className="border-t border-[#E6DDF0] pt-4">
                                                 <h4 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-[#24153B]">Included in your package
                                                     {packageContentsLabel(selectedPackageData) && <span className="rounded-full bg-[#F1EBFF] px-2.5 py-0.5 text-[11px] font-semibold text-[#5330B6]">{packageContentsLabel(selectedPackageData)}</span>}</h4>
@@ -3141,6 +3223,11 @@ export default function CustomerBookingPage() {
                         <div className="min-h-0 flex-1 overflow-y-auto">
                             <div className="grid gap-5 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_minmax(330px,0.95fr)]">
                                 <div className="min-w-0 space-y-5">
+                                    {detailsPackage.cover_image_url && (
+                                        <div className="relative aspect-video min-h-[160px] w-full overflow-hidden rounded-xl bg-[#2D1B4E]">
+                                            <PackageCoverPhoto src={detailsPackage.cover_image_url} name={detailsPackage.name} fill />
+                                        </div>
+                                    )}
                                     <section className="rounded-[18px] border border-[#E6DDF0] bg-white p-4 sm:p-5">
                                         <h3 className="text-sm font-bold text-[#1A1220]">
                                             Package Information

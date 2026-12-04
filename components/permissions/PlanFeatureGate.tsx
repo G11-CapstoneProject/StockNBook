@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { LockKeyhole, ArrowUpRight, RefreshCw } from "lucide-react";
+import { LockKeyhole, RefreshCw } from "lucide-react";
 import { ModuleSkeleton } from "@/components/loading/ModuleSkeletons";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 
@@ -43,66 +43,35 @@ function LockCard({
                       feature,
                       planName,
                       canManageSubscription,
-                      onRetry,
                   }: {
     feature: PlanFeature;
     planName: string;
     canManageSubscription: boolean;
-    onRetry: () => void;
 }) {
     const copy = FEATURE_COPY[feature];
 
     return (
-        <div className="flex min-h-[430px] items-center justify-center px-4 py-8 sm:px-8">
-            <div className="w-full max-w-[620px] rounded-[16px] border border-[#E6DDF0]/80 bg-[#FDFAF4]/25 p-8 text-center shadow-[0_12px_40px_rgba(45,27,78,0.06)] backdrop-blur-xl sm:p-10">
-                <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-[#F1E9FA] text-[#5E32A7]">
-                    <LockKeyhole size={28} strokeWidth={1.9} />
-                </div>
-
-                <div className="mt-5">
-                    <span className="inline-flex items-center rounded-full border border-[#E9DDB8] bg-[#FFF7DF] px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#8B6B1B]">
+        <div className="flex min-h-[360px] items-center justify-center px-1 py-6 sm:min-h-[420px] sm:px-4 sm:py-10">
+            <section aria-label={`${copy.name} plan restriction`} className="w-full max-w-[520px] overflow-hidden rounded-2xl border border-[#E6DDF0] bg-white text-center shadow-[0_8px_32px_rgba(45,27,78,0.07)]">
+                <div aria-hidden="true" className="h-1 bg-[#5A35A5]" />
+                <div className="px-5 py-8 sm:px-10 sm:py-10">
+                    <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-[14px] border border-[#E2D6F3] bg-[#F1E9FA] text-[#5E32A7]">
+                        <LockKeyhole size={26} strokeWidth={1.9} aria-hidden="true" />
+                    </div>
+                    <span className="mt-5 inline-flex max-w-full items-center rounded-full border border-[#E9DDB8] bg-[#FFF7DF] px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-[#8B6B1B]">
                         {planName} plan
                     </span>
-
-                    <h2 className="mt-4 text-[24px] font-bold tracking-[-0.02em] text-[#1A1220]">
-                        {copy.name} is not included in your plan
+                    <h2 className="mt-4 text-xl font-bold leading-tight tracking-tight text-[#1A1220] sm:text-2xl">
+                        {copy.name} is not available on your current plan.
                     </h2>
-
-                    <p className="mx-auto mt-3 max-w-[500px] text-sm leading-6 text-[#7A6A84]">
-                        Your current <span className="font-semibold text-[#4A315E]">{planName}</span> plan does not include {copy.description}.
+                    <p className="mx-auto mt-3 max-w-[390px] text-sm leading-6 text-[#6D5C79]">
+                        {canManageSubscription
+                            ? `Upgrade your subscription to access ${copy.description}.`
+                            : `Contact your account owner to unlock ${copy.description}.`}
                     </p>
-
-                    <div className="mx-auto mt-6 max-w-[500px] rounded-xl border border-[#E9E0EF] bg-[#FDFAF4] px-5 py-4 text-left">
-                        <p className="text-sm font-semibold text-[#2B174C]">Want to use {copy.name}?</p>
-                        <p className="mt-1 text-xs leading-5 text-[#7A6A84]">
-                            {canManageSubscription
-                                ? "Upgrade your store plan to unlock this feature."
-                                : "Contact your account owner to upgrade the store plan."}
-                        </p>
-                    </div>
-
-                    <div className="mt-6 flex flex-col justify-center gap-2.5 sm:flex-row">
-                        {canManageSubscription ? (
-                            <a
-                                href="/subscription"
-                                className="inline-flex h-[42px] items-center justify-center gap-2 rounded-xl bg-[#2B174C] px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1B0D31]"
-                            >
-                                View plans
-                                <ArrowUpRight size={15} />
-                            </a>
-                        ) : null}
-
-                        <button
-                            type="button"
-                            onClick={onRetry}
-                            className="inline-flex h-[42px] items-center justify-center gap-2 rounded-xl border border-[#E6DDF0] bg-white px-5 text-sm font-semibold text-[#2B174C] shadow-sm transition hover:bg-[#FBF8FF]"
-                        >
-                            <RefreshCw size={15} />
-                            Refresh access
-                        </button>
-                    </div>
+                    <p className="mt-6 border-t border-[#EDE6F1] pt-4 text-xs font-medium text-[#6D5C79]">Premium feature · Access restricted</p>
                 </div>
-            </div>
+            </section>
         </div>
     );
 }
@@ -150,6 +119,10 @@ export default function PlanFeatureGate({
 
             if (!response.ok) {
                 throw new Error(data.error || "Unable to verify your plan access.");
+            }
+
+            if (!data.subscription?.plan) {
+                throw new Error("Subscription plan details are unavailable.");
             }
 
             setSubscription(data);
@@ -203,7 +176,6 @@ export default function PlanFeatureGate({
                 feature={feature}
                 planName={planName}
                 canManageSubscription={subscription?.can_manage_subscription === true && user?.role === "owner"}
-                onRetry={() => void loadSubscription()}
             />
         );
     }

@@ -1,4 +1,5 @@
 import { CalendarDays, ChevronDown, Download, Package2, RefreshCw, Search, Truck, X } from "lucide-react";
+import { createPortal } from "react-dom";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { KpiCardSkeleton, ListSkeleton } from "@/components/loading/ModuleSkeletons";
 
@@ -109,6 +110,7 @@ export type PackageItem = {
     package_price: number;
     down_payment_amount: number;
     duration: string;
+    cover_image_url?: string | null;
     status: "Active" | "Inactive";
     category?: PackageFormCategory;
     inclusions: PackageInclusion[];
@@ -790,6 +792,50 @@ q 0.373 0.306 0.459 rg BT /F1 8 Tf 1 0 0 1 ${footerX} 26 Tm (${footer}) Tj ET Q
     window.setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
+// The stored cover is a raster image. The lightbox uses the native modal top layer
+// so it also works inside the existing package detail and form dialogs.
+export function PackageCoverPhoto({ src, name, className = "", overlay = false, fill = false }: {
+    src: string; name: string; className?: string; overlay?: boolean; fill?: boolean;
+}) {
+    const [open, setOpen] = useState(false);
+    const dialogRef = useRef<HTMLDialogElement>(null);
+    const triggerRef = useRef<HTMLButtonElement>(null);
+    useEffect(() => {
+        if (!open) return;
+        const dialog = dialogRef.current;
+        if (dialog && !dialog.open) dialog.showModal();
+        return () => { if (dialog?.open) dialog.close(); };
+    }, [open]);
+    const close = () => {
+        if (dialogRef.current?.open) dialogRef.current.close();
+        setOpen(false);
+        triggerRef.current?.focus();
+    };
+    return <>
+        <button ref={triggerRef} type="button" aria-label={`View full photo of ${name}`}
+                className={`${fill ? "absolute inset-0 h-full w-full" : "relative"} block overflow-hidden bg-[#2D1B4E] text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6B43A1] ${className}`}
+                onClick={event => { event.stopPropagation(); setOpen(true); }}
+                onKeyDown={event => event.stopPropagation()}>
+            <img src={src} alt={`${name} cover`} className="absolute inset-0 h-full w-full object-cover" />
+            {overlay && <span aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-[#1B0D31]/95 via-[#2D1B4E]/55 to-[#2D1B4E]/20" />}
+            <span className="absolute right-2 top-2 rounded-md bg-[#1B0D31]/80 px-2 py-1 text-[11px] font-semibold text-white">View photo</span>
+        </button>
+        {open && typeof document !== "undefined" && createPortal(
+            <dialog ref={dialogRef} aria-label={`${name} full cover photo`}
+                    onCancel={event => { event.preventDefault(); close(); }}
+                    onClick={event => { event.stopPropagation(); if (event.target === event.currentTarget) close(); }}
+                    onKeyDown={event => event.stopPropagation()}
+                    className="fixed inset-0 m-auto max-h-[94vh] w-[min(94vw,1100px)] max-w-none overflow-auto rounded-2xl border border-[#E6DDF0] bg-[#1B0D31] p-3 text-white shadow-2xl backdrop:bg-black/75 sm:p-4">
+                <div className="mb-3 flex items-center justify-between gap-3">
+                    <h2 className="text-sm font-semibold">{name}</h2>
+                    <button type="button" autoFocus onClick={close} aria-label="Close photo" className="rounded-lg bg-white/15 p-2 hover:bg-white/25"><X size={20} /></button>
+                </div>
+                <img src={src} alt={`${name} full cover`} className="mx-auto block max-h-[78vh] w-auto max-w-full object-contain" />
+            </dialog>, document.body
+        )}
+    </>;
+}
+
 export function PackageCard({
                                 pkg,
                                 featured = false,
@@ -842,7 +888,7 @@ export function PackageCard({
                 aria-label={`View details for ${pkg.name}`}
                 onClick={openDetails}
                 onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
+                    if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
                         event.preventDefault();
                         openDetails();
                     }
@@ -850,13 +896,14 @@ export function PackageCard({
                 className="group cursor-pointer overflow-hidden rounded-[18px] border border-[#E6DDF0] bg-white shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-[#D4C1E7] hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2B174C] focus-visible:ring-offset-2"
             >
                 <div
-                    className={`px-4 py-4 ${
+                    className={`relative px-4 py-4 ${pkg.cover_image_url ? "flex min-h-[160px] items-end" : ""} ${
                         featured
                             ? "bg-[#C9951A] text-white"
                             : "bg-[#2D1B4E] text-white"
                     }`}
                 >
-                    <div className="min-w-0">
+                    {pkg.cover_image_url && <PackageCoverPhoto src={pkg.cover_image_url} name={pkg.name} fill overlay />}
+                    <div className={`min-w-0 ${pkg.cover_image_url ? "pointer-events-none relative z-10 w-full" : ""}`}>
                         <p className="truncate text-[16px] font-semibold leading-5">
                             {pkg.name}
                         </p>
@@ -951,6 +998,7 @@ export function PackageCard({
                         <div className="min-h-0 flex-1 overflow-y-auto">
                             <div className="grid gap-5 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_minmax(330px,0.95fr)]">
                                 <div className="min-w-0 space-y-5">
+                                    {pkg.cover_image_url && <PackageCoverPhoto src={pkg.cover_image_url} name={pkg.name} className="aspect-video w-full rounded-xl" />}
                                     <section className="rounded-[18px] border border-[#E6DDF0] bg-white p-4 sm:p-5">
                                         <h3 className="text-sm font-bold text-[#1A1220]">
                                             Package Information
@@ -1276,6 +1324,10 @@ export function PackageFormModal({
                                      setName,
                                      description,
                                      setDescription,
+                                     coverPhoto,
+                                     coverPhotoLoading,
+                                     onChooseCoverPhoto,
+                                     onRemoveCoverPhoto,
                                      category,
                                      setCategory,
                                      duration,
@@ -1314,6 +1366,10 @@ export function PackageFormModal({
     setName: (value: string) => void;
     description: string;
     setDescription: (value: string) => void;
+    coverPhoto: string | null;
+    coverPhotoLoading: boolean;
+    onChooseCoverPhoto: (file: File) => void;
+    onRemoveCoverPhoto: () => void;
     category: PackageFormCategory;
     setCategory: (value: PackageFormCategory) => void;
     duration: string;
@@ -1445,6 +1501,25 @@ export function PackageFormModal({
                             {error}
                         </div>
                     )}
+
+                    <div className="rounded-2xl border border-[#E6DDF0] bg-white p-4">
+                        <p className="mb-2 text-xs font-semibold text-[#806A8C]">Package Cover Photo (optional)</p>
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                            {coverPhoto ? <PackageCoverPhoto src={coverPhoto} name={name || "Package"} className="aspect-video w-full rounded-xl sm:w-48" />
+                                : <div className="flex aspect-video w-full items-center justify-center rounded-xl bg-[#2D1B4E] text-xs text-white/80 sm:w-48">No cover photo</div>}
+                            <div className="min-w-0 flex-1 space-y-2">
+                                <label className={`inline-flex cursor-pointer items-center rounded-xl border border-[#D8CBE7] bg-[#F7F1FF] px-3 py-2 text-sm font-semibold text-[#2B174C] ${submitting || coverPhotoLoading ? "pointer-events-none opacity-50" : ""}`}>
+                                    {coverPhotoLoading ? "Reading photo…" : coverPhoto ? "Change photo" : "Upload photo"}
+                                    <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only"
+                                           disabled={submitting || coverPhotoLoading}
+                                           onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; if (file) onChooseCoverPhoto(file); }} />
+                                </label>
+                                {coverPhoto && <button type="button" disabled={submitting || coverPhotoLoading} onClick={onRemoveCoverPhoto}
+                                                       className="ml-2 rounded-xl border border-[#F3C4C4] px-3 py-2 text-sm font-semibold text-red-600 disabled:opacity-50">Remove photo</button>}
+                                <p className="text-xs text-[#7A6A84]">JPEG, PNG or WebP, up to 1 MB. The full photo can be viewed by clicking its cover.</p>
+                            </div>
+                        </div>
+                    </div>
 
                     <div className="grid grid-cols-1 gap-3 rounded-2xl border border-[#E6DDF0] bg-white p-4 md:grid-cols-[minmax(0,1.6fr)_minmax(180px,.7fr)_minmax(180px,.7fr)]">
                         <Field label="Package Name">
@@ -1745,7 +1820,7 @@ export function PackageFormModal({
 
                     <button
                         type="submit"
-                        disabled={submitting}
+                        disabled={submitting || coverPhotoLoading}
                         className="w-full rounded-xl bg-[#2B174C] py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1B0D31] disabled:opacity-60"
                     >
                         {submitting
@@ -1781,6 +1856,56 @@ export function usePackageForm(
 
     const [name, setName] = useState("");
     const [description, setDescription] = useState("");
+    const [coverPhoto, setCoverPhoto] = useState<string | null>(null);
+    const [coverPhotoLoading, setCoverPhotoLoading] = useState(false);
+    const [coverPhotoChanged, setCoverPhotoChanged] = useState(false);
+    const coverReadVersion = useRef(0);
+
+    function resetCoverPhoto(value: string | null = null) {
+        coverReadVersion.current += 1;
+        setCoverPhoto(value);
+        setCoverPhotoLoading(false);
+        setCoverPhotoChanged(false);
+    }
+    function chooseCoverPhoto(file: File) {
+        if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size === 0 || file.size > 1024 * 1024) {
+            setError("Choose a JPEG, PNG or WebP photo no larger than 1 MB.");
+            return;
+        }
+        const version = ++coverReadVersion.current;
+        setCoverPhotoLoading(true);
+        setError("");
+        const reader = new FileReader();
+        const fail = () => {
+            if (version !== coverReadVersion.current) return;
+            setCoverPhotoLoading(false);
+            setError("Unable to read the photo. Choose a valid image.");
+        };
+        reader.onerror = fail;
+        reader.onabort = fail;
+        reader.onload = () => {
+            if (version !== coverReadVersion.current) return;
+            if (typeof reader.result !== "string") { fail(); return; }
+            const data = reader.result;
+            const image = new Image();
+            image.onerror = fail;
+            image.onload = () => {
+                if (version !== coverReadVersion.current) return;
+                setCoverPhoto(data);
+                setCoverPhotoChanged(true);
+                setCoverPhotoLoading(false);
+            };
+            image.src = data;
+        };
+        reader.readAsDataURL(file);
+    }
+    function removeCoverPhoto() {
+        coverReadVersion.current += 1;
+        setCoverPhoto(null);
+        setCoverPhotoLoading(false);
+        setCoverPhotoChanged(true);
+        setError("");
+    }
     const [category, setCategory] = useState<PackageFormCategory>("Other");
     const [duration, setDuration] = useState("");
     const [status, setStatus] = useState<"Active" | "Inactive">("Active");
@@ -1815,6 +1940,7 @@ export function usePackageForm(
     function reset() {
         setName("");
         setDescription("");
+        resetCoverPhoto();
         setCategory("Other");
         setDuration("");
         setStatus("Active");
@@ -1837,9 +1963,10 @@ export function usePackageForm(
         setEditingId(pkg.id);
         setName(pkg.name);
         setDescription(pkg.description || "");
+        resetCoverPhoto(pkg.cover_image_url || null);
         setCategory(pkg.category || getPackageCategory(pkg));
         setDuration(pkg.duration || "");
-        setStatus(pkg.status);
+        setStatus(String(pkg.status ?? "").trim().toLowerCase() === "active" ? "Active" : "Inactive");
 
         const savedDiscountType = pkg.discount_type || "amount";
         const savedPackagePrice = Number(pkg.package_price || 0);
@@ -2043,7 +2170,7 @@ export function usePackageForm(
 
     async function handleSubmit(e: FormEvent<HTMLFormElement>) {
         e.preventDefault();
-        if (submitInFlight.current) return;
+        if (submitInFlight.current || coverPhotoLoading) return;
 
         if (!storeId) {
             setError("Missing store_id.");
@@ -2123,6 +2250,7 @@ export function usePackageForm(
                     branch_id: branchId,
                     name: name.trim(),
                     description: description.trim(),
+                    ...(coverPhotoChanged ? { cover_image_url: coverPhoto } : {}),
                     category,
                     original_value: originalValue,
                     discount_type: discountType,
@@ -2130,7 +2258,7 @@ export function usePackageForm(
                     package_price: packagePrice,
                     down_payment_amount: downPaymentNumber,
                     duration: duration.trim() || "N/A",
-                    status,
+                    status: status.toLowerCase(),
                     inclusions,
                 }),
             });
@@ -2139,6 +2267,14 @@ export function usePackageForm(
 
             if (!res.ok || data.success === false) {
                 setError(data.error || "Failed to save package.");
+                return;
+            }
+
+            // Verify the persisted status before reporting a successful save.
+            if (!data.package ||
+                (editingId && Number(data.package.id) !== Number(editingId)) ||
+                String(data.package.status ?? "").trim().toLowerCase() !== status.toLowerCase()) {
+                setError("The server did not confirm the selected package status. Refresh the package list and try again.");
                 return;
             }
 
@@ -2205,6 +2341,10 @@ export function usePackageForm(
         setName,
         description,
         setDescription,
+        coverPhoto,
+        coverPhotoLoading,
+        chooseCoverPhoto,
+        removeCoverPhoto,
         category,
         setCategory,
         duration,

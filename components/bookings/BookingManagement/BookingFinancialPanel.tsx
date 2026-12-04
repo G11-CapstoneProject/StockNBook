@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { LinesSkeleton } from "@/components/loading/ModuleSkeletons";
 
-type Statement = {
-    booking:{reference:string;name:string;bookingType:string;packageName:string;status:string;eventDate?:string;agreedPrice:number|null;downPayment:number;bookingPayments:number;bookingRefunded?:number;balance:number};
+export type Statement = {
+    booking:{id?:number;reference:string;name:string;bookingType:string;packageName:string;status:string;eventDate?:string;storeName?:string;branchName?:string;agreedPrice:number|null;downPayment:number;dpDeadline?:string|null;bookingPayments:number;bookingRefunded?:number;balance:number};
     packageBase:number;salesSubtotal?:number;rentalSubtotal:number;deliveryFee:number;setupFee:number;
     depositRequired:number;depositCollected:number;depositApplied:number;depositRefunded:number;depositHeld:number;
     claimBalance:number;agreedCharges:number;
@@ -400,13 +400,22 @@ type BillingReceiptProps={
     // Kept for callers in Manager/Owner/Staff views; the Billing tab is always read-only.
     ownerView?:boolean;
     editable?:boolean;
+    verifiedStatement?:never;
+} | {
+    // Public portal: only render the statement returned by phone/reference verification.
+    verifiedStatement:Statement;
+    bookingId?:never;
+    branchId?:never;
+    ownerView?:never;
+    editable?:never;
 };
 
-export default function BookingFinancialPanel({bookingId,branchId}:BillingReceiptProps){
+export default function BookingFinancialPanel({bookingId,branchId,verifiedStatement}:BillingReceiptProps){
     const [statement,setStatement]=useState<Statement|null>(null);
     const [receiptIdentity,setReceiptIdentity]=useState<ReceiptIdentity>({storeName:'',branchName:''});
     const [error,setError]=useState('');
     const request=useCallback(async()=>{
+        if(bookingId===undefined||branchId===undefined)throw new Error('Booking identity is unavailable.');
         const token=sessionStorage.getItem('token');
         if(!token)throw new Error('Login required to view the booking receipt.');
         const res=await fetch('/api/bookings',{
@@ -420,6 +429,8 @@ export default function BookingFinancialPanel({bookingId,branchId}:BillingReceip
         return data.statement as Statement;
     },[bookingId,branchId]);
     useEffect(()=>{
+        // Never contact authenticated endpoints or read staff session data in public mode.
+        if(verifiedStatement||branchId===undefined)return;
         let cancelled=false;
         setStatement(null);
         setReceiptIdentity({storeName:'',branchName:''});
@@ -434,10 +445,13 @@ export default function BookingFinancialPanel({bookingId,branchId}:BillingReceip
             }
         })();
         return()=>{cancelled=true;};
-    },[request,branchId]);
-    if(!statement)return error?<div role="alert" className="rounded-xl border border-[#E6DDF0] bg-white p-4 text-xs text-[#806A8C]">{error}</div>:<div className="rounded-xl border border-[#E6DDF0] bg-white p-4"><LinesSkeleton lines={4} label="Loading booking payment receipt"/></div>;
+    },[request,branchId,verifiedStatement]);
+    const v=verifiedStatement??statement;
+    if(!v)return error?<div role="alert" className="rounded-xl border border-[#E6DDF0] bg-white p-4 text-xs text-[#806A8C]">{error}</div>:<div className="rounded-xl border border-[#E6DDF0] bg-white p-4"><LinesSkeleton lines={4} label="Loading booking payment receipt"/></div>;
 
-    const v=statement;
+    const displayIdentity=verifiedStatement
+        ? {storeName:receiptText(v.booking.storeName),branchName:receiptText(v.booking.branchName)}
+        : receiptIdentity;
     const agreedPrice=v.booking.agreedPrice==null?null:Number(v.booking.agreedPrice);
     const depositDue=v.cancellation?0:Math.max(0,Number(v.depositRequired)-Number(v.depositCollected));
     const bookingDue=Math.max(0,Number(v.booking.balance));
@@ -474,23 +488,23 @@ export default function BookingFinancialPanel({bookingId,branchId}:BillingReceip
         <div key={label} className={`flex items-start justify-between gap-3 ${emphasis?'font-bold text-[#2B174C]':'text-[#6A587A]'}`}>
             <span>{label}</span><span className="shrink-0 tabular-nums text-right text-[#25153D]">{format(value)}</span>
         </div>;
-    return <section className="mt-4 rounded-xl border border-[#E6DDF0] bg-white p-3 font-sans text-xs text-[#2B174C] sm:p-4" onClick={e=>e.stopPropagation()}>
-        <div className="mb-3 flex items-center justify-between gap-3">
+    return <section className={verifiedStatement ? "font-sans text-xs text-[#2B174C]" : "mt-4 rounded-xl border border-[#E6DDF0] bg-white p-3 font-sans text-xs text-[#2B174C] sm:p-4"} onClick={e=>e.stopPropagation()}>
+        {!verifiedStatement&&<div className="mb-3 flex items-center justify-between gap-3">
             <div>
                 <h4 className="text-sm font-bold">Booking Payment Receipt</h4>
                 <p className="mt-1 text-[11px] text-[#806A8C]">Read-only booking payments and relevant financial activity</p>
             </div>
-        </div>
-        {error&&<p role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 p-2 text-red-700">{error}</p>}
-        <div id={`booking-receipt-${bookingId}`} className="mx-auto w-full max-w-[740px] overflow-hidden rounded-2xl border border-[#DED3E9] bg-white shadow-sm">
+        </div>}
+        {!verifiedStatement&&error&&<p role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 p-2 text-red-700">{error}</p>}
+        <div id={verifiedStatement ? undefined : `booking-receipt-${bookingId}`} className="mx-auto w-full max-w-[740px] overflow-hidden rounded-2xl border border-[#DED3E9] bg-white shadow-sm">
             <header className="border-b border-dashed border-[#D7CBE3] bg-[#FAF7FF] px-4 py-5 text-center sm:px-6">
-                <p className="break-words text-[17px] font-extrabold text-[#2B174C]">{receiptIdentity.storeName||'Store name unavailable'}</p>
-                <p className="mt-1 rounded-lg bg-[#EDE3FF] px-3 py-1.5 text-[11px] font-bold text-[#48227E]">Branch: {receiptIdentity.branchName||'Branch name unavailable'}</p>
+                <p className="break-words text-[17px] font-extrabold text-[#2B174C]">{displayIdentity.storeName||'Store name unavailable'}</p>
+                <p className="mt-1 rounded-lg bg-[#EDE3FF] px-3 py-1.5 text-[11px] font-bold text-[#48227E]">Branch: {displayIdentity.branchName||'Branch name unavailable'}</p>
                 <h5 className="mt-3 text-[19px] font-extrabold tracking-tight text-[#241537]">BOOKING PAYMENT RECEIPT</h5>
                 <p className="mt-1 text-[10px] text-[#806A8C]">{v.rentalItems.length > 0 ? `${v.booking.bookingType?.toLowerCase().includes('package') ? 'Package + Rental' : (v.salesItems?.length ? 'Custom + Rental' : 'Custom · Rental Only')} · ` : ''}Recorded transactions · Not a tax invoice</p>
             </header>
             <div className="grid gap-x-4 gap-y-3 border-b border-dashed border-[#D7CBE3] px-4 py-4 sm:grid-cols-2 sm:px-6">
-                <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wide text-[#8B7C95]">Booking reference</p><p className="mt-1 break-all text-[12px] font-semibold text-[#241537]">{v.booking.reference||`#${bookingId}`}</p></div>
+                <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wide text-[#8B7C95]">Booking reference</p><p className="mt-1 break-all text-[12px] font-semibold text-[#241537]">{v.booking.reference||(bookingId!==undefined?`#${bookingId}`:'—')}</p></div>
                 <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wide text-[#8B7C95]">Customer</p><p className="mt-1 break-words text-[12px] font-semibold text-[#241537]">{v.booking.name||'—'}</p></div>
                 <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wide text-[#8B7C95]">Event date</p><p className="mt-1 font-semibold text-[#241537]">{v.booking.eventDate||'—'}</p></div>
                 <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wide text-[#8B7C95]">Booking status</p><p className="mt-1 font-semibold text-[#241537]">{v.booking.status||'—'}</p></div>
@@ -569,7 +583,7 @@ export default function BookingFinancialPanel({bookingId,branchId}:BillingReceip
                                 return <div key={claim.id} className="border-t border-[#F1EDF6]">
                                     <div className="grid grid-cols-[minmax(0,1fr)_50px_85px] items-start gap-2 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_64px_100px]">
                                         <div className="min-w-0 break-words font-semibold text-[#25153D]">
-                                            {claim.equipmentName||`Equipment #${claim.sourceId}`}
+                                            {claim.equipmentName||(verifiedStatement?'Equipment':`Equipment #${claim.sourceId}`)}
                                             <p className="mt-0.5 text-[10px] font-normal text-[#806A8C]">
                                                 {claim.sourceType==='missing'?'Missing':'Damaged'}
                                                 {claim.status==='waived'&&!covered?' · Waived':''}
@@ -626,7 +640,7 @@ export default function BookingFinancialPanel({bookingId,branchId}:BillingReceip
                             : (hasRentalItems
                                 ? 'Check booking payments and any deposit or charge settlement still due. Rental returns are tracked separately.'
                                 : 'Review outstanding booking payments before closing this booking.')}
-                    <span className="mt-1 block">This is a financial record, not a tax invoice. No payments can be entered from the Billing tab.</span>
+                    <span className="mt-1 block">This is a financial record, not a tax invoice.{!verifiedStatement&&' No payments can be entered from the Billing tab.'}</span>
                 </p>
             </div>
         </div>

@@ -604,7 +604,6 @@ export function formatPOSOrderTime(order: Pick<Order, "createdAt" | "date">): st
 export function POSLayout({
                               role,
                               isOwner,
-                              activeBranchName,
                               children,
                           }: {
     role: string;
@@ -627,12 +626,17 @@ export function POSLayout({
                         <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                                 <h1 className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-[#1A1220] sm:text-[25px]">{role === "owner" ? "Sales & Revenue" : role === "manager" ? "Branch Sales" : "POS Register"}</h1>
-                                <span className="inline-block max-w-full truncate rounded-lg border border-[#E2D6F3] bg-[#F7F1FF] px-3 py-1 align-middle text-sm font-medium text-[#5A35A5]">
-    {isOwner
-        ? "Sales Overview"
-        : activeBranchName || "Assigned Branch"}
-</span>
+                                {isOwner && (
+                                    <span className="inline-block max-w-full truncate rounded-lg border border-[#E2D6F3] bg-[#F7F1FF] px-3 py-1 align-middle text-sm font-medium text-[#5A35A5]">Sales Overview</span>
+                                )}
                             </div>
+                            <p className="mt-1 text-sm leading-5 text-[#7A6A84]">
+                                {role === "owner"
+                                    ? "Monitor sales and revenue across all branches."
+                                    : role === "manager"
+                                        ? "Monitor branch sales and walk-in transactions."
+                                        : "Process walk-in sales and manage customer payments."}
+                            </p>
                         </div>
                     </div>
                 </header>

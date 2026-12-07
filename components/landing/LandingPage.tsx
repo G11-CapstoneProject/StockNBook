@@ -177,7 +177,7 @@ const heroHighlights = [
 // already used; it is not configured anywhere in the supplied backend (system
 // emails are sent from, and replies go to, the SMTP account in lambda-auth).
 // Confirm this inbox exists and is monitored before relying on it.
-const SUPPORT_EMAIL = "support@stocknbook.com";
+const SUPPORT_EMAIL = "noreplystocknbook@gmail.com";
 
 type CapabilityId =
     | "bookings"
@@ -2248,14 +2248,12 @@ export default function LandingPage({
                         </div>
 
                         <h1 className="snb-in snb-in-headline mx-auto max-w-xl text-4xl font-semibold leading-[1.08] tracking-[-0.04em] text-white sm:text-5xl lg:mx-0 lg:text-[3rem] xl:text-[3.35rem]">
-                            The business OS for every{" "}
-                            <span className="italic text-[#F5E8C0]">celebration.</span>
+                            One Platform.{" "}
+                            <span className="italic text-[#F5E8C0]">Endless Celebrations.</span>
                         </h1>
 
                         <p className="snb-in snb-in-desc mx-auto mt-4 max-w-lg text-sm leading-6 text-white/65 sm:text-[15px] lg:mx-0">
-                            Manage bookings, inventory, packages, POS sales, staff
-                            access, and business insights in one organized system
-                            for party supply businesses with booking services.
+                            Everything your party supply business needs, all in one place.
                         </p>
 
                         <div className="snb-in snb-in-cta mt-6 flex flex-wrap justify-center gap-3 lg:justify-start">
@@ -2949,10 +2947,22 @@ export default function LandingPage({
                             <p className="mt-4 max-w-xs text-sm leading-6 text-white/60">
                                 A business management platform for party supply businesses with booking services.
                             </p>
-                            <div className="mt-4 flex items-center gap-2">
-                                <span className="text-xs leading-5 text-white/60">
-                                    Developed by the E.A.S.Y. Development Team
-                                </span>
+                            <div className="mt-4 max-w-xs border-t border-white/10 pt-3">
+                                <p className="text-[10px] font-medium uppercase tracking-wider text-white/60">
+                                    Designed &amp; developed by
+                                </p>
+                                <p className="mt-1 text-sm font-semibold leading-5 text-[#D4A126]">
+                                    E.A.S.Y. Development Team
+                                </p>
+                                <ul className="mt-3 space-y-1.5 text-sm leading-5 text-white">
+                                    <li><span className="font-semibold text-[#D4A126]">E</span>llise James B. Tamayo</li>
+                                    <li><span className="font-semibold text-[#D4A126]">A</span>sshley Shane A. Bartolay</li>
+                                    <li><span className="font-semibold text-[#D4A126]">S</span>tephanie Vianne M. Maningo</li>
+                                    <li><span className="font-semibold text-[#D4A126]">Y</span>ukalhey R. Taruc</li>
+                                </ul>
+                                <p className="mt-3 text-xs italic leading-5 text-white/60">
+                                    Four minds. One vision.
+                                </p>
                             </div>
                         </div>
 

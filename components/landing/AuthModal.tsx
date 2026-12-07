@@ -1014,25 +1014,25 @@ export default function AuthModal({
                             <h2 key={mode} className="snb-auth-brand-heading mt-9 max-w-[370px] font-sans text-[clamp(1.9rem,2.6vw,2.65rem)] font-semibold leading-[1.1] tracking-[-0.035em] text-white">
                                 {mode === "login" ? (
                                     <>
-                                        Welcome back to your{" "}
+                                        Simpler operations.{" "}
                                         <span className="italic text-[#F5E8C0]">
-                                            business.
+                                            Seamless celebrations.
                                         </span>
                                     </>
                                 ) : (
                                     <>
-                                        Start your{" "}
+                                        Smarter business.{" "}
                                         <span className="italic text-[#F5E8C0]">
-                                            celebration
-                                        </span>{" "}
-                                        business here.
+                                            Greater celebrations.
+                                        </span>
                                     </>
                                 )}
                             </h2>
 
                             <p className="snb-auth-brand-description mt-4 max-w-[370px] font-sans text-[13px] leading-6 text-white/65">
-                                Manage your events, bookings, inventory, and team
-                                from one clean dashboard.
+                                {mode === "login"
+                                    ? "Manage your business effortlessly, from inventory and bookings to sales and team operations."
+                                    : "Everything your party supply business needs to stay organized, connected, and ready to grow."}
                             </p>
                         </div>
 
@@ -1110,9 +1110,9 @@ export default function AuthModal({
 
                         <div className="snb-auth-brand-tagline relative z-10 border-y border-white/10 py-5 text-center">
                             <p className="font-serif text-xs leading-5 text-white/70">
-                                “Mas madali na ang buhay ko.
+                                Built for your business.
                                 <br />
-                                Everything is in one place.”
+                                Designed for every celebration.
                             </p>
                         </div>
                     </div>

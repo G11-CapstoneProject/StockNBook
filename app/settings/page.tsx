@@ -263,7 +263,7 @@ export default function SettingsPage() {
         setBranchesLoading(true);
         setBranchesError("");
         try {
-            const token = sessionStorage.getItem("token") || localStorage.getItem("token");
+            const token = sessionStorage.getItem("stocknbook_session_present") || localStorage.getItem("stocknbook_session_present");
             const response = await fetch("/api/branches", {
                 headers: { Authorization: `Bearer ${token || ""}` },
                 cache: "no-store",
@@ -317,7 +317,7 @@ export default function SettingsPage() {
 
     const handleSave = async () => {
         if (!isOwner || !pendingName || isSaving) return;
-        const token = sessionStorage.getItem("token") || localStorage.getItem("token");
+        const token = sessionStorage.getItem("stocknbook_session_present") || localStorage.getItem("stocknbook_session_present");
         if (!token) {
             setSaveError("Please sign in again to save business settings.");
             return;

@@ -349,7 +349,7 @@ type ApiResponse = { success?: boolean; error?: string; equipment?: unknown; act
     pendingReceipts?: unknown; missingReports?: unknown };
 
 async function requestRental(action: Record<string, unknown>, signal?: AbortSignal): Promise<ApiResponse> {
-    const token = typeof window !== "undefined" ? sessionStorage.getItem("token") : null;
+    const token = typeof window !== "undefined" ? sessionStorage.getItem("stocknbook_session_present") : null;
     if (!token) throw new Error("Your session has expired. Please sign in again.");
     const response = await fetch("/api/rental-inventory", {
         method: "POST", cache: "no-store", signal,
@@ -610,7 +610,7 @@ type ApiResult = {
 };
 
 async function rentalRequest(body: Record<string, unknown>, signal?: AbortSignal): Promise<ApiResult> {
-    const token = sessionStorage.getItem("token");
+    const token = sessionStorage.getItem("stocknbook_session_present");
     if (!token) throw new Error("Your session has expired. Sign in again.");
     const result = await fetch("/api/rental-inventory", {
         method: "POST", cache: "no-store", signal,

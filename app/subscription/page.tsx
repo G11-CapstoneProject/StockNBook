@@ -216,7 +216,7 @@ export default function SubscriptionPage() {
 
     const token = useMemo(() => {
         if (typeof window === "undefined") return "";
-        return sessionStorage.getItem("token") || localStorage.getItem("token") || "";
+        return sessionStorage.getItem("stocknbook_session_present") || localStorage.getItem("stocknbook_session_present") || "";
     }, [user]);
 
     async function loadSubscription(silent = false) {
@@ -347,7 +347,7 @@ export default function SubscriptionPage() {
             setUpgradeStep("otp");
             setOtp("");
             setOtpEmailHint(body.email_hint || "your registered email");
-            setOtpSecondsRemaining(Number(body.expires_in) || 300);
+            setOtpSecondsRemaining(Number(body.expires_in) || 180);
             setOtpResendRemaining(Number(body.resend_in) || 60);
             setOtpBlocked(false);
             setMessage(body.message || "Verification code sent to your email.");
@@ -367,7 +367,7 @@ export default function SubscriptionPage() {
         }
 
         if (otpSecondsRemaining <= 0) {
-            setError("This verification code has expired. Please resend a new code.");
+            setError("Invalid or expired verification code. Request a new code.");
             return;
         }
 
@@ -1001,7 +1001,7 @@ export default function SubscriptionPage() {
                                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EDE3FF] text-[#6D35D4]"><ShieldCheck className="h-5 w-5" /></div>
                                 <div><h3 className="text-sm font-bold text-[#2D1B4E]">Verify your account first</h3><p className="mt-1 text-xs leading-5 text-[#7A6E88]">We will send a 6-digit verification code to the email registered to your owner account.</p></div>
                             </div>
-                            <button type="button" disabled={otpSending || otpResendRemaining > 0} onClick={(event) => { event.preventDefault(); void sendPaymentOtp(); }} className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-[#2D1B4E] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#412563] disabled:cursor-not-allowed disabled:opacity-50"><ShieldCheck className="h-4 w-4" />{otpSending ? "Sending verification code..." : otpResendRemaining > 0 ? `Resend available in ${otpResendRemaining}s` : "Send verification code"}</button>
+                            <button type="button" disabled={otpSending || otpResendRemaining > 0} onClick={(event) => { event.preventDefault(); void sendPaymentOtp(); }} className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-[#2D1B4E] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#412563] disabled:cursor-not-allowed disabled:opacity-50"><ShieldCheck className="h-4 w-4" />{otpSending ? "Sending verification code..." : otpResendRemaining > 0 ? `Resend available in ${String(Math.floor(otpResendRemaining / 60)).padStart(2, "0")}:${String(otpResendRemaining % 60).padStart(2, "0")}` : "Send verification code"}</button>
                             {error && (
                                 <p role="alert" aria-live="assertive" className="mt-3 rounded-xl border border-[#EFBABA] bg-[#FFF3F3] px-3 py-2 text-xs font-medium leading-5 text-[#9B3030]">
                                     {error}
@@ -1066,6 +1066,8 @@ export default function SubscriptionPage() {
                         ) : (
                             <div role="status" aria-live="polite" className="mx-auto mt-5 inline-flex items-center gap-2 rounded-full bg-[#F1E9FF] px-4 py-2 text-sm font-semibold tabular-nums text-[#6F45B8]"><Clock3 className="h-4 w-4" />{otpResendRemaining > 0 ? `Resend available in ${String(Math.floor(otpResendRemaining / 60)).padStart(2, "0")}:${String(otpResendRemaining % 60).padStart(2, "0")}` : "Resend available"}</div>
                         )}
+
+                        {!otpVerified && !otpBlocked && otpSecondsRemaining > 0 && <p className="mt-2 text-center text-xs tabular-nums text-[#7A6E88]">Code expires in {`${String(Math.floor(otpSecondsRemaining / 60)).padStart(2, "0")}:${String(otpSecondsRemaining % 60).padStart(2, "0")}`}</p>}
                         {otpVerifyLoading && !otpVerified && <p role="status" className="mt-3 text-sm font-medium text-[#6F45B8]">Checking your code...</p>}
                         {otpVerified && paymentSettingsLoading && <p role="status" className="mt-3 text-xs text-[#7A6E88]">Opening secure checkout...</p>}
                         {!otpVerified && (otpSecondsRemaining <= 0 || otpBlocked) && !error && <p className="mt-3 text-center text-xs text-red-600">This code is no longer usable. Request another when available.</p>}

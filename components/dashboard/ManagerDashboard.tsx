@@ -1539,7 +1539,7 @@ export default function ManagerDashboard() {
         request.current?.abort();
         const controller = new AbortController();
         request.current = controller;
-        const token = getSavedItem("token");
+        const token = getSavedItem("stocknbook_session_present");
         if (!silent) setIsRefreshing(true);
         try {
             if (!token || !dashboardBranchId) {

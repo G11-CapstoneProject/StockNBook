@@ -696,7 +696,7 @@ const JWT_SECRET = requiredEnv("JWT_SECRET");
 
 
 
-const OTP_EXPIRY_SECONDS = 300;
+const OTP_EXPIRY_SECONDS = 180;
 // Explicit, local-only OTP delivery for test accounts (never enabled in production).
 // Start Next.js with STOCKNBOOK_DEV_OTP_CONSOLE=true and NODE_ENV=development.
 // Only OTP email delivery is replaced; OTP hashing, database expiry and verification stay intact.
@@ -716,7 +716,7 @@ function deliverOtpToLocalTerminal(purpose, toEmail, otp, expirySeconds) {
 }
 const MANAGER_INVITE_OTP_EXPIRY_SECONDS = OTP_EXPIRY_SECONDS;
 const STAFF_INVITE_OTP_EXPIRY_SECONDS = OTP_EXPIRY_SECONDS;
-const PAYMENT_OTP_EXPIRY_SECONDS = 300;
+const PAYMENT_OTP_EXPIRY_SECONDS = 180;
 // Separate limits for accepted OTP emails and failed email-delivery attempts.
 const PAYMENT_OTP_MAX_SENT_PER_WINDOW = 5;
 const PAYMENT_OTP_MAX_FAILED_PER_WINDOW = 3;
@@ -1148,12 +1148,12 @@ async function selfAccountAction(connection, event, action, body, headers) {
         await guardOtpSend(connection,scope);
         const otp = generateOtp();
         await connection.execute("UPDATE otp_codes SET invalidated_at = UTC_TIMESTAMP(), used_at = COALESCE(used_at,UTC_TIMESTAMP()) WHERE purpose = 'self_email_change' AND user_id = ? AND invalidated_at IS NULL",[id]);
-        const [insert] = await connection.execute("INSERT INTO otp_codes (purpose,email,store_id,user_id,invite_token_hash,otp_hash,expires_at,created_at) VALUES ('self_email_change',?,?,?,?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 5 MINUTE),UTC_TIMESTAMP())",[newEmail,storeId,id,String(user.auth_version),hashOtp(otp)]);
+        const [insert] = await connection.execute("INSERT INTO otp_codes (purpose,email,store_id,user_id,invite_token_hash,otp_hash,expires_at,created_at) VALUES ('self_email_change',?,?,?,?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 3 MINUTE),UTC_TIMESTAMP())",[newEmail,storeId,id,String(user.auth_version),hashOtp(otp)]);
         try {
-            if (LOCAL_OTP_CONSOLE_ONLY) deliverOtpToLocalTerminal('Account email change',newEmail,otp,300);
-            else await sendRecoveryMail(newEmail,'StockNBook email verification',`<p>Your verification code is <strong>${otp}</strong>. It expires in 5 minutes.</p>`);
+            if (LOCAL_OTP_CONSOLE_ONLY) deliverOtpToLocalTerminal('Account email change',newEmail,otp,180);
+            else await sendRecoveryMail(newEmail,'StockNBook email verification',`<p>Your verification code is <strong>${otp}</strong>. It expires in 3 minutes.</p>`);
         } catch { await connection.execute('UPDATE otp_codes SET invalidated_at = UTC_TIMESTAMP(), used_at = UTC_TIMESTAMP() WHERE id = ?',[insert.insertId]); throw securityError(502,'Unable to send verification code.','OTP_DELIVERY_FAILED'); }
-        return respond({message:'Verification code sent. Check your new email.',expires_in:300});
+        return respond({message:'Verification code sent. Check your new email.',expires_in:180,resend_in:60});
     }
     if (action === 'self_account_email_confirm') {
         const record = await checkOtp(connection,scope,String(body.otp || ''),false);
@@ -1181,7 +1181,7 @@ async function recoveryAction(connection, action, body, headers) {
             // Do not reveal registration status; only eligible verified accounts receive email.
             await bcrypt.compare(String(email), DUMMY_PASSWORD_HASH);
             securityEvent("password_reset_requested_unknown", { purpose: "password_reset" });
-            return respond(200, { message: "If this email has a registered account, a verification code will be sent.", otp_sent: true, expires_in: 300, resend_in: 60 });
+            return respond(200, { message: "If this email has a registered account, a verification code will be sent.", otp_sent: true, expires_in: 180, resend_in: 60 });
         }
         const user = rows[0];
         // Send only to the canonical, already verified email stored on the account.
@@ -1192,7 +1192,7 @@ async function recoveryAction(connection, action, body, headers) {
         try { await guardOtpSend(connection, scope); }
         catch (error) {
             if (Number(error?.statusCode) === 429) {
-                return respond(200, { message: "If this email has a registered account, a verification code will be sent.", otp_sent: true, expires_in: 300, resend_in: 60 });
+                return respond(200, { message: "If this email has a registered account, a verification code will be sent.", otp_sent: true, expires_in: 180, resend_in: 60 });
             }
             throw error;
         }
@@ -1202,19 +1202,19 @@ async function recoveryAction(connection, action, body, headers) {
         try {
             await connection.execute("UPDATE otp_codes SET invalidated_at = UTC_TIMESTAMP(), used_at = COALESCE(used_at, UTC_TIMESTAMP()) WHERE purpose = 'password_reset' AND user_id = ? AND invalidated_at IS NULL", [user.id]);
             await connection.execute(`INSERT INTO otp_codes (purpose,email,store_id,user_id,challenge_id,otp_hash,expires_at,created_at)
-                                      VALUES ('password_reset',?,?,?,?,?,DATE_ADD(UTC_TIMESTAMP(), INTERVAL 5 MINUTE),UTC_TIMESTAMP())`, [verifiedEmail,user.store_id,user.id,challenge,hashOtp(otp)]);
+                                      VALUES ('password_reset',?,?,?,?,?,DATE_ADD(UTC_TIMESTAMP(), INTERVAL 3 MINUTE),UTC_TIMESTAMP())`, [verifiedEmail,user.store_id,user.id,challenge,hashOtp(otp)]);
             await connection.commit();
         } catch (err) { await connection.rollback(); throw err; }
         try {
-            if (LOCAL_OTP_CONSOLE_ONLY) deliverOtpToLocalTerminal("Password recovery", verifiedEmail, otp, 300);
-            else await sendRecoveryMail(verifiedEmail, "StockNBook Password Reset Code", `<p>Your StockNBook password reset code is <strong>${otp}</strong>. It expires in 5 minutes. If you did not request this, ignore this email.</p>`);
+            if (LOCAL_OTP_CONSOLE_ONLY) deliverOtpToLocalTerminal("Password recovery", verifiedEmail, otp, 180);
+            else await sendRecoveryMail(verifiedEmail, "StockNBook Password Reset Code", `<p>Your StockNBook password reset code is <strong>${otp}</strong>. It expires in 3 minutes. If you did not request this, ignore this email.</p>`);
             securityEvent("password_reset_requested", { account_id: String(user.id) });
         } catch {
             await connection.execute("UPDATE otp_codes SET invalidated_at = UTC_TIMESTAMP(), used_at = UTC_TIMESTAMP() WHERE challenge_id = ?", [challenge]);
             securityEvent("password_reset_delivery_failed", { account_id: String(user.id) });
-            return respond(200, { message: "If this email has a registered account, a verification code will be sent.", otp_sent: true, expires_in: 300, resend_in: 60 });
+            return respond(200, { message: "If this email has a registered account, a verification code will be sent.", otp_sent: true, expires_in: 180, resend_in: 60 });
         }
-        return respond(200, { message: "If this email has a registered account, a verification code will be sent.", otp_sent: true, expires_in: 300, resend_in: 60 });
+        return respond(200, { message: "If this email has a registered account, a verification code will be sent.", otp_sent: true, expires_in: 180, resend_in: 60 });
     }
     if (action === "verify_password_reset_otp") {
         await authLock(connection, `account:${email}`);
@@ -1625,7 +1625,7 @@ async function sendSmtpCommand(
     return expectSmtpResponse(readResponse, expectedCodes);
 }
 
-function buildOtpEmail(toEmail, otp) {
+function buildOtpEmail(toEmail, otp, booking = false) {
     const html = `
         <div style="font-family: Arial, sans-serif; background:#FDFAF4; padding:24px;">
             <div style="max-width:520px; margin:auto; background:#ffffff; border:1px solid #EBE4F0; border-radius:16px; padding:28px;">
@@ -1634,8 +1634,7 @@ function buildOtpEmail(toEmail, otp) {
                 <p style="margin-top:18px; color:#3F354C;">Hello,</p>
 
                 <p style="color:#3F354C;">
-                    Use the verification code below to continue creating your
-                    StockNBook account.
+                    ${booking ? "Use the verification code below to verify your StockNBook booking email." : "Use the verification code below to continue creating your StockNBook account."}
                 </p>
 
                 <div style="margin:24px 0; padding:18px; text-align:center; background:#F8F5FF; border-radius:12px;">
@@ -1645,7 +1644,7 @@ function buildOtpEmail(toEmail, otp) {
                 </div>
 
                 <p style="color:#7A6E88;">
-                    This OTP will expire in <strong>5 minutes</strong>.
+                    This OTP will expire in <strong>3 minutes</strong>.
                 </p>
 
                 <p style="margin-top:24px; color:#7A6E88; font-size:13px;">
@@ -1663,7 +1662,7 @@ function buildOtpEmail(toEmail, otp) {
     const message = [
         `From: ${EMAIL_FROM}`,
         `To: ${toEmail}`,
-        "Subject: StockNBook Email Verification Code",
+        booking ? "Subject: StockNBook Booking Email Verification Code" : "Subject: StockNBook Email Verification Code",
         `Date: ${new Date().toUTCString()}`,
         "MIME-Version: 1.0",
         'Content-Type: text/html; charset="UTF-8"',
@@ -1698,7 +1697,7 @@ function buildPaymentOtpEmail(toEmail, otp, planName) {
                 </div>
 
                 <p style="color:#7A6E88;">
-                    This code will expire in <strong>5 minutes</strong>.
+                    This code will expire in <strong>3 minutes</strong>.
                 </p>
 
                 <p style="margin-top:24px; color:#7A6E88; font-size:13px;">
@@ -1963,7 +1962,7 @@ function buildManagerInviteOtpEmail(toEmail, otp, managerName) {
                         <div style="font-size:34px;font-weight:800;letter-spacing:8px;color:#4B2380;">${safeOtp}</div>
                     </div>
                     <p style="margin:0;font-size:13px;line-height:1.6;color:#7A6E88;">
-                        This code expires in 5 minutes. Do not share it with anyone.
+                        This code expires in 3 minutes. Do not share it with anyone.
                     </p>
                 </div>
             </div>
@@ -2007,7 +2006,7 @@ function buildStaffInviteOtpEmail(toEmail, otp, staffName) {
                         <div style="font-size:34px;font-weight:800;letter-spacing:8px;color:#4B2380;">${safeOtp}</div>
                     </div>
                     <p style="margin:0;font-size:13px;line-height:1.6;color:#7A6E88;">
-                        This code expires in 5 minutes. Do not share it with anyone.
+                        This code expires in 3 minutes. Do not share it with anyone.
                     </p>
                 </div>
             </div>
@@ -2364,8 +2363,7 @@ async function sendGmailHtmlEmail(toEmail, rawMessage, logLabel) {
         socket.write("QUIT\r\n");
 
         console.log(`[stocknbook-auth] ${logLabel} email accepted:`, {
-            to: toEmail,
-            smtpResponse: dataResponse.message,
+            ...(logLabel === "booking verification" ? {} : {to: toEmail, smtpResponse: dataResponse.message}),
         });
 
         return {
@@ -2375,7 +2373,7 @@ async function sendGmailHtmlEmail(toEmail, rawMessage, logLabel) {
     } catch (error) {
         console.error(`[stocknbook-auth] ${logLabel} Gmail SMTP error:`, {
             code: error?.code,
-            message: error?.message,
+            ...(logLabel === "booking verification" ? {} : {message: error?.message}),
         });
 
         if (error?.code === "GMAIL_AUTH_FAILED") {
@@ -3970,6 +3968,21 @@ module.exports.handler = async (event) => {
                 });
                 throw securityError(401, "Your session has expired. Please log in again.", "ACCOUNT_SESSION_INVALID");
             }
+        }
+
+        if (presentedToken && ["login", "platform_admin_login", "verify_signup_otp", "send_signup_otp"].includes(action)) {
+            throw securityError(409, "You are already signed in. Sign out before switching accounts.", "ACTIVE_SESSION");
+        }
+
+        if (action === "logout" || action === "admin_logout") {
+            if (!presentedToken) throw securityError(401, "Please sign in again.", "ACCOUNT_SESSION_INVALID");
+            const claims = jwt.verify(presentedToken, JWT_SECRET, { algorithms: ["HS256"] });
+            const role = String(claims.role).toLowerCase();
+            const admin = role === "platform_admin";
+            const id = admin ? claims.platform_admin_id : role === "owner" ? claims.user_id : role === "manager" ? claims.manager_id : claims.staff_id;
+            const [result] = await connection.execute(`UPDATE ${admin ? "platform_admins" : "users"} SET auth_version = auth_version + 1 WHERE id = ? AND auth_version = ?`, [id, claims.auth_version]);
+            if (result.affectedRows !== 1) throw securityError(401, "Please sign in again.", "ACCOUNT_SESSION_INVALID");
+            return { statusCode: 200, headers, body: JSON.stringify({ success: true }) };
         }
 
         if (["request_password_reset", "verify_password_reset_otp", "reset_password"].includes(action))
@@ -7199,7 +7212,7 @@ module.exports.handler = async (event) => {
                 if (staff_id) {
                     [result] = await connection.execute(
                         `UPDATE users
-                         SET permissions = ?
+                         SET permissions = ?, auth_version = auth_version + 1
                          WHERE id = ?
                            AND role = 'staff'
                            AND store_id = ?
@@ -7216,7 +7229,7 @@ module.exports.handler = async (event) => {
                 } else {
                     [result] = await connection.execute(
                         `UPDATE users
-                         SET permissions = ?
+                         SET permissions = ?, auth_version = auth_version + 1
                          WHERE email = ?
                            AND role = 'staff'
                            AND store_id = ?
@@ -9153,3 +9166,7 @@ module.exports.handler = async (event) => {
 // The existing standalone Platform Administrator login helper shares these same counters.
 module.exports.authenticateAccount = authenticateAccount;
 module.exports.releaseAuthLocks = releaseAuthLocks;
+// Reuse the existing TLS SMTP transport for customer booking verification.
+module.exports.sendBookingVerification = async (email, code) => sendGmailHtmlEmail(
+    email, buildOtpEmail(sanitizeEmailHeader(email), code, true), 'booking verification'
+);

@@ -441,7 +441,7 @@ export default function StaffInventory() {
         const controller = new AbortController();
         const load = async () => {
             setActivityError(null);
-            const token = sessionStorage.getItem("token");
+            const token = sessionStorage.getItem("stocknbook_session_present");
             if (!token) {setActivityError("Session expired.");return;}
             try {
                 const response = await fetch("/api/products", {method:"POST",cache:"no-store",signal:controller.signal,
@@ -476,7 +476,7 @@ export default function StaffInventory() {
         const controller = new AbortController();
         const loadHistory = async () => {
             setActivityHistoryLoading(true); setActivityHistoryError("");
-            const token = sessionStorage.getItem("token");
+            const token = sessionStorage.getItem("stocknbook_session_present");
             if (!token) {
                 setActivityHistoryError("Session expired. Please sign in again.");
                 setActivityHistoryLoading(false);
@@ -507,7 +507,7 @@ export default function StaffInventory() {
 
 
     const sendInventoryAction = async (payload: Record<string,unknown>) => {
-        const token = sessionStorage.getItem("token");
+        const token = sessionStorage.getItem("stocknbook_session_present");
         if (!token) throw new Error("Session expired. Please sign in again.");
         const response = await fetch("/api/products", {method:"POST",cache:"no-store",headers:{
                 "Authorization":`Bearer ${token}`,"Content-Type":"application/json"},body:JSON.stringify(payload)});
@@ -1031,7 +1031,7 @@ export function StaffSalesOperationsQueue({ search = "" }: { search?: string }) 
         const load=async()=>{
             setSalesQueueLoading(true);setSalesQueueError("");
             try{
-                const token=sessionStorage.getItem("token");
+                const token=sessionStorage.getItem("stocknbook_session_present");
                 if(!token)throw new Error("Your session has expired. Please sign in again.");
                 const response=await fetch("/api/bookings",{method:"POST",cache:"no-store",signal:abort.signal,
                     headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},
@@ -1057,7 +1057,7 @@ export function StaffSalesOperationsQueue({ search = "" }: { search?: string }) 
         if(salesQueueSaving)return;
         setSalesQueueSaving(true);setSalesQueueError("");setSalesQueueNotice("");
         try{
-            const token=sessionStorage.getItem("token");
+            const token=sessionStorage.getItem("stocknbook_session_present");
             if(!token)throw new Error("Your session has expired. Please sign in again.");
             const response=await fetch("/api/bookings",{method:"POST",cache:"no-store",
                 headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},

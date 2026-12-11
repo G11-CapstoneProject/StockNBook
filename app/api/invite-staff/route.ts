@@ -1,16 +1,19 @@
+import { sessionAuthorization, rejectCrossOrigin } from "../_helpers/require-effective-plan-feature";
 import { NextRequest, NextResponse } from "next/server";
 import { handler } from "../../../lambda-auth/index.js";
 
 export const runtime = "nodejs";
 
 export async function POST(req: NextRequest) {
+    const rejected = rejectCrossOrigin(req); if (rejected) return rejected;
     try {
         const body = await req.json();
+        if (!["get_staff_invite", "send_staff_invite_otp", "verify_staff_invite_otp", "update_staff_invite_details", "accept_staff_invite"].includes(body.action)) return NextResponse.json({error:"Unsupported invitation action."},{status:400});
 
         const event = {
             headers: {
                 "Content-Type": "application/json",
-                Authorization: req.headers.get("authorization") || "",
+                Authorization: ["get_staff_invite", "send_staff_invite_otp", "verify_staff_invite_otp", "update_staff_invite_details", "accept_staff_invite"].includes(body.action) ? "" : sessionAuthorization(req),
             },
             body: JSON.stringify(body),
             requestContext: {
@@ -41,6 +44,7 @@ export async function POST(req: NextRequest) {
             };
         }
 
+        if (data && typeof data === "object" && "token" in data) delete (data as { token?: unknown }).token;
         return NextResponse.json(data, {
             status: response.statusCode || 200,
         });

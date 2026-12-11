@@ -882,7 +882,7 @@ export function PriceModal({
 
     useEffect(() => {
         let cancelled = false;
-        const token = sessionStorage.getItem("token");
+        const token = sessionStorage.getItem("stocknbook_session_present");
         if (!token) { setError("Please sign in again."); setLoading(false); return; }
         const branchId = booking.branchId ?? booking.branch_id;
         const body = (action: string) => JSON.stringify({ action, booking_id: booking.id, ...(branchId ? { branch_id: Number(branchId) } : {}) });
@@ -1287,7 +1287,7 @@ export function BookingRow({
     // plus the branch's saved optional charges, when applicable.
     useEffect(() => {
         if (!hideSummaryRow || !managerView || detailTab !== "Overview" || !open) return;
-        const token = sessionStorage.getItem("token");
+        const token = sessionStorage.getItem("stocknbook_session_present");
         if (!token) { setEstimateError(true); return; }
         let cancelled = false;
         setEstimatedBookingPrice(null);
@@ -1444,7 +1444,7 @@ export function BookingRow({
     useEffect(() => {
         if (!open || itemsLoaded || (hideSummaryRow && detailTab !== "Items")) return;
 
-        const token = sessionStorage.getItem("token");
+        const token = sessionStorage.getItem("stocknbook_session_present");
         const branchId =
             b.branchId ||
             b.branch_id ||

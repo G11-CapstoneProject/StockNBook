@@ -103,7 +103,7 @@ export default function PlansPage() {
     );
 
     const token = () =>
-        sessionStorage.getItem("token") || localStorage.getItem("token") || "";
+        sessionStorage.getItem("stocknbook_session_present") || localStorage.getItem("stocknbook_session_present") || "";
 
     async function request(
         action: string,

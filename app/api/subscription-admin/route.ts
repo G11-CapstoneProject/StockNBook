@@ -1,3 +1,4 @@
+import { sessionAuthorization, rejectCrossOrigin } from "../_helpers/require-effective-plan-feature";
 import { NextRequest, NextResponse } from "next/server";
 import * as subscriptionAdminModule from "../../../lambda-subscription-admin/index.js";
 
@@ -15,6 +16,7 @@ function parseLambdaBody(body: string | undefined) {
 }
 
 export async function POST(req: NextRequest) {
+    const rejected = rejectCrossOrigin(req); if (rejected) return rejected;
     try {
         const bodyText = await req.text();
 
@@ -22,7 +24,7 @@ export async function POST(req: NextRequest) {
             httpMethod: "POST",
             body: bodyText,
             headers: {
-                Authorization: req.headers.get("authorization") || "",
+                Authorization: sessionAuthorization(req) || "",
                 "Content-Type":
                     req.headers.get("content-type") || "application/json",
                 Origin: req.headers.get("origin") || "",

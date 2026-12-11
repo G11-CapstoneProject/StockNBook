@@ -435,7 +435,7 @@ function normalizeOperationalAccess(permissions, moduleName, role) {
     if (!values || typeof values !== "object" || Array.isArray(values)) values = {};
     const keys = moduleName === "bookings" ? ["bookings_access", "booking_access", "bookings"] : [`${moduleName}_access`, moduleName];
     const selected = keys.find((key) => Object.prototype.hasOwnProperty.call(values, key));
-    if (!selected) return role === "manager" ? "full" : "none";
+    if (!selected) return "none";
     const access = values[selected];
     if (moduleName === "bookings" && role === "staff") {
         if (access === "full" || access === "standard" || access === "confirm_standard") return "standard";
@@ -452,7 +452,7 @@ function normalizeOperationalAccess(permissions, moduleName, role) {
 function verifyProtectedStore(event) {
     const authHeader = event.headers?.Authorization || event.headers?.authorization || "";
     if (!authHeader) throw new Error("No token");
-    const decoded = jwt.verify(authHeader.replace("Bearer ", ""), JWT_SECRET);
+    const decoded = jwt.verify(authHeader.replace("Bearer ", ""), JWT_SECRET, { algorithms: ["HS256"] });
     return {
         storeId: Number(decoded.store_id || decoded.storeId || 0),
         tokenRole: lower(decoded.role),
@@ -464,27 +464,10 @@ function verifyProtectedStore(event) {
 // Find the logged-in person in v2 `users`. The JWT may carry user_id / id / sub,
 // an email, or (older auth code) manager_id / staff_id. The role must match.
 async function resolveActor(db, decoded, storeId, role) {
-    const select = `SELECT id, store_id, branch_id, full_name, role, permissions, status FROM users`;
-    const accept = (row) => row && lower(row.role) === role && lower(row.status) === "active" ? row : null;
-    const directIds = [decoded.user_id, decoded.userId, decoded.id, decoded.sub].filter(isId).map(Number);
-    for (const id of directIds) {
-        const [rows] = await db.execute(`${select} WHERE id=? AND store_id=? LIMIT 1`, [id, storeId]);
-        if (accept(rows[0])) return rows[0];
-    }
-    if (decoded.email) {
-        const [rows] = await db.execute(`${select} WHERE email=? AND store_id=? LIMIT 1`, [String(decoded.email), storeId]);
-        if (accept(rows[0])) return rows[0];
-    }
-    const legacyId = role === "manager" ? decoded.manager_id : role === "staff" ? decoded.staff_id : decoded.owner_id;
-    if (isId(legacyId)) {
-        const [rows] = await db.execute(`${select} WHERE id=? AND store_id=? LIMIT 1`, [Number(legacyId), storeId]);
-        if (accept(rows[0])) return rows[0];
-    }
-    if (role === "owner") {
-        const [rows] = await db.execute(`${select} WHERE store_id=? AND role='owner' ORDER BY id LIMIT 1`, [storeId]);
-        if (accept(rows[0])) return rows[0];
-    }
-    return null;
+    const accountId = Number(role === "owner" ? decoded.user_id : role === "manager" ? decoded.manager_id : decoded.staff_id);
+    if (!isId(accountId)) return null;
+    const [rows] = await db.execute(`SELECT id, store_id, branch_id, full_name, role, permissions, status FROM users WHERE id=? AND store_id=? AND role=? AND status='active' LIMIT 1`, [accountId, storeId, role]);
+    return rows[0] || null;
 }
 
 function actorView(row) {
@@ -3047,6 +3030,49 @@ async function staffDashboardSummary(db, actor, auth) {
     } catch(e) { await db.rollback(); throw e; }
 }
 
+async function isCurrentAccountSession(connection, decoded, onRejected = () => {}) {
+    const reject = (reason) => {
+        onRejected(reason);
+        return false;
+    };
+    const version = decoded?.auth_version;
+    if (!Number.isSafeInteger(version) || version < 0) return reject("invalid_auth_version_claim");
+    const role = String(decoded?.role || "").trim().toLowerCase();
+    if (role === "platform_admin") {
+        const adminId = Number(decoded.platform_admin_id);
+        if (!Number.isSafeInteger(adminId) || adminId < 1) return false;
+        const [rows] = await connection.execute(
+            "SELECT auth_version, email, status, role FROM platform_admins WHERE id = ? LIMIT 1", [adminId]);
+        const admin = rows[0];
+        return !!admin && String(admin.status).toLowerCase() === "active" &&
+            String(admin.role).toLowerCase() === "platform_admin" &&
+            Number(admin.auth_version) === version &&
+            String(admin.email).toLowerCase() === String(decoded.email || "").toLowerCase();
+    }
+    if (!["owner", "manager", "staff"].includes(role)) return reject("invalid_role");
+    const accountId = Number(role === "owner" ? decoded.user_id :
+        role === "manager" ? decoded.manager_id : decoded.staff_id);
+    const storeId = Number(decoded.store_id);
+    if (!Number.isSafeInteger(accountId) || accountId < 1 ||
+        !Number.isSafeInteger(storeId) || storeId < 1) return reject("invalid_account_or_store_id");
+    const [rows] = await connection.execute(
+        "SELECT auth_version, email, status, role, store_id, branch_id FROM users WHERE id = ? LIMIT 1", [accountId]);
+    const user = rows[0];
+    if (!user) return reject("account_not_found");
+    if (String(user.status).toLowerCase() !== "active") return reject("account_not_active");
+    if (String(user.role).toLowerCase() !== role) return reject("account_role_mismatch");
+    if (Number(user.store_id) !== storeId) return reject("store_mismatch");
+    if (Number(user.auth_version) !== version) return reject("auth_version_mismatch");
+    if (String(user.email).toLowerCase() !== String(decoded.email || "").toLowerCase()) return reject("account_email_mismatch");
+    if (role !== "owner" &&
+        (!Number.isSafeInteger(Number(decoded.branch_id)) ||
+            Number(decoded.branch_id) <= 0 || Number(user.branch_id) !== Number(decoded.branch_id))) {
+        return reject("branch_mismatch");
+    }
+    return true;
+}
+
+
 exports.handler = async (event) => {
     const method = event.httpMethod || event.requestContext?.http?.method;
     if (method === "OPTIONS") return { statusCode: 200, headers, body: "" };
@@ -3063,6 +3089,7 @@ exports.handler = async (event) => {
         try { auth = verifyProtectedStore(event); }
         catch (err) { return response(401, { error: err.message === "No token" ? "No token" : "Invalid token" }); }
         const { storeId, tokenRole: role } = auth;
+        if (!(await isCurrentAccountSession(connection, auth.decoded))) return response(401, { error: "Please sign in again." });
         if (!storeId) return response(401, { error: "Invalid token store" });
         if (!["owner", "manager", "staff"].includes(role)) return response(403, { error: "Business account role required." });
 
@@ -3091,7 +3118,7 @@ exports.handler = async (event) => {
 
         let branchId = null;
         if (role === "manager" || role === "staff") {
-            branchId = Number(actorRow.branch_id || auth.tokenBranchId);
+            branchId = Number(actorRow.branch_id);
             if (!isId(branchId)) return response(403, { error: "A valid assigned branch is required." });
             const requested = body.branch_id ?? body.branchId;
             if (requested !== undefined && requested !== null && requested !== "" && Number(requested) !== branchId)

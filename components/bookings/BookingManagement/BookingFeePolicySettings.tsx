@@ -7,7 +7,7 @@ export default function BookingFeePolicySettings({branches}:{branches:{id:number
     const [allBranches,setAllBranches]=useState(branches);
     const [branch,setBranch]=useState(0);const [policy,setPolicy]=useState<Policy>(defaultPolicy);
     useEffect(()=>{let cancelled=false;void (async()=>{try{
-        const r=await fetch('/api/branches',{headers:{Authorization:`Bearer ${sessionStorage.getItem('token')}`}});
+        const r=await fetch('/api/branches',{headers:{Authorization:`Bearer ${sessionStorage.getItem("stocknbook_session_present")}`}});
         const d=await r.json();const rows=Array.isArray(d)?d:Array.isArray(d.branches)?d.branches:[];
         if(!cancelled&&rows.length)setAllBranches(rows.map((x:{id:number;branch_id?:number;branch_name?:string;branchName?:string})=>({id:Number(x.id||x.branch_id),name:x.branch_name||x.branchName||'Branch'})));
     }catch{if(!cancelled)setAllBranches(branches);}})();return()=>{cancelled=true;};},[branches]);
@@ -16,7 +16,7 @@ export default function BookingFeePolicySettings({branches}:{branches:{id:number
     useEffect(()=>{
         if(!branch)return;let cancelled=false;
         void (async()=>{try{
-            const token=sessionStorage.getItem('token'),r=await fetch('/api/bookings',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},
+            const token=sessionStorage.getItem("stocknbook_session_present"),r=await fetch('/api/bookings',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},
                 body:JSON.stringify({action:'get_booking_fee_policy',branchId:branch})});
             const d=await r.json();if(!cancelled){if(r.ok)setPolicy(d.policy||defaultPolicy);else setMessage(d.error||'Could not read policy.');}
         }catch{if(!cancelled)setMessage('Could not load branch policy.');}})();return()=>{cancelled=true;};
@@ -26,7 +26,7 @@ export default function BookingFeePolicySettings({branches}:{branches:{id:number
             setMessage('Enter a positive rental-deposit minimum before enabling Required.');return;
         }
         setSaving(true);setMessage('');try{
-            const r=await fetch('/api/bookings',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${sessionStorage.getItem('token')}`},
+            const r=await fetch('/api/bookings',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${sessionStorage.getItem("stocknbook_session_present")}`},
                 body:JSON.stringify({action:'set_booking_fee_policy',branchId:branch,...policy})});
             const d=await r.json();if(!r.ok)throw Error(d.error||'Could not save.');setPolicy(d.policy);setMessage('Saved for future bookings. Existing quotations remain unchanged.');
         }catch(e){setMessage(e instanceof Error?e.message:'Could not save.');}finally{setSaving(false);}}

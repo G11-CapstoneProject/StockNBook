@@ -475,7 +475,7 @@ export function usePOS() {
     const loadData = useCallback(async () => {
         if (typeof window === "undefined") return;
 
-        const token = sessionStorage.getItem("token");
+        const token = sessionStorage.getItem("stocknbook_session_present");
         if (!token) return;
 
         const requestId = ++loadRequestIdRef.current;
@@ -755,7 +755,7 @@ export function usePOS() {
         const history = ownerHistoryRef.current;
         if (!history || history.scope !== ownerOrderScope || history.loading || history.page >= history.totalPages) return;
         if (readRole() !== "owner") return;
-        const token = sessionStorage.getItem("token");
+        const token = sessionStorage.getItem("stocknbook_session_present");
         if (!token) {
             setOwnerLoadMoreError("Please log in again to load more transactions.");
             return;
@@ -777,7 +777,7 @@ export function usePOS() {
                 }),
             });
             const data = await safeJson<PosOrdersApiResponse>(response);
-            if (ownerHistoryRef.current !== history || readRole() !== "owner" || sessionStorage.getItem("token") !== token) return;
+            if (ownerHistoryRef.current !== history || readRole() !== "owner" || sessionStorage.getItem("stocknbook_session_present") !== token) return;
             if (!response.ok || !Array.isArray(data.orders) || data.pagination?.page !== nextPage) {
                 throw new Error(data.error || "Unable to load more transactions.");
             }
@@ -812,7 +812,7 @@ export function usePOS() {
     const loadBranches = useCallback(async () => {
         if (typeof window === "undefined") return;
 
-        const token = sessionStorage.getItem("token");
+        const token = sessionStorage.getItem("stocknbook_session_present");
         if (!token) return;
 
         try {
@@ -1172,7 +1172,7 @@ export function usePOS() {
             branchId:activeBranchId?Number(activeBranchId):null,
             branchName:activeBranchName||null};
 
-        const token = sessionStorage.getItem("token");
+        const token = sessionStorage.getItem("stocknbook_session_present");
 
         if (!token) {
             alert("No token found. Please log in again.");
@@ -1391,7 +1391,7 @@ export function usePOS() {
     async function updateTaxRegistration(
         registration: "VAT_REGISTERED" | "NON_VAT"
     ): Promise<boolean> {
-        const token = sessionStorage.getItem("token");
+        const token = sessionStorage.getItem("stocknbook_session_present");
         if (!token) {
             alert("No token found. Please log in again.");
             return false;

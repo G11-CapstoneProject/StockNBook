@@ -949,7 +949,7 @@ export function useInventoryController() {
     const isBranchUser = role === "manager" || role === "staff";
 
     const loadProducts = useCallback(async () => {
-        const token = sessionStorage.getItem("token");
+        const token = sessionStorage.getItem("stocknbook_session_present");
 
         if (!token) {
             setProducts([]);
@@ -995,7 +995,7 @@ export function useInventoryController() {
     }, [assignedBranchId, isBranchUser, storeId]);
 
     const loadCategories = useCallback(async () => {
-        const token = sessionStorage.getItem("token");
+        const token = sessionStorage.getItem("stocknbook_session_present");
 
         if (!token) {
             setManualCategories([]);
@@ -1033,7 +1033,7 @@ export function useInventoryController() {
     }, [storeId]);
 
     const loadBranches = useCallback(async () => {
-        const token = sessionStorage.getItem("token");
+        const token = sessionStorage.getItem("stocknbook_session_present");
 
         if (!token) {
             setBranches([]);
@@ -1065,7 +1065,7 @@ export function useInventoryController() {
     }, []);
 
     const loadPackages = useCallback(async () => {
-        const token = sessionStorage.getItem("token");
+        const token = sessionStorage.getItem("stocknbook_session_present");
 
         if (!token) {
             setPackages([]);

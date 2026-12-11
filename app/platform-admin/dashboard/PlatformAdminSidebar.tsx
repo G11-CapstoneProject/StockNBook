@@ -1,4 +1,5 @@
 "use client";
+import { announceSessionChange, clearBrowserAccount } from "@/hooks/useCurrentUser";
 
 import Image from "next/image";
 import Link from "next/link";
@@ -166,6 +167,7 @@ export default function PlatformAdminSidebar({ onOpenSettings }: SidebarProps) {
 
         const sessionKeys = [
             "token",
+            "stocknbook_session_present",
             "accessToken",
             "admin_token",
             "platform_admin_token",
@@ -184,6 +186,8 @@ export default function PlatformAdminSidebar({ onOpenSettings }: SidebarProps) {
             window.sessionStorage.removeItem(key);
         });
 
+        clearBrowserAccount();
+        announceSessionChange();
         window.location.replace("/");
     }
 

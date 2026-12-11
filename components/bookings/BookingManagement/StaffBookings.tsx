@@ -92,7 +92,7 @@ export default function StaffBookings() {
     const [actionMessage, setActionMessage] = useState("");
 
     function getToken() {
-        return sessionStorage.getItem("token");
+        return sessionStorage.getItem("stocknbook_session_present");
     }
 
     function getBranchId() {

@@ -165,7 +165,7 @@ const PERIODS: { id: Period; label: string }[] = [
 
 function getToken() {
     if (typeof window === "undefined") return "";
-    return sessionStorage.getItem("token") || localStorage.getItem("token") || "";
+    return sessionStorage.getItem("stocknbook_session_present") || localStorage.getItem("stocknbook_session_present") || "";
 }
 
 // "Last N months" means the N complete months before this one.

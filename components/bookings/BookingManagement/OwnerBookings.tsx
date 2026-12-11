@@ -76,7 +76,7 @@ export default function OwnerBookings() {
 
     async function loadBookings() {
         setLoading(true);
-        const token = sessionStorage.getItem("token");
+        const token = sessionStorage.getItem("stocknbook_session_present");
         const storeId = sessionStorage.getItem("store_id") || sessionStorage.getItem("stocknbook_store_id");
         if (!token || !storeId) {
             setBookings([]);
@@ -116,7 +116,7 @@ export default function OwnerBookings() {
         let cancelled = false;
         void (async () => {
             try {
-                const token = sessionStorage.getItem("token");
+                const token = sessionStorage.getItem("stocknbook_session_present");
                 if (!token) return;
                 const r = await fetch("/api/bookings", {
                     method: "POST",

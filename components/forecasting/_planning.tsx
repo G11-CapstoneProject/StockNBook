@@ -53,7 +53,7 @@ export function monthText(isoOrMonth: string) {
 }
 
 export async function forecastRequest<T>(body: Record<string, unknown>): Promise<T> {
-    const token = typeof window !== "undefined" ? sessionStorage.getItem("token") : null;
+    const token = typeof window !== "undefined" ? sessionStorage.getItem("stocknbook_session_present") : null;
     if (!token) throw new Error("You are signed out. Please sign in again.");
     const response = await fetch("/api/forecasting", {
         method: "POST",

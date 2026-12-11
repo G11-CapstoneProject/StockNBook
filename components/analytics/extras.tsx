@@ -71,7 +71,7 @@ export function dateRangeText(start: string, end: string) {
 
 function token() {
     if (typeof window === "undefined") return "";
-    return sessionStorage.getItem("token") || localStorage.getItem("token") || "";
+    return sessionStorage.getItem("stocknbook_session_present") || localStorage.getItem("stocknbook_session_present") || "";
 }
 
 export async function analyticsRequest<T>(body: Record<string, unknown>): Promise<T> {

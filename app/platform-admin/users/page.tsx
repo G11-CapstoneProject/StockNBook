@@ -101,7 +101,7 @@ export default function UsersPage() {
 
         try {
             const token =
-                sessionStorage.getItem("token") || localStorage.getItem("token") || "";
+                sessionStorage.getItem("stocknbook_session_present") || localStorage.getItem("stocknbook_session_present") || "";
 
             const [storesResponse, plansResponse] = await Promise.all([
                 fetch(API_ENDPOINT, {
@@ -172,7 +172,7 @@ export default function UsersPage() {
         if (storePlanDetails[storeId]) return;
 
         const token =
-            sessionStorage.getItem("token") || localStorage.getItem("token") || "";
+            sessionStorage.getItem("stocknbook_session_present") || localStorage.getItem("stocknbook_session_present") || "";
 
         const response = await fetch(API_ENDPOINT, {
             method: "POST",

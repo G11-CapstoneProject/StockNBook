@@ -187,7 +187,7 @@ export default function StaffBookingQueue({ search = "", date = "" }: { search?:
         (async () => {
             setLoading(true); setLoadError("");
             try {
-                const token = sessionStorage.getItem("token");
+                const token = sessionStorage.getItem("stocknbook_session_present");
                 if (!token) throw new Error("Your session has expired. Please sign in again.");
                 const response = await fetch("/api/bookings", { method: "POST", cache: "no-store", signal: abort.signal,
                     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
@@ -317,7 +317,7 @@ export default function StaffBookingQueue({ search = "", date = "" }: { search?:
         if (!cb || saving) return;
         setSaving(true); setError(""); setNotice("");
         try {
-            const token = sessionStorage.getItem("token");
+            const token = sessionStorage.getItem("stocknbook_session_present");
             if (!token) throw new Error("Your session has expired. Please sign in again.");
             const response = await fetch("/api/bookings", { method: "POST", cache: "no-store",
                 headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },

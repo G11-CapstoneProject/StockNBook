@@ -83,7 +83,7 @@ export default function RentalReturnSettlementDialog({ booking, onClose, onSaved
     useEffect(() => {
         let cancelled = false;
         const load = async () => {
-            const token = sessionStorage.getItem("token");
+            const token = sessionStorage.getItem("stocknbook_session_present");
             if (!token) throw new Error("Please sign in again.");
             const call = async (action: string) => {
                 const res = await fetch("/api/bookings", { method: "POST", cache: "no-store",
@@ -177,7 +177,7 @@ export default function RentalReturnSettlementDialog({ booking, onClose, onSaved
         if (!canSave || !ledger) return;
         setError(""); setSaving(true);
         try {
-            const token = sessionStorage.getItem("token");
+            const token = sessionStorage.getItem("stocknbook_session_present");
             if (!token) throw new Error("Your session expired. Please sign in again.");
             requestKey.current = requestKey.current || `RETURN-${booking.id}-${crypto.randomUUID()}`;
             const combined = needsDecision || dueC > 0;

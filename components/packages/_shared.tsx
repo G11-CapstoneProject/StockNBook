@@ -122,8 +122,8 @@ export type PackageItem = {
 
 export function getToken() {
     return (
-        sessionStorage.getItem("token") ||
-        localStorage.getItem("token") ||
+        sessionStorage.getItem("stocknbook_session_present") ||
+        localStorage.getItem("stocknbook_session_present") ||
         ""
     );
 }

@@ -503,7 +503,7 @@ export function useLiveForecasting() {
 
             const token =
                 typeof window !== "undefined"
-                    ? sessionStorage.getItem("token")
+                    ? sessionStorage.getItem("stocknbook_session_present")
                     : null;
 
             if (!token) {
@@ -549,7 +549,7 @@ export function useLiveForecasting() {
     const refresh = useCallback(async () => {
         const token =
             typeof window !== "undefined"
-                ? sessionStorage.getItem("token")
+                ? sessionStorage.getItem("stocknbook_session_present")
                 : null;
 
         if (!token) {

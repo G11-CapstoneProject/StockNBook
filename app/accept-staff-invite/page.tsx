@@ -1,4 +1,5 @@
 "use client";
+import { announceSessionChange } from "@/hooks/useCurrentUser";
 
 import { PolicyDialog, policyAcceptance } from "@/components/landing/AuthModal";
 
@@ -394,7 +395,7 @@ function AcceptStaffInviteContent() {
             setOtp("");
             lastOtpAttempt.current = "";
             setOtpVerifiedAnimation(false);
-            setOtpTimer(Number(data.expires_in || 300));
+            setOtpTimer(Number(data.expires_in || 180));
             setResendTimer(Number(data.resend_in || 60));
             setOtpBlocked(false);
             setCurrentStep(2);
@@ -595,7 +596,7 @@ function AcceptStaffInviteContent() {
             });
             const login = await loginResponse.json();
 
-            if (!loginResponse.ok || typeof login.token !== "string" || !login.token) {
+            if (!loginResponse.ok || !login.session_established) {
                 throw new Error(login.error || "Your account is active, but sign-in failed. Please try again.");
             }
             if (login.role !== "staff" ||
@@ -605,7 +606,7 @@ function AcceptStaffInviteContent() {
                 throw new Error("Your account assignment has changed. Please sign in again.");
             }
 
-            const token = login.token;
+            const token = "1";
             const response = await fetch("/api/current-user?refresh=1", {
                 method: "GET",
                 headers: {
@@ -629,7 +630,8 @@ function AcceptStaffInviteContent() {
             // Match the existing login session format using the server-verified identity.
             sessionStorage.clear();
             localStorage.removeItem("token");
-            sessionStorage.setItem("token", token);
+            sessionStorage.setItem("stocknbook_session_present", crypto.randomUUID());
+            announceSessionChange();
             sessionStorage.setItem("role", "staff");
             sessionStorage.setItem("staff_id", String(data.staff_id));
             sessionStorage.setItem("staff_name", data.staff_name || "");
@@ -847,6 +849,8 @@ function AcceptStaffInviteContent() {
                         ) : (
                             <p role="status" aria-live="polite" className="mt-4 inline-flex items-center gap-2 rounded-full bg-[#F0E8FA] px-3 py-1.5 text-sm font-medium tabular-nums text-[#3D2560]"><Clock3 className="h-4 w-4" />{resendTimer > 0 ? `Resend available in ${formatTimer(resendTimer)}` : "Resend available"}</p>
                         )}
+
+                        {!otpVerifiedAnimation && !otpBlocked && otpTimer > 0 && <p className="mt-2 text-center text-xs tabular-nums text-[#7A6E88]">Code expires in {`${String(Math.floor(otpTimer / 60)).padStart(2, "0")}:${String(otpTimer % 60).padStart(2, "0")}`}</p>}
                         {submitting && !otpVerifiedAnimation && <p role="status" className="mt-3 text-sm font-medium text-[#6F45B8]">Checking your code...</p>}
                         {(otpTimer === 0 || otpBlocked) && !otpVerifiedAnimation && !error && <p className="mt-2 max-w-md text-center text-xs text-red-600">This code is no longer usable. Request another when available.</p>}
                         <style jsx>{`

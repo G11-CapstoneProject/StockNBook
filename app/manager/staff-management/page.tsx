@@ -121,7 +121,7 @@ export default function ManagerStaffManagementPage() {
     const [resendingEmail, setResendingEmail] = useState<string | null>(null);
     const resendInFlight = useRef(false);
 
-    const getToken = () => sessionStorage.getItem("token") || "";
+    const getToken = () => sessionStorage.getItem("stocknbook_session_present") || "";
 
     const loadStaff = useCallback(async () => {
         const token = getToken();
@@ -190,7 +190,7 @@ export default function ManagerStaffManagementPage() {
     };
 
     useEffect(() => {
-        const token = sessionStorage.getItem("token");
+        const token = sessionStorage.getItem("stocknbook_session_present");
         const role = sessionStorage.getItem("role");
 
         // Staff Management is part of the Branch Manager role. The backend
@@ -276,7 +276,7 @@ export default function ManagerStaffManagementPage() {
             return;
         }
 
-        const token = sessionStorage.getItem("token");
+        const token = sessionStorage.getItem("stocknbook_session_present");
         if (!token) {
             router.push("/");
             return;

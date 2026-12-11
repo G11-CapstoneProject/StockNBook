@@ -1,4 +1,5 @@
 "use client";
+import { announceSessionChange, clearBrowserAccount } from "@/hooks/useCurrentUser";
 
 import Image from "next/image";
 import { Lora } from "next/font/google";
@@ -110,7 +111,7 @@ type InvitationEmailSummary = {
 
 // Type only the session values already consumed by saveCommonSession.
 type AuthSessionData = {
-    token: string;
+    session_established: boolean;
     store_id?: number | string;
     store_name?: string;
     role?: string;
@@ -320,10 +321,19 @@ export default function AuthModal({
         }
     }, [otpDialogOpen, otpTimer, otpVerificationSuccess, otpLoading]);
 
+    const [activeSession, setActiveSession] = useState(false);
+    const switchAccount = async () => {
+        try {
+            const response = await fetch("/api/auth", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({action:"logout"}), cache:"no-store"});
+            if (!response.ok) throw new Error("Logout failed");
+            clearBrowserAccount(); announceSessionChange(); setActiveSession(false); setLoginError("");
+        } catch { setLoginError("Unable to sign out. Please try again."); }
+    };
     const saveCommonSession = (data: AuthSessionData) => {
         sessionStorage.clear();
         localStorage.removeItem("token");
-        sessionStorage.setItem("token", data.token);
+        sessionStorage.setItem("stocknbook_session_present", crypto.randomUUID());
+        announceSessionChange();
         sessionStorage.setItem("store_id", String(data.store_id));
         sessionStorage.setItem("store_name", data.store_name || "");
         sessionStorage.setItem("isLoggedIn", "true");
@@ -484,7 +494,7 @@ export default function AuthModal({
                 setOtpVerificationSuccess(false);
                 setOtpVerificationError("");
                 setOtp("");
-                setOtpTimer(Number(data.expires_in || 300));
+                setOtpTimer(Number(data.expires_in || 180));
                 setOtpResendTimer(Number(data.resend_in || 60));
                 setOtpBlocked(false);
                 setOtpDialogOpen(true);
@@ -518,9 +528,10 @@ export default function AuthModal({
 
             const data = await response.json();
 
-            if (!response.ok || !data.token) {
+            if (!response.ok || !data.session_established) {
                 // Do not display the previous account's result after the email has changed.
                 if (loginEmailRef.current !== submittedEmail) return;
+                if (data.code === "ACTIVE_SESSION") { setActiveSession(true); setLoginErrorField("password"); setLoginError(data.error); return; }
                 if (data.code === "ACCOUNT_LOCKED" && Number(data.retry_after_seconds) > 0) {
                     const seconds = Math.ceil(Number(data.retry_after_seconds));
                     const now = Date.now();
@@ -557,7 +568,8 @@ export default function AuthModal({
             if (data.role === "PLATFORM_ADMIN") {
                 sessionStorage.clear();
                 localStorage.removeItem("token");
-                sessionStorage.setItem("token", data.token);
+                sessionStorage.setItem("stocknbook_session_present", crypto.randomUUID());
+                announceSessionChange();
                 sessionStorage.setItem("role", "PLATFORM_ADMIN");
                 sessionStorage.setItem("user", JSON.stringify(data.user || {}));
                 sessionStorage.setItem("full_name", data.user?.full_name || "Platform Administrator");
@@ -606,7 +618,7 @@ export default function AuthModal({
                 throw new Error(data.error || "Unable to request a verification code. Please try again.");
             }
             setRecoveryStage("otp"); setOtp(""); setOtpBlocked(false); setOtpVerificationSuccess(false);
-            setOtpTimer(Number(data.expires_in || 300)); setOtpResendTimer(Number(data.resend_in || 60)); setOtpDialogOpen(true);
+            setOtpTimer(Number(data.expires_in || 180)); setOtpResendTimer(Number(data.resend_in || 60)); setOtpDialogOpen(true);
         } catch (err) {
             const message = err instanceof Error ? err.message : "Unable to request a verification code.";
             setRecoveryError(message); setOtpVerificationError(message);
@@ -653,7 +665,7 @@ export default function AuthModal({
                     : { action: "verify_signup_otp", ...pendingSignup, otp: normalizedOtp }),
             });
             const data = await response.json();
-            if (!response.ok || !(recoveryStage === "otp" ? data.reset_token : data.token)) {
+            if (!response.ok || !(recoveryStage === "otp" ? data.reset_token : data.session_established)) {
                 if (recoveryStage !== "otp" &&
                     (data.code === "SIGNUP_FIELD_CONFLICT" || data.code === "BUSINESS_NAME_ALREADY_REGISTERED")) {
                     const errors = data.field_errors && typeof data.field_errors === "object" ? data.field_errors : {};
@@ -731,7 +743,7 @@ export default function AuthModal({
             setOtpVerificationSuccess(false);
             setOtpVerificationError("");
             setOtp("");
-            setOtpTimer(Number(data.expires_in || 300));
+            setOtpTimer(Number(data.expires_in || 180));
             setOtpResendTimer(Number(data.resend_in || 60));
             setOtpBlocked(false);
         } catch {
@@ -830,7 +842,7 @@ export default function AuthModal({
     };
 
     const handleCreateBusinessSetup = async () => {
-        const token = sessionStorage.getItem("token");
+        const token = sessionStorage.getItem("stocknbook_session_present");
 
         if (!token) {
             alert("Your session is missing. Please log in and try again.");
@@ -1213,6 +1225,12 @@ export default function AuthModal({
                                     }
                                 />
 
+                                {activeSession && <div role="alert" className="rounded-lg border border-[#DED3EE] bg-[#F7F3FB] p-4 space-y-3 text-sm">
+                                    <p className="font-semibold text-[#2D1B4E]">Active session detected</p>
+                                    <p>Sign out of your current account before signing in to another account.</p>
+                                    <button type="button" onClick={() => window.location.assign("/dashboard")} className="w-full rounded-lg bg-[#2D1B4E] px-4 py-2 text-white">Continue to dashboard</button>
+                                    <button type="button" onClick={switchAccount} className="w-full rounded-lg border border-[#DED3EE] px-4 py-2">Sign out and switch account</button>
+                                </div>}
                                 <div className="flex items-center justify-end text-sm">
                                     <button
                                         type="button"
@@ -2259,6 +2277,8 @@ function SignupOtpDialog({
                 ) : (
                     <div role="status" aria-live="polite" className={`mx-auto mt-5 inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold tabular-nums ${isExpired ? "bg-red-50 text-red-600" : "bg-[#F1E9FF] text-[#6F45B8]"}`}><Clock3 className="h-4 w-4" />{resendTimer > 0 ? `Resend available in ${formattedTimer}` : "Resend available"}</div>
                 )}
+
+                {!verified && !isExpired && <p className="mt-2 text-center text-xs tabular-nums text-[#7A6E88]">Code expires in {`${String(Math.floor(timer / 60)).padStart(2, "0")}:${String(timer % 60).padStart(2, "0")}`}</p>}
                 {loading && !verified && <p role="status" className="mt-3 text-sm font-medium text-[#6F45B8]">Checking your code...</p>}
                 {isExpired && !verified && !error && <p className="mt-3 text-center text-xs text-red-600">This code is no longer usable. Request another when available.</p>}
                 <div className="mt-6 flex items-center gap-3"><div className="h-px flex-1 bg-[#EBE4F0]" /><span className="text-xs text-[#7A6E88]">Didn&apos;t receive the code?</span><div className="h-px flex-1 bg-[#EBE4F0]" /></div>
@@ -2511,7 +2531,7 @@ const generalPrivacy = [
     section("Authorized Access and Information Disclosure", "Access is limited according to account role, business association, branch assignment, operational permissions, account status, and applicable entitlements. Owners may access authorized business-wide records; Managers may access authorized branch records; Staff access is limited to assigned duties.", "Authorized platform personnel may access information as necessary to carry out legitimate support, security, subscription verification, administration, or legal responsibilities. Disclosure must be limited to the purpose for which it is authorized. Information may be disclosed to competent authorities where required or otherwise lawfully permitted."),
     section("Third-Party Providers and Data Transfers", "The service uses technical infrastructure and email delivery to support operation and verification messages. The development system uses Gmail SMTP; Azure hosting is planned but the deployed providers, geographical regions, and processing arrangements must be confirmed before publication.", "Providers should receive only information appropriate for their service and must be subject to applicable contractual, organizational, and technical safeguards. Cross-border processing and disclosure must be assessed against applicable privacy obligations. A final notice must identify actual recipients or recipient categories and relevant storage locations."),
     section("Data Security and Authentication Protection", "StockNBook is designed to apply appropriate technical and organizational measures to reduce unauthorized access, loss, alteration, or disclosure. Implemented application controls include protected password storage, one-time verification codes, unsuccessful authentication restrictions, account recovery, role-based authorization, and business and branch restrictions.", "Access to credentials and security information must be restricted. Production transport security, hosting access controls, protected backups, and incident-response procedures must be verified before deployment. No information system guarantees absolute security. Suspected personal data incidents should be reported promptly and handled in accordance with applicable breach assessment and notification requirements."),
-    section("Authentication Sessions and Browser Storage", "The application uses authentication tokens and browser session storage for authenticated account state and authorized functions. Certain browser storage may retain interface or service information as part of normal operation. Users should log out of shared devices and prevent unauthorized access to authenticated sessions.", "The production inventory of cookies, tokens, and other storage technologies must be confirmed and disclosed as applicable. Nonessential tracking, if introduced, must be assessed and disclosed separately rather than assumed to be covered by this notice."),
+    section("Authentication Sessions and Browser Storage", "The application uses HttpOnly authentication cookies and browser session storage for non-secret account interface state. Certain browser storage may retain interface or service information as part of normal operation. Users should log out of shared devices and prevent unauthorized access to authenticated sessions.", "The production inventory of cookies, tokens, and other storage technologies must be confirmed and disclosed as applicable. Nonessential tracking, if introduced, must be assessed and disclosed separately rather than assumed to be covered by this notice."),
     section("Security Monitoring and Automated Controls", "Unsuccessful login and verification attempts, temporary account restrictions, and relevant security events may be recorded in support of account protection and investigation. Automated controls may restrict authentication or verification when defined security thresholds are reached.", "A restricted user may use available account-recovery procedures or contact the authorized representative. Where automated processing significantly affects an individual, applicable transparency and data subject rights must be observed. Forecasting provides estimates for business decisions rather than a guarantee of individual outcomes."),
     section("Data Retention and Secure Disposal", "Personal information should be retained only for the period necessary for the disclosed purpose, applicable contractual or legal obligations, legitimate recordkeeping, or resolution of disputes. Account deactivation and subscription expiration do not necessarily require immediate deletion of historical records.", "Verification codes have limited validity, which is distinct from the period for retaining related security records. Account, operational, subscription payment, security-log, verification, and backup records must have an approved retention schedule. The actual periods and disposal arrangements are not yet confirmed and must be specified before publication.", "Information that is no longer necessary and not required to be retained should be securely disposed of or appropriately anonymized in accordance with applicable requirements."),
     section("Rights of Data Subjects", "Subject to applicable conditions and limitations, individuals have rights regarding their personal information under Philippine law. These include:", bullets("Being informed about processing and obtaining access to personal information.", "Requesting correction of inaccurate information and objecting to applicable processing.", "Requesting erasure or blocking, and data portability, where legally applicable.", "Seeking compensation or other lawful remedies and lodging a complaint with the National Privacy Commission."),

@@ -1,4 +1,5 @@
 "use client";
+import { announceSessionChange, clearBrowserAccount } from "@/hooks/useCurrentUser";
 
 import Image from "next/image";
 import Link from "next/link";
@@ -555,8 +556,8 @@ export default function RoleSidebar() {
 
         const loadPlanFeatures = async () => {
             const token =
-                sessionStorage.getItem("token") ||
-                localStorage.getItem("token") ||
+                sessionStorage.getItem("stocknbook_session_present") ||
+                localStorage.getItem("stocknbook_session_present") ||
                 "";
 
             if (!token) {
@@ -754,9 +755,13 @@ export default function RoleSidebar() {
         role === "manager" ||
         role === "staff";
 
-    const handleLogout = () => {
-        sessionStorage.clear();
-        localStorage.clear();
+    const handleLogout = async () => {
+        try {
+            const response = await fetch("/api/auth", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({action:"logout"}), cache:"no-store"});
+            if (!response.ok) throw new Error("Logout failed");
+        } catch { window.alert("Unable to log out. Please try again."); return; }
+        clearBrowserAccount();
+        announceSessionChange();
 
         // Tells the public landing page (LandingPage.tsx) to play its short
         // branding intro. Not an auth value; the landing page removes it on load.

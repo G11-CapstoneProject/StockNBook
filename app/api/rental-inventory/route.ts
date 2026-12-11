@@ -1,3 +1,4 @@
+import { sessionAuthorization, rejectCrossOrigin } from "../_helpers/require-effective-plan-feature";
 import { NextRequest, NextResponse } from "next/server";
 import { handler } from "../../../lambda-rental-inventory/index.js";
 
@@ -9,7 +10,8 @@ export const dynamic = "force-dynamic";
 const noStore = { "Cache-Control": "no-store" };
 
 export async function POST(req: NextRequest) {
-    const authorization = req.headers.get("authorization") || "";
+    const rejected = rejectCrossOrigin(req); if (rejected) return rejected;
+    const authorization = sessionAuthorization(req) || "";
     if (!/^Bearer\s+\S+/i.test(authorization)) {
         return NextResponse.json(
             { success: false, error: "Please sign in to access Rental Inventory." },

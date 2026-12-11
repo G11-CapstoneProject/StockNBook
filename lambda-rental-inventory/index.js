@@ -2794,6 +2794,49 @@ async function auditRentalMutation(db,scope,body,result) {
     });
 }
 
+async function isCurrentAccountSession(connection, decoded, onRejected = () => {}) {
+    const reject = (reason) => {
+        onRejected(reason);
+        return false;
+    };
+    const version = decoded?.auth_version;
+    if (!Number.isSafeInteger(version) || version < 0) return reject("invalid_auth_version_claim");
+    const role = String(decoded?.role || "").trim().toLowerCase();
+    if (role === "platform_admin") {
+        const adminId = Number(decoded.platform_admin_id);
+        if (!Number.isSafeInteger(adminId) || adminId < 1) return false;
+        const [rows] = await connection.execute(
+            "SELECT auth_version, email, status, role FROM platform_admins WHERE id = ? LIMIT 1", [adminId]);
+        const admin = rows[0];
+        return !!admin && String(admin.status).toLowerCase() === "active" &&
+            String(admin.role).toLowerCase() === "platform_admin" &&
+            Number(admin.auth_version) === version &&
+            String(admin.email).toLowerCase() === String(decoded.email || "").toLowerCase();
+    }
+    if (!["owner", "manager", "staff"].includes(role)) return reject("invalid_role");
+    const accountId = Number(role === "owner" ? decoded.user_id :
+        role === "manager" ? decoded.manager_id : decoded.staff_id);
+    const storeId = Number(decoded.store_id);
+    if (!Number.isSafeInteger(accountId) || accountId < 1 ||
+        !Number.isSafeInteger(storeId) || storeId < 1) return reject("invalid_account_or_store_id");
+    const [rows] = await connection.execute(
+        "SELECT auth_version, email, status, role, store_id, branch_id FROM users WHERE id = ? LIMIT 1", [accountId]);
+    const user = rows[0];
+    if (!user) return reject("account_not_found");
+    if (String(user.status).toLowerCase() !== "active") return reject("account_not_active");
+    if (String(user.role).toLowerCase() !== role) return reject("account_role_mismatch");
+    if (Number(user.store_id) !== storeId) return reject("store_mismatch");
+    if (Number(user.auth_version) !== version) return reject("auth_version_mismatch");
+    if (String(user.email).toLowerCase() !== String(decoded.email || "").toLowerCase()) return reject("account_email_mismatch");
+    if (role !== "owner" &&
+        (!Number.isSafeInteger(Number(decoded.branch_id)) ||
+            Number(decoded.branch_id) <= 0 || Number(user.branch_id) !== Number(decoded.branch_id))) {
+        return reject("branch_mismatch");
+    }
+    return true;
+}
+
+
 exports.handler = async (event) => {
     if((event?.requestContext?.http?.method||event?.httpMethod)==="OPTIONS")return reply(204,{});
     if((event?.requestContext?.http?.method||event?.httpMethod||"POST")!=="POST")return reply(405,{error:"Use POST."});
@@ -2830,6 +2873,7 @@ exports.handler = async (event) => {
         let actorId=null;
         const workspaceRead = action==="get_staff_rental_workspace" || action==="get_manager_inventory";
         db = workspaceRead ? await acquireRentalWorkspaceConnection() : await dbPool.getConnection();
+        if (!(await isCurrentAccountSession(db, session))) fail(401, "Please sign in again.");
         const dbAccess = workspaceRead ? boundedRentalWorkspace(db,action) : db;
         if(role==="manager") {
             const managerId=id(session.manager_id,"Manager ID");

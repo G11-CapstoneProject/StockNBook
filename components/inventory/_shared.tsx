@@ -212,7 +212,7 @@ export function getApiErrorMessage(data: unknown, fallback: string): string {
 }
 
 export function getTokenOrAlert(): string | null {
-    const token = sessionStorage.getItem("token");
+    const token = sessionStorage.getItem("stocknbook_session_present");
 
     if (!token) {
         alert("❌ Missing login token. Please login again.");

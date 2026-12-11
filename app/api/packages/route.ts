@@ -1,3 +1,4 @@
+import { sessionAuthorization, rejectCrossOrigin } from "../_helpers/require-effective-plan-feature";
 import { NextRequest, NextResponse } from "next/server";
 import { handler } from "../../../lambda-packages/index.js";
 
@@ -56,6 +57,7 @@ function normalizeAction(value: unknown) {
 }
 
 export async function POST(req: NextRequest) {
+    const rejected = rejectCrossOrigin(req); if (rejected) return rejected;
     try {
         const incomingBody = await req.json();
 
@@ -85,7 +87,7 @@ export async function POST(req: NextRequest) {
         }
 
         const authHeader =
-            req.headers.get("authorization") || "";
+            sessionAuthorization(req) || "";
 
         const body: Record<string, unknown> = {
             ...incomingBody,
@@ -188,7 +190,7 @@ export async function GET(req: NextRequest) {
             searchParams.get("branchId");
 
         const authHeader =
-            req.headers.get("authorization") || "";
+            sessionAuthorization(req) || "";
 
         const body: Record<string, unknown> = {
             action: authHeader

@@ -1,3 +1,4 @@
+import { sessionAuthorization, rejectCrossOrigin } from "../_helpers/require-effective-plan-feature";
 import { NextRequest, NextResponse } from "next/server";
 import { handler } from "../../../lambda-auth/index.js";
 
@@ -11,7 +12,7 @@ async function callLocalAuth(
     const event = {
         headers: {
             "Content-Type": "application/json",
-            Authorization: req.headers.get("authorization") || "",
+            Authorization: sessionAuthorization(req) || "",
         },
         body: JSON.stringify({
             ...body,
@@ -61,6 +62,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+    const rejected = rejectCrossOrigin(req); if (rejected) return rejected;
     try {
         const body = await req.json();
 
@@ -75,6 +77,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
+    const rejected = rejectCrossOrigin(req); if (rejected) return rejected;
     try {
         const body = await req.json();
         return await callLocalAuth(req, "update_branch", body);
@@ -88,6 +91,7 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+    const rejected = rejectCrossOrigin(req); if (rejected) return rejected;
     try {
         const body = await req.json();
         return await callLocalAuth(req, "delete_branch", body);

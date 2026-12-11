@@ -50,10 +50,10 @@ function PasswordField({ label, ...props }: InputHTMLAttributes<HTMLInputElement
     );
 }
 async function account(action: string, values: Record<string,string> = {}) {
-    const token = sessionStorage.getItem("token") || localStorage.getItem("token") || "";
+    const token = sessionStorage.getItem("stocknbook_session_present") || localStorage.getItem("stocknbook_session_present") || "";
     const res = await fetch("/api/auth", { method:"POST", cache:"no-store", headers:{"Content-Type":"application/json", Authorization:`Bearer ${token}`}, body:JSON.stringify({action,...values}) });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || "Unable to complete request.");
+    if (!res.ok) throw Object.assign(new Error(data.error || "Unable to complete request."), {code:data.code,retry_after_seconds:data.retry_after_seconds});
     return data;
 }
 function signOut() {
@@ -77,6 +77,13 @@ export default function MyAccount({ onNameChanged }: { onNameChanged: () => Prom
     const [feedback,setFeedback] = useState<{section:string; text:string; error:boolean}|null>(null);
     const [loading,setLoading] = useState(true);
     const [reload,setReload] = useState(0);
+    const [otpDeadline,setOtpDeadline] = useState(0);
+    const [resendDeadline,setResendDeadline] = useState(0);
+    const [now,setNow] = useState(Date.now());
+    const otpRemaining = Math.max(0,Math.ceil((otpDeadline-now)/1000));
+    const resendRemaining = Math.max(0,Math.ceil((resendDeadline-now)/1000));
+    const formatTimer = (seconds:number) => `${String(Math.floor(seconds/60)).padStart(2,"0")}:${String(seconds%60).padStart(2,"0")}`;
+    useEffect(()=>{const id=window.setInterval(()=>setNow(Date.now()),250);return ()=>window.clearInterval(id);},[]);
     useEffect(() => {
         let active = true;
         // loading starts true; Retry sets it again before reloading.
@@ -85,7 +92,7 @@ export default function MyAccount({ onNameChanged }: { onNameChanged: () => Prom
     },[reload]);
     async function run(section:string, task:()=>Promise<void>) {
         setBusy(section); setFeedback(null);
-        try { await task(); } catch(err) { setFeedback({section,text:err instanceof Error ? err.message : "Something went wrong.",error:true}); }
+        try { await task(); } catch(err) { if(section==="email") { const failure=err as {code?:string;retry_after_seconds?:number}; if(failure.code==="OTP_INVALID" || failure.code==="OTP_ATTEMPTS_EXHAUSTED") setOtpDeadline(0); if(Number(failure.retry_after_seconds)>0) setResendDeadline(Date.now()+Number(failure.retry_after_seconds)*1000); } setFeedback({section,text:err instanceof Error ? err.message : "Something went wrong.",error:true}); }
         finally { setBusy(""); }
     }
     function closeEditor() {
@@ -107,7 +114,7 @@ export default function MyAccount({ onNameChanged }: { onNameChanged: () => Prom
         if(data.sign_in_required) { signOut(); return; }
         // The password was already checked before the code was sent, so it is
         // kept for the confirm step instead of asking the person to type it again.
-        setSent(true); setFeedback({section:"email",text:data.message+" Enter the code within 5 minutes.",error:false});
+        setNow(Date.now()); setOtpDeadline(Date.now()+Number(data.expires_in || 180)*1000); setResendDeadline(Date.now()+Number(data.resend_in || 60)*1000); setSent(true); setFeedback({section:"email",text:data.message,error:false});
     }); }
     function submitPassword(e:FormEvent) { e.preventDefault(); void run("password",async()=>{
         const data = await account("self_account_password",{current_password:current,new_password:password,confirm_password:confirm});
@@ -153,9 +160,11 @@ export default function MyAccount({ onNameChanged }: { onNameChanged: () => Prom
                 <label className="block w-full max-w-xl text-sm font-medium">New Email<TypedInput className={field+" mt-2"} autoFocus type="email" value={email} onChange={e=>setEmail(e.target.value)} maxLength={255} required readOnly={sent} autoComplete="off"/></label>
                 {sent ? <p className="flex items-center gap-2 text-sm font-medium text-[#25643E]"><CheckCircle2 size={16} aria-hidden="true"/> Password confirmed</p>
                     : <PasswordField label="Current Password" value={emailPassword} onChange={e=>setEmailPassword(e.target.value)} required autoComplete="current-password"/>}
-                {sent && <label className="block w-full max-w-xl text-sm font-medium">Verification Code<input className={field+" mt-2"} autoFocus value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,"").slice(0,6))} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required/></label>}
+                {sent && <label className="block w-full max-w-xl text-sm font-medium">Verification Code<input className={field+" mt-2"} autoFocus value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,"").slice(0,6))} disabled={otpRemaining===0 || !!busy} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required/></label>}
+                {sent && <div role="status" className="text-sm tabular-nums text-[#6F45B8]">{resendRemaining>0 ? `Resend available in ${formatTimer(resendRemaining)}` : "Resend available"}{otpRemaining>0 ? <p className="mt-2 text-xs text-[#7A6E88]">Code expires in {formatTimer(otpRemaining)}</p> : <p className="mt-2 text-xs text-red-600">This code is no longer usable. Request another when available.</p>}</div>}
+                {!sent && resendRemaining>0 && <p role="status" className="text-sm text-[#6F45B8]">Resend available in {formatTimer(resendRemaining)}</p>}
                 {message("email")}
-                <div className="flex flex-wrap gap-3"><button className={button} disabled={!!busy}>{busy==="email"?"Processing...":sent?"Verify and Change Email":"Send Verification Code"}</button>{sent && <button type="button" disabled={!!busy} className="text-sm font-semibold text-[#4E2C66] underline" onClick={()=>{setSent(false);setOtp("");setEmailPassword("");setFeedback(null);}}>Start over / resend code</button>}<button type="button" className={secondary} disabled={!!busy} onClick={closeEditor}>Cancel</button></div>
+                <div className="flex flex-wrap gap-3"><button className={button} disabled={!!busy || (sent ? otpRemaining===0 : resendRemaining>0)}>{busy==="email"?"Processing...":sent?"Verify and Change Email":"Send Verification Code"}</button>{sent && <button type="button" disabled={!!busy || resendRemaining>0} className="text-sm font-semibold text-[#4E2C66] underline disabled:opacity-50" onClick={()=>{setSent(false);setOtp("");setEmailPassword("");setFeedback(null);}}>Resend</button>}<button type="button" className={secondary} disabled={!!busy} onClick={closeEditor}>Cancel</button></div>
             </form>}
         </section>
         <section className={panel}>

@@ -83,7 +83,7 @@ function getAccessLevel(
 function checkAccess(permission?: string, ownerOnly = false) {
     if (typeof window === "undefined") return false;
 
-    const token = sessionStorage.getItem("token") || localStorage.getItem("token");
+    const token = sessionStorage.getItem("stocknbook_session_present") || localStorage.getItem("stocknbook_session_present");
     const role = (sessionStorage.getItem("role") || "") as Role;
 
     if (!token) {
@@ -140,7 +140,7 @@ export default function RequirePermission({
     useEffect(() => {
         setMounted(true);
 
-        const token = sessionStorage.getItem("token") || localStorage.getItem("token");
+        const token = sessionStorage.getItem("stocknbook_session_present") || localStorage.getItem("stocknbook_session_present");
         const role = (sessionStorage.getItem("role") || "") as Role;
 
         if (!token) {

@@ -1,3 +1,4 @@
+import { sessionAuthorization } from "../_helpers/require-effective-plan-feature";
 import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { handler } from "../../../lambda-auth/index.js";
@@ -47,6 +48,9 @@ async function resolveCurrentUser(authorization: string): Promise<CurrentUserRes
 
     try {
         data = response.body ? JSON.parse(response.body) : {};
+        if (response.statusCode === 200 && data && typeof data === "object") {
+            data = {...data, session_identity: getAuthorizationKey(authorization)};
+        }
     } catch {
         data = {
             error:
@@ -63,7 +67,7 @@ async function resolveCurrentUser(authorization: string): Promise<CurrentUserRes
 
 export async function GET(req: NextRequest) {
     try {
-        const authorization = req.headers.get("authorization") || "";
+        const authorization = sessionAuthorization(req) || "";
 
         // Do not cache anonymous requests.
         if (!authorization) {
@@ -81,7 +85,7 @@ export async function GET(req: NextRequest) {
                 status: cached.status,
                 headers: {
                     "Cache-Control": "no-store",
-                    Vary: "Authorization",
+                    Vary: "Cookie",
                 },
             });
         }
@@ -113,7 +117,7 @@ export async function GET(req: NextRequest) {
             status: result.status,
             headers: {
                 "Cache-Control": "no-store",
-                Vary: "Authorization",
+                Vary: "Cookie",
             },
         });
     } catch (error) {

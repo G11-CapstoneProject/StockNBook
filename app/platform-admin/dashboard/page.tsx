@@ -180,7 +180,7 @@ export default function PlatformAdminDashboardPage() {
     const API_ENDPOINT = "/api/subscription-admin";
 
     useEffect(() => {
-        const token = sessionStorage.getItem("token") || localStorage.getItem("token");
+        const token = sessionStorage.getItem("stocknbook_session_present") || localStorage.getItem("stocknbook_session_present");
         const role = sessionStorage.getItem("role") || localStorage.getItem("role");
 
         if (!token || role !== "PLATFORM_ADMIN") {
@@ -448,7 +448,7 @@ export default function PlatformAdminDashboardPage() {
             qrImage: gcashSettingsForm.qrImage,
         };
 
-        const token = sessionStorage.getItem("token") || localStorage.getItem("token") || "";
+        const token = sessionStorage.getItem("stocknbook_session_present") || localStorage.getItem("stocknbook_session_present") || "";
         const response = await fetch(API_ENDPOINT, {
             method: "POST",
             headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },

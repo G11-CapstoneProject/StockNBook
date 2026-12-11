@@ -150,7 +150,7 @@ export default function BranchesPage() {
     const deletionInFlight = useRef(false);
 
     const loadBranches = useCallback(async () => {
-        const token = sessionStorage.getItem("token");
+        const token = sessionStorage.getItem("stocknbook_session_present");
 
         if (!token) {
             router.push("/");
@@ -262,7 +262,7 @@ export default function BranchesPage() {
             return;
         }
 
-        const token = sessionStorage.getItem("token");
+        const token = sessionStorage.getItem("stocknbook_session_present");
 
         if (!token) {
             router.push("/");
@@ -344,7 +344,7 @@ export default function BranchesPage() {
             return;
         }
 
-        const token = sessionStorage.getItem("token");
+        const token = sessionStorage.getItem("stocknbook_session_present");
 
         if (!token) {
             router.push("/");
@@ -408,7 +408,7 @@ export default function BranchesPage() {
 
         if (!confirmed) return;
 
-        const token = sessionStorage.getItem("token");
+        const token = sessionStorage.getItem("stocknbook_session_present");
 
         if (!token) {
             router.push("/");

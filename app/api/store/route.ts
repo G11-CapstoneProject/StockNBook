@@ -1,3 +1,4 @@
+import { rejectCrossOrigin } from "../_helpers/require-effective-plan-feature";
 import { NextRequest, NextResponse } from "next/server";
 import { handler } from "../../../lambda-auth/index.js";
 
@@ -7,6 +8,7 @@ export const dynamic = "force-dynamic";
 const NO_STORE_CACHE = { "Cache-Control": "no-store" };
 
 export async function POST(req: NextRequest) {
+    const rejected = rejectCrossOrigin(req); if (rejected) return rejected;
     let incomingBody: unknown;
 
     try {

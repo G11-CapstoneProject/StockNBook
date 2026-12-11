@@ -4924,7 +4924,7 @@ export function ReportsWorkspace({
             query.set("branch_id", scopedSalesBranchId);
         }
 
-        const token = getStoredSessionValue(["token"]);
+        const token = getStoredSessionValue(["stocknbook_session_present"]);
 
         if (!token) {
             setReport(null);
@@ -4960,7 +4960,7 @@ export function ReportsWorkspace({
     ]);
 
     const loadLiveBranches = useCallback(async () => {
-        const token = getStoredSessionValue(["token"]);
+        const token = getStoredSessionValue(["stocknbook_session_present"]);
 
         if (!token) {
             setLiveBranchOptions([]);
@@ -5018,7 +5018,7 @@ export function ReportsWorkspace({
     }, []);
 
     const loadLiveSales = useCallback(async () => {
-        const token = getStoredSessionValue(["token"]);
+        const token = getStoredSessionValue(["stocknbook_session_present"]);
 
         if (!token) {
             setLiveSalesState({
@@ -5113,7 +5113,7 @@ export function ReportsWorkspace({
     ]);
 
     const loadLiveBookings = useCallback(async () => {
-        const token = getStoredSessionValue(["token"]);
+        const token = getStoredSessionValue(["stocknbook_session_present"]);
 
         if (!token) {
             setLiveBookingsState({
@@ -5208,7 +5208,7 @@ export function ReportsWorkspace({
     ]);
 
     const loadLivePackages = useCallback(async () => {
-        const token = getStoredSessionValue(["token"]);
+        const token = getStoredSessionValue(["stocknbook_session_present"]);
 
         if (!token) {
             setLivePackagesState({ ready: false, items: [] });
@@ -5394,7 +5394,7 @@ export function ReportsWorkspace({
     }, [assignedBranch, branch, initialRole, scopedSalesBranchId]);
 
     const loadLiveInventory = useCallback(async () => {
-        const token = getStoredSessionValue(["token"]);
+        const token = getStoredSessionValue(["stocknbook_session_present"]);
 
         if (!token) {
             setLiveInventoryState({

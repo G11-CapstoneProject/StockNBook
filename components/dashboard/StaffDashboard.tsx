@@ -192,7 +192,7 @@ export default function StaffDashboard() {
         request.current?.abort();const controller=new AbortController();request.current=controller;
         if(!silent)setRefreshing(true);
         try {
-            const token=saved('token');if(!token)throw new Error('Your session has expired. Please sign in again.');
+            const token=saved('stocknbook_session_present');if(!token)throw new Error('Your session has expired. Please sign in again.');
             const response=await fetch('/api/bookings',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},body:JSON.stringify({action:apiAction}),cache:'no-store',signal:controller.signal});
             const data=await response.json() as Summary&{error?:string};
             if(!response.ok||data.success!==true||!data.access)throw new Error(data.error||'Operational dashboard unavailable.');

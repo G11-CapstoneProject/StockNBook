@@ -1,3 +1,4 @@
+import { sessionAuthorization, rejectCrossOrigin } from "../_helpers/require-effective-plan-feature";
 import { NextRequest, NextResponse } from "next/server";
 import { handler } from "../../../lambda-bookings/index.js";
 
@@ -5,10 +6,11 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 export async function POST(req: NextRequest) {
+    const rejected = rejectCrossOrigin(req); if (rejected) return rejected;
     try {
         // Empty or interrupted POST bodies must not surface as server errors.
         const body = await req.json().catch(() => null);
-        const authHeader = req.headers.get("authorization");
+        const authHeader = sessionAuthorization(req);
 
         if (!body || typeof body !== "object") {
             return NextResponse.json(

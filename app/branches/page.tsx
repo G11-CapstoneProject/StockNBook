@@ -491,8 +491,8 @@ export default function BranchesPage() {
 
     const loadSubscriptionPlan = useCallback(async () => {
         const token =
-            sessionStorage.getItem("token") ||
-            localStorage.getItem("token");
+            sessionStorage.getItem("stocknbook_session_present") ||
+            localStorage.getItem("stocknbook_session_present");
 
         if (!token) {
             setSubscriptionPlan(getStoredSubscriptionPlan());
@@ -540,8 +540,8 @@ export default function BranchesPage() {
 
     const loadBranches = useCallback(async () => {
         const token =
-            sessionStorage.getItem("token") ||
-            localStorage.getItem("token");
+            sessionStorage.getItem("stocknbook_session_present") ||
+            localStorage.getItem("stocknbook_session_present");
 
         if (!token) {
             router.push("/");
@@ -804,8 +804,8 @@ export default function BranchesPage() {
         }
 
         const token =
-            sessionStorage.getItem("token") ||
-            localStorage.getItem("token");
+            sessionStorage.getItem("stocknbook_session_present") ||
+            localStorage.getItem("stocknbook_session_present");
 
         if (!token) {
             router.push("/");
@@ -911,8 +911,8 @@ export default function BranchesPage() {
         }
 
         const token =
-            sessionStorage.getItem("token") ||
-            localStorage.getItem("token");
+            sessionStorage.getItem("stocknbook_session_present") ||
+            localStorage.getItem("stocknbook_session_present");
 
         if (!token) {
             router.push("/");
@@ -979,8 +979,8 @@ export default function BranchesPage() {
         if (!confirmed) return;
 
         const token =
-            sessionStorage.getItem("token") ||
-            localStorage.getItem("token");
+            sessionStorage.getItem("stocknbook_session_present") ||
+            localStorage.getItem("stocknbook_session_present");
 
         if (!token) {
             router.push("/");

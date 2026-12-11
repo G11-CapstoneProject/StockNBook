@@ -1099,7 +1099,7 @@ export default function ManagerInventory() {
         const loadProductNumbers = async () => {
             if (typeof window === "undefined") return;
 
-            const token = sessionStorage.getItem("token");
+            const token = sessionStorage.getItem("stocknbook_session_present");
             if (!token) return;
 
             const request: Record<string, unknown> = {
@@ -1272,7 +1272,7 @@ export default function ManagerInventory() {
             if (cancelled || requestInFlight) return;
             if (typeof window === "undefined") return;
 
-            const token = sessionStorage.getItem("token");
+            const token = sessionStorage.getItem("stocknbook_session_present");
             if (!token) return;
 
             const request: Record<string, unknown> = {
@@ -1694,7 +1694,7 @@ function ExpiredStockDisposalDialog({product, variantId, onClose, onCompleted}: 
         const read = async () => {
             setLoading(true);
             try {
-                const token = sessionStorage.getItem("token");
+                const token = sessionStorage.getItem("stocknbook_session_present");
                 if (!token) throw new Error("Session expired. Sign in again.");
                 const res = await fetch("/api/products", {
                     method: "POST", cache: "no-store", signal: controller.signal,
@@ -1724,7 +1724,7 @@ function ExpiredStockDisposalDialog({product, variantId, onClose, onCompleted}: 
         setSaving(true);
         setError("");
         try {
-            const token = sessionStorage.getItem("token");
+            const token = sessionStorage.getItem("stocknbook_session_present");
             if (!token) throw new Error("Session expired. Sign in again.");
             if (!requestKey.current) requestKey.current = `expired-disposal:${crypto.randomUUID()}`;
             const response = await fetch("/api/products", {
@@ -1816,7 +1816,7 @@ function ReceiveStockDialog({ product, onClose, onSaved }: {
         setLoading(true);
         (async () => {
             try {
-                const token = sessionStorage.getItem("token");
+                const token = sessionStorage.getItem("stocknbook_session_present");
                 if (!token) throw new Error("Session expired. Please sign in again.");
                 // Fetch the authoritative cost/variant identifiers, not the redacted list view.
                 const response = await fetch("/api/products", {
@@ -1872,7 +1872,7 @@ function ReceiveStockDialog({ product, onClose, onSaved }: {
         const controller = new AbortController();
         const refreshBalances = async () => {
             if (controller.signal.aborted || document.visibilityState !== "visible") return;
-            const token = sessionStorage.getItem("token");
+            const token = sessionStorage.getItem("stocknbook_session_present");
             if (!token) return;
             try {
                 const response = await fetch("/api/products", {
@@ -1923,7 +1923,7 @@ function ReceiveStockDialog({ product, onClose, onSaved }: {
         savingRef.current = true;
         setSaving(true);
         try {
-            const token = sessionStorage.getItem("token");
+            const token = sessionStorage.getItem("stocknbook_session_present");
             if (!token) throw new Error("Session expired. Please sign in again.");
             const response = await fetch("/api/products", {
                 method: "POST",
@@ -2244,7 +2244,7 @@ function StockActionReviewDialog({
             setVariantImpact(null);
             setRemoveError("");
             try {
-                const token = sessionStorage.getItem("token");
+                const token = sessionStorage.getItem("stocknbook_session_present");
                 if (!token) throw new Error("Session expired. Sign in again.");
                 const response = await fetch("/api/products", {
                     method: "POST",
@@ -2277,7 +2277,7 @@ function StockActionReviewDialog({
         setRemoving(true);
         setRemoveError("");
         try {
-            const token = sessionStorage.getItem("token");
+            const token = sessionStorage.getItem("stocknbook_session_present");
             if (!token) throw new Error("Session expired. Sign in again.");
             const response = await fetch("/api/products", {
                 method: "POST",
@@ -3081,7 +3081,7 @@ export function InventoryDialogs({ inv }: { inv: InventoryController }) {
         setPurchaseLoading(true);
         (async () => {
             try {
-                const token = sessionStorage.getItem("token");
+                const token = sessionStorage.getItem("stocknbook_session_present");
                 if (!token) throw new Error("Please sign in again.");
                 const response = await fetch("/api/products", {
                     method: "POST",
@@ -3528,7 +3528,7 @@ export function InventoryDialogs({ inv }: { inv: InventoryController }) {
          * This is NOT a browser/page refresh.
          */
         try {
-            const token = sessionStorage.getItem("token");
+            const token = sessionStorage.getItem("stocknbook_session_present");
 
             if (token) {
                 const branchId =
@@ -3694,7 +3694,7 @@ export function InventoryDialogs({ inv }: { inv: InventoryController }) {
         const loadRemovalImpact = async () => {
             if (typeof window === "undefined") return;
 
-            const token = sessionStorage.getItem("token");
+            const token = sessionStorage.getItem("stocknbook_session_present");
 
             if (!token) {
                 setRemovalImpactError(

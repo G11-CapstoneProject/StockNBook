@@ -159,7 +159,7 @@ export default function SetupScreen() {
     const handleSendInvitations = async () => {
         if (!validateSetup() || isSubmitting) return;
 
-        const token = sessionStorage.getItem("token");
+        const token = sessionStorage.getItem("stocknbook_session_present");
 
         if (!token) {
             alert("Your session has expired. Please log in again.");

@@ -75,7 +75,7 @@ async function resolveReceiptIdentity(statement:Statement,branchId:number):Promi
     // logged-in session's *different* branch name.
     if(branchId>0 && !branchName){
         try{
-            const token=sessionStorage.getItem('token');
+            const token=sessionStorage.getItem("stocknbook_session_present");
             if(token){
                 const res=await fetch('/api/branches',{headers:{Authorization:`Bearer ${token}`}});
                 if(res.ok){
@@ -363,7 +363,7 @@ function downloadBookingReceiptPdf(statement:Statement,bookingId:number,identity
 
 /** Download the exact portrait Billing receipt from the booking header's export action. */
 export async function downloadBookingReceipt(bookingId:number,branchId:number):Promise<void>{
-    const token=sessionStorage.getItem('token');
+    const token=sessionStorage.getItem("stocknbook_session_present");
     if(!token)throw new Error('Login required to download the booking receipt.');
     const res=await fetch('/api/bookings',{
         method:'POST',
@@ -416,7 +416,7 @@ export default function BookingFinancialPanel({bookingId,branchId,verifiedStatem
     const [error,setError]=useState('');
     const request=useCallback(async()=>{
         if(bookingId===undefined||branchId===undefined)throw new Error('Booking identity is unavailable.');
-        const token=sessionStorage.getItem('token');
+        const token=sessionStorage.getItem("stocknbook_session_present");
         if(!token)throw new Error('Login required to view the booking receipt.');
         const res=await fetch('/api/bookings',{
             method:'POST',

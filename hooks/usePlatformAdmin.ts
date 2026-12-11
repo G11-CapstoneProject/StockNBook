@@ -108,8 +108,8 @@ function getAuthToken() {
     if (typeof window === "undefined") return "";
 
     return (
-        sessionStorage.getItem("token") ||
-        localStorage.getItem("token") ||
+        sessionStorage.getItem("stocknbook_session_present") ||
+        localStorage.getItem("stocknbook_session_present") ||
         ""
     );
 }

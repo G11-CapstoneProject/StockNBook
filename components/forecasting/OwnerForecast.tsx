@@ -25,7 +25,7 @@ async function requestOwnerScopedSeasonalForecast(
     branchId: number,
     range: SeasonalDateRange
 ): Promise<SeasonalApiResponse> {
-    const token = typeof window !== "undefined" ? sessionStorage.getItem("token") : null;
+    const token = typeof window !== "undefined" ? sessionStorage.getItem("stocknbook_session_present") : null;
     if (!token) throw new Error("You are signed out. Please sign in again.");
 
     const response = await fetch("/api/forecasting", {

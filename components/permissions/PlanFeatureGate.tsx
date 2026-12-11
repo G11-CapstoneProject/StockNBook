@@ -36,7 +36,7 @@ const FEATURE_COPY: Record<PlanFeature, {
 
 function getToken() {
     if (typeof window === "undefined") return "";
-    return sessionStorage.getItem("token") || localStorage.getItem("token") || "";
+    return sessionStorage.getItem("stocknbook_session_present") || localStorage.getItem("stocknbook_session_present") || "";
 }
 
 function LockCard({

@@ -179,7 +179,7 @@ export default function BranchManagersPage() {
 
     const loadManagers = useCallback(async () => {
         const token =
-            sessionStorage.getItem("token") || localStorage.getItem("token");
+            sessionStorage.getItem("stocknbook_session_present") || localStorage.getItem("stocknbook_session_present");
 
         if (!token) {
             router.push("/");
@@ -324,7 +324,7 @@ export default function BranchManagersPage() {
 
     const resendManagerInvite = async (manager: BranchManager) => {
         const token =
-            sessionStorage.getItem("token") || localStorage.getItem("token");
+            sessionStorage.getItem("stocknbook_session_present") || localStorage.getItem("stocknbook_session_present");
 
         if (!token) {
             router.push("/");
@@ -376,7 +376,7 @@ export default function BranchManagersPage() {
     };
 
     const updateManagerAccess = async (manager: BranchManager) => {
-        const token = sessionStorage.getItem("token") || localStorage.getItem("token");
+        const token = sessionStorage.getItem("stocknbook_session_present") || localStorage.getItem("stocknbook_session_present");
         if (!token) return router.push("/");
         const activate = manager.status === "inactive";
         setUpdatingManagerId(manager.id);
@@ -408,7 +408,7 @@ export default function BranchManagersPage() {
         action: string,
         payload: Record<string, unknown>,
     ): Promise<ManagerActionResult> => {
-        const token = sessionStorage.getItem("token") || localStorage.getItem("token");
+        const token = sessionStorage.getItem("stocknbook_session_present") || localStorage.getItem("stocknbook_session_present");
         if (!token) {
             router.push("/");
             return { ok: false, status: 401, data: { error: "Please sign in again." } };
@@ -426,7 +426,7 @@ export default function BranchManagersPage() {
         asText(data.error) || asText(data.message) || fallback;
 
     const loadBranchOptions = async () => {
-        const token = sessionStorage.getItem("token") || localStorage.getItem("token");
+        const token = sessionStorage.getItem("stocknbook_session_present") || localStorage.getItem("stocknbook_session_present");
         setBranchesLoading(true);
         setBranchOptions([]);
         setBranchOptionsError("");

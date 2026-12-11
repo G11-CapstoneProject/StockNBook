@@ -88,7 +88,7 @@ export default function PaymentsPage() {
     const fetchPayments = async () => {
         setIsLoading(true);
         try {
-            const token = sessionStorage.getItem("token") || localStorage.getItem("token");
+            const token = sessionStorage.getItem("stocknbook_session_present") || localStorage.getItem("stocknbook_session_present");
             const res = await fetch(API_ENDPOINT, {
                 method: "POST",
                 headers: {
@@ -161,7 +161,7 @@ export default function PaymentsPage() {
             preview.document.body.textContent = "Loading receipt securely...";
         }
         try {
-            const token = sessionStorage.getItem("token") || localStorage.getItem("token");
+            const token = sessionStorage.getItem("stocknbook_session_present") || localStorage.getItem("stocknbook_session_present");
             const res = await fetch(API_ENDPOINT, {
                 method: "POST",
                 headers: {
@@ -203,9 +203,9 @@ export default function PaymentsPage() {
     }
 
     async function confirmApproval() {
-        if (!selectedPayment) return;
+        if (!selectedPayment || selectedPayment.status !== "PENDING") return;
         try {
-            const token = sessionStorage.getItem("token") || localStorage.getItem("token");
+            const token = sessionStorage.getItem("stocknbook_session_present") || localStorage.getItem("stocknbook_session_present");
             const res = await fetch(API_ENDPOINT, {
                 method: "POST",
                 headers: {
@@ -231,9 +231,9 @@ export default function PaymentsPage() {
     }
 
     async function confirmRejection() {
-        if (!selectedPayment || !rejectionReason) return;
+        if (!selectedPayment || selectedPayment.status !== "PENDING" || !rejectionReason) return;
         try {
-            const token = sessionStorage.getItem("token") || localStorage.getItem("token");
+            const token = sessionStorage.getItem("stocknbook_session_present") || localStorage.getItem("stocknbook_session_present");
             const res = await fetch(API_ENDPOINT, {
                 method: "POST",
                 headers: {
@@ -395,7 +395,15 @@ export default function PaymentsPage() {
                         </div>
                     </div>
 
-                    {reviewAction === null && (
+                    {selectedPayment.status !== "PENDING" && (
+                        <div className={`mt-6 rounded-xl p-4 ${selectedPayment.status === "APPROVED" ? "bg-[#E6F7EE]" : "bg-[#FFF0F0]"}`}>
+                            <p className={`text-xs font-bold ${selectedPayment.status === "APPROVED" ? "text-[#16834A]" : "text-[#C32F2F]"}`}>
+                                This payment has already been {selectedPayment.status.toLowerCase()}.
+                            </p>
+                        </div>
+                    )}
+
+                    {selectedPayment.status === "PENDING" && reviewAction === null && (
                         <div className="mt-6 flex justify-end gap-3">
                             <button
                                 type="button"

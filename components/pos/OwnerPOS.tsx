@@ -906,7 +906,7 @@ export function BookingFinancials({ order }: { order: Order }) {
 
 /** Retrieve a fresh, role-scoped database record at download time. */
 export async function fetchOrderInvoiceDetail(orderId: string, salesSource: "WALK_IN" | "BOOKING"): Promise<OwnerOrderInvoice> {
-    const token = sessionStorage.getItem("token");
+    const token = sessionStorage.getItem("stocknbook_session_present");
     if (!token) throw new Error("Please log in again to download the transaction.");
     const response = await fetch("/api/pos", {
         method: "POST",
@@ -1123,7 +1123,7 @@ function TransactionTable({ pos, orders, branchName }: {
         setLoadingKey(key);
         setDetailErrors(previous => { const next = { ...previous }; delete next[key]; return next; });
         try {
-            const token = sessionStorage.getItem("token");
+            const token = sessionStorage.getItem("stocknbook_session_present");
             if (!token) throw new Error("Please log in again to view order details.");
             const response = await fetch("/api/pos", {
                 method: "POST",
@@ -1483,7 +1483,7 @@ export default function OwnerPOS({ pos }: { pos: UsePOSReturn }) {
         setVatDownloadError(null);
         setDownloadingVat(true);
         try {
-            const token = sessionStorage.getItem("token");
+            const token = sessionStorage.getItem("stocknbook_session_present");
             if (!token) throw new Error("Please log in again to download the transaction report.");
             const response = await fetch("/api/pos", {
                 method: "POST",

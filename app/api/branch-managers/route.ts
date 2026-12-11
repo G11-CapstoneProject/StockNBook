@@ -1,3 +1,4 @@
+import { sessionAuthorization, rejectCrossOrigin } from "../_helpers/require-effective-plan-feature";
 import { readFileSync } from "node:fs";
 import { NextRequest, NextResponse } from "next/server";
 import { handler } from "../../../lambda-auth/index.js";
@@ -15,7 +16,7 @@ async function callLocalAuth(
     const event = {
         headers: {
             "Content-Type": "application/json",
-            Authorization: req.headers.get("authorization") || "",
+            Authorization: sessionAuthorization(req) || "",
         },
         body: JSON.stringify({
             action,
@@ -113,7 +114,7 @@ const validId = (value: unknown): number => {
     return Number.isSafeInteger(number) && number > 0 ? number : 0;
 };
 async function verifyOwner(req: NextRequest, db: Pool): Promise<number> {
-    const token = req.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
+    const token = sessionAuthorization(req)?.match(/^Bearer\s+(.+)$/i)?.[1];
     if (!token) throw new ManagerAccessError(401, "Owner login is required.");
     // ===== ENV SECURITY CHANGE: Remove development JWT fallback BEGIN =====
     const secret = process.env.JWT_SECRET?.trim();
@@ -192,6 +193,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+    const rejected = rejectCrossOrigin(req); if (rejected) return rejected;
     try {
         const body = await req.json();
         const requestedAction = String(body.action || "").trim();
@@ -238,6 +240,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
+    const rejected = rejectCrossOrigin(req); if (rejected) return rejected;
     try {
         const body = await req.json();
 

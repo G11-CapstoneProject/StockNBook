@@ -257,7 +257,7 @@ function validDateRange(start: string, end: string) {
         new Date(startDay).toISOString().slice(0, 10) === start && new Date(endDay).toISOString().slice(0, 10) === end;
 }
 async function ownerRequest<T>(endpoint: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
-    const token = sessionStorage.getItem("token");
+    const token = sessionStorage.getItem("stocknbook_session_present");
     if (!token) throw new Error("Your session has expired. Please sign in again.");
     const response = await fetch(endpoint, {
         method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
@@ -575,7 +575,7 @@ export default function OwnerInventory() {
         const abort = new AbortController();
         const load = async () => {
             try {
-                const token = sessionStorage.getItem("token");
+                const token = sessionStorage.getItem("stocknbook_session_present");
                 if (!token) throw new Error("Session expired.");
                 const response = await fetch("/api/branches", {
                     headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: abort.signal,

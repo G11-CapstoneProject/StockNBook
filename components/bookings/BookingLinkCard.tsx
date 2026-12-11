@@ -16,7 +16,7 @@ export default function BookingLinkCard() {
         setStoreName(savedStoreName);
 
         const loadRealStoreSlug = async () => {
-            const token = sessionStorage.getItem("token");
+            const token = sessionStorage.getItem("stocknbook_session_present");
 
             if (!token) {
                 const savedSlug =

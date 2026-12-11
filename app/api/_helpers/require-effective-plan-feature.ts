@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { handler as authHandler } from "../../../lambda-auth/index.js";
 
 /**
@@ -40,6 +40,21 @@ export async function requireEffectivePlanFeature(
             error: `This feature is unavailable on your current effective subscription plan. Please renew or upgrade your subscription.`,
             code: "SUBSCRIPTION_FEATURE_RESTRICTED",
         }, { status: 403 });
+    }
+    return null;
+}
+// Browser-supplied Authorization headers are deliberately ignored.
+export function sessionAuthorization(req: NextRequest): string {
+    const token = req.cookies.get("stocknbook_session")?.value || req.cookies.get("admin_token")?.value;
+    return token ? `Bearer ${token}` : "";
+}
+export function rejectCrossOrigin(req: NextRequest): NextResponse | null {
+    if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return null;
+    const origin = req.headers.get("origin");
+    const configured = process.env.APP_BASE_URL;
+    const expected = configured ? new URL(configured).origin : req.nextUrl.origin;
+    if (!origin || origin !== expected || req.headers.get("sec-fetch-site") === "cross-site") {
+        return NextResponse.json({ error: "Cross-origin request rejected." }, { status: 403 });
     }
     return null;
 }

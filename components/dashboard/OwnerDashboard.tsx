@@ -72,7 +72,7 @@ function buildTrend(data:Snapshot,period:ChartPeriod):TrendPoint[]{const today=d
     else {for(let i=1;i>=0;i--){const y=d.getUTCFullYear()-i;add(`${y}-01-01`,`${y}-12-31`,String(y));}}
     return ranges.filter(r=>r.start>=data.dateRange.startDate).map(r=>{const v=summarize(data,r.start,r.end);return {...r,sales:v.sales,booking:v.booking,walk:v.walk};});
 }
-async function request(endpoint:string,body:Record<string,unknown>,signal:AbortSignal){const token=getSavedItem("token");if(!token)throw new Error("Your session has expired. Please sign in again.");const res=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`},body:JSON.stringify(body),signal,cache:"no-store"});const data=record(await res.json());if(!res.ok||data.success===false)throw new Error(String(data.error||`Request failed (HTTP ${res.status}).`));return data;}
+async function request(endpoint:string,body:Record<string,unknown>,signal:AbortSignal){const token=getSavedItem("stocknbook_session_present");if(!token)throw new Error("Your session has expired. Please sign in again.");const res=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`},body:JSON.stringify(body),signal,cache:"no-store"});const data=record(await res.json());if(!res.ok||data.success===false)throw new Error(String(data.error||`Request failed (HTTP ${res.status}).`));return data;}
 
 export default function OwnerDashboard(){
     const router=useRouter();

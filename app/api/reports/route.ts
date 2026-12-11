@@ -1,3 +1,4 @@
+import { sessionAuthorization } from "../_helpers/require-effective-plan-feature";
 import { readFileSync } from "node:fs";
 import { NextRequest, NextResponse } from "next/server";
 import mysql, { type Connection, type PoolConnection } from "mysql2/promise";
@@ -267,7 +268,7 @@ function jsonError(message: string, status: number) {
 }
 
 function getToken(request: NextRequest): TokenPayload {
-    const authHeader = request.headers.get("Authorization") || "";
+    const authHeader = sessionAuthorization(request) || "";
 
     if (!authHeader) {
         throw new Error("Missing Authorization header.");
@@ -283,7 +284,7 @@ function getToken(request: NextRequest): TokenPayload {
     const decoded = jwt.verify(
         token,
         // ===== ENV SECURITY CHANGE: Remove JWT fallback BEGIN =====
-        requiredEnv("JWT_SECRET")
+        requiredEnv("JWT_SECRET"), { algorithms: ["HS256"] }
         // ===== ENV SECURITY CHANGE: Remove JWT fallback END =====
     );
 
@@ -1155,7 +1156,7 @@ export async function GET(request: NextRequest) {
             );
         }
 
-        const authHeader = request.headers.get("Authorization") || "";
+        const authHeader = sessionAuthorization(request) || "";
         const token = getToken(request);
         const storeId = asPositiveInteger(token.store_id ?? token.storeId);
         const role = asText(token.role).toLowerCase() as Role;
@@ -1172,6 +1173,10 @@ export async function GET(request: NextRequest) {
         const scope = asText(searchParams.get("scope")).toLowerCase();
 
         connection = await reportsPool.getConnection();
+        const accountId = Number(role === "owner" ? token.user_id : role === "manager" ? token.manager_id : token.staff_id);
+        const [sessionRows] = await connection.execute("SELECT auth_version, email, status, role, store_id, branch_id FROM users WHERE id = ? LIMIT 1", [accountId]);
+        const account = (sessionRows as any[])[0];
+        if (!account || account.status !== "active" || account.role !== role || Number(account.store_id) !== storeId || !Number.isSafeInteger(token.auth_version) || Number(account.auth_version) !== token.auth_version || String(account.email).toLowerCase() !== String(token.email || "").toLowerCase() || (role !== "owner" && Number(account.branch_id) !== tokenBranchId)) return jsonError("Please sign in again.", 401);
 
         let branchId: number | null = null;
 

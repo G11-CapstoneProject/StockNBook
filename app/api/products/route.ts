@@ -1,3 +1,4 @@
+import { sessionAuthorization, rejectCrossOrigin } from "../_helpers/require-effective-plan-feature";
 import { NextRequest, NextResponse } from "next/server";
 import { handler } from "../../../lambda-products/index.js";
 
@@ -14,10 +15,11 @@ function parseRequestBody(bodyText: string) {
 }
 
 export async function POST(req: NextRequest) {
+    const rejected = rejectCrossOrigin(req); if (rejected) return rejected;
     try {
         const bodyText = await req.text();
         const body = parseRequestBody(bodyText);
-        const authHeader = req.headers.get("authorization");
+        const authHeader = sessionAuthorization(req);
 
         const event = {
             headers: {

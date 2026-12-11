@@ -44,7 +44,7 @@ export default function ManagerPage() {
     const [permissions, setPermissions] = useState<Record<string, boolean>>({});
 
     useEffect(() => {
-        const token = sessionStorage.getItem("token");
+        const token = sessionStorage.getItem("stocknbook_session_present");
         const role = sessionStorage.getItem("role");
 
         if (!token || role !== "manager") {

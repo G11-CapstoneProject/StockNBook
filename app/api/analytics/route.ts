@@ -1,3 +1,4 @@
+import { sessionAuthorization, rejectCrossOrigin } from "../_helpers/require-effective-plan-feature";
 import { NextRequest, NextResponse } from "next/server";
 import { handler } from "../../../lambda-analytics/index.js";
 import { requireEffectivePlanFeature } from "../_helpers/require-effective-plan-feature";
@@ -78,9 +79,10 @@ async function callLocalAnalyticsLambda(
 }
 
 export async function POST(request: NextRequest) {
+    const rejected = rejectCrossOrigin(request); if (rejected) return rejected;
     try {
         const authHeader =
-            request.headers.get("authorization") || "";
+            sessionAuthorization(request) || "";
 
         if (!/^Bearer\s+\S+/i.test(authHeader)) {
             return NextResponse.json(

@@ -8,6 +8,8 @@ import { useParams, useSearchParams, useRouter } from "next/navigation";
 import {
     CalendarDays,
     Clock3,
+    Mail,
+    ShieldCheck,
     Package2,
     Check,
     Sparkles,
@@ -440,11 +442,248 @@ type SearchMode = "ref" | "phone";
 
 const POLL_INTERVAL = 30_000; // 30 seconds
 
-function StatusDrawer({ onClose, storeId }: { onClose: () => void; storeId: number }) {
+// Booking grants are kept in memory, never in URLs or persistent browser storage.
+type BookingGrant = { bookingToken: string; bookingReference?: string };
+
+// Keep the existing booking API contract and OTP dialog design.
+function useBookingVerification() {
+    const [dialog, setDialog] = useState<{ payload: Record<string, unknown>; challenge: string } | null>(null);
+    const [otp, setOtp] = useState("");
+    const [busy, setBusy] = useState(false);
+    const [sending, setSending] = useState(false);
+    const [verified, setVerified] = useState(false);
+    const [error, setError] = useState("");
+    const [timer, setTimer] = useState(0);
+    const [resendTimer, setResendTimer] = useState(0);
+    const pending = useRef<{ resolve: (grant: BookingGrant) => void; reject: (error: Error) => void } | null>(null);
+    const inFlight = useRef(false);
+    const deadline = useRef(0);
+    const resendAt = useRef(0);
+    const call = async (body: Record<string, unknown>) => {
+        const res = await fetch('/api/bookings', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+        const data = await res.json();
+        if (!res.ok || data.error) throw Object.assign(new Error(data.error || 'Verification failed.'), {code:data.details?.code || data.code, retry_after_seconds:data.details?.retry_after_seconds || data.retry_after_seconds});
+        return data;
+    };
+    useEffect(() => () => { pending.current?.reject(new Error('Verification cancelled.')); pending.current = null; }, []);
+    useEffect(() => {
+        if (!dialog) return;
+        const tick = () => {
+            setTimer(Math.max(0, Math.ceil((deadline.current-Date.now())/1000)));
+            setResendTimer(Math.max(0, Math.ceil((resendAt.current-Date.now())/1000)));
+        };
+        tick(); const id = window.setInterval(tick, 250);
+        return () => window.clearInterval(id);
+    }, [dialog]);
+    async function send(payload: Record<string, unknown>) {
+        if (inFlight.current) return;
+        inFlight.current = true; setSending(true); setBusy(true); setError(""); setOtp("");
+        try {
+            const data = await call({action:'request_booking_otp', ...payload});
+            if (!pending.current) return;
+            if (!data.challenge) throw new Error('Unable to request verification.');
+            const expires = Number(data.expires_in || 180);
+            const resend = Number(data.resend_in || 60);
+            deadline.current = Date.now()+expires*1000; resendAt.current = Date.now()+resend*1000;
+            setTimer(expires); setResendTimer(resend); setDialog({payload, challenge:data.challenge});
+        } catch (e) {
+            if (pending.current) {
+                const failure = e instanceof Error ? e : new Error('Unable to request verification.');
+                if (!dialog && payload.purpose === 'customer_booking_access') {
+                    const current = pending.current; pending.current = null;
+                    setDialog(null); current.reject(failure);
+                } else {
+                    const retry = Number((failure as Error & {retry_after_seconds?:number}).retry_after_seconds || 0);
+                    if (retry > 0) { resendAt.current = Date.now()+retry*1000; setResendTimer(retry); }
+                    setError(failure.message);
+                }
+            }
+        }
+        finally { inFlight.current = false; setBusy(false); setSending(false); }
+    }
+    function requestBookingGrant(payload: Record<string, unknown>): Promise<BookingGrant> {
+        if (pending.current) return Promise.reject(new Error('Verification already in progress.'));
+        return new Promise((resolve,reject) => {
+            deadline.current = 0; resendAt.current = 0; setVerified(false);
+            pending.current = {resolve,reject};
+            // Booking access lookups must succeed on the backend before opening the OTP dialog.
+            if (!(payload.purpose === 'customer_booking_access')) {
+                setDialog({payload,challenge:""});
+            }
+            setTimer(0); setResendTimer(0); void send(payload);
+        });
+    }
+    async function verify() {
+        if (!dialog?.challenge || !/^\d{6}$/.test(otp) || timer <= 0 || inFlight.current) return;
+        inFlight.current = true; setBusy(true); setError("");
+        try {
+            const grant = await call({action:'verify_booking_otp',challenge:dialog.challenge,code:otp});
+            if (!grant.bookingToken) throw new Error('Verification failed.');
+            setVerified(true);
+            await new Promise<void>(resolve => window.setTimeout(resolve, 1800));
+            const current = pending.current; pending.current = null; setDialog(null); setOtp(""); setVerified(false); current?.resolve(grant);
+        } catch(e) {
+            const code = (e as {code?:string})?.code;
+            if (code === 'OTP_ATTEMPTS_EXHAUSTED' || code === 'OTP_INVALID') { deadline.current = 0; setTimer(0); }
+            setError(e instanceof Error ? e.message : 'Verification failed.'); setOtp("");
+        }
+        finally { inFlight.current = false; setBusy(false); }
+    }
+    function close() {
+        if (inFlight.current) return;
+        const current = pending.current; pending.current = null; setDialog(null); setOtp(""); current?.reject(new Error('Verification cancelled.'));
+    }
+    const modal = dialog && typeof document !== 'undefined' ? createPortal(
+        <BookingOtpDialog email={String(dialog.payload.email || "")} otp={otp} setOtp={value => { setOtp(value); setError(""); }} timer={timer}
+                          resendTimer={resendTimer} blocked={!dialog.challenge} recovery={dialog.payload.purpose !== 'customer_booking_create'}
+                          loading={busy} sending={sending} verified={verified} error={error} onVerify={verify} onResend={() => { if (resendTimer === 0) void send(dialog.payload); }} onClose={close} />,
+        document.body) : null;
+    return {requestBookingGrant, modal};
+}
+
+
+function BookingOtpDialog({
+                              email, otp, setOtp, timer, resendTimer, blocked, recovery, loading, sending, verified, error, onVerify, onResend, onClose,
+                          }: {
+    email: string;
+    otp: string;
+    setOtp: (value: string) => void;
+    timer: number;
+    resendTimer: number;
+    blocked: boolean;
+    recovery: boolean;
+    loading: boolean;
+    sending: boolean;
+    verified: boolean;
+    error: string;
+    onVerify: () => void;
+    onResend: () => void;
+    onClose: () => void;
+}) {
+    const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
+    const attemptedOtp = useRef("");
+    const isExpired = timer <= 0 || blocked;
+    const otpDigits = Array.from({ length: 6 }, (_, index) => otp[index] || "");
+    const formattedTimer = `${String(Math.floor(resendTimer / 60)).padStart(2, "0")}:${String(resendTimer % 60).padStart(2, "0")}`;
+
+    useEffect(() => {
+        if (isExpired || loading || verified) return;
+        const focus = window.setTimeout(() => inputRefs.current[0]?.focus(), 40);
+        return () => window.clearTimeout(focus);
+    }, [isExpired, loading, verified]);
+
+    useEffect(() => {
+        if (error && !loading && !verified && !isExpired) inputRefs.current[0]?.focus();
+    }, [error, loading, verified, isExpired]);
+
+    useEffect(() => {
+        if (!/^\d{6}$/.test(otp)) {
+            attemptedOtp.current = "";
+            return;
+        }
+        if (isExpired || loading || verified || attemptedOtp.current === otp) return;
+        attemptedOtp.current = otp;
+        onVerify();
+    }, [otp, isExpired, loading, verified, onVerify]);
+
+    const updateDigit = (index: number, value: string) => {
+        if (isExpired || loading || verified) return;
+        const digit = value.replace(/\D/g, "").slice(-1);
+        const next = otp.padEnd(6, " ").split("");
+        next[index] = digit || " ";
+        setOtp(next.join("").replace(/ /g, "").slice(0, 6));
+        if (digit && index < 5) inputRefs.current[index + 1]?.focus();
+    };
+
+    const handleKeyDown = (index: number, event: React.KeyboardEvent<HTMLInputElement>) => {
+        if (event.key === "Backspace") {
+            if (otpDigits[index]) {
+                updateDigit(index, "");
+            } else if (index > 0) {
+                inputRefs.current[index - 1]?.focus();
+                updateDigit(index - 1, "");
+            }
+            event.preventDefault();
+        }
+        if (event.key === "ArrowLeft" && index > 0) inputRefs.current[index - 1]?.focus();
+        if (event.key === "ArrowRight" && index < 5) inputRefs.current[index + 1]?.focus();
+    };
+
+    const handlePaste = (event: React.ClipboardEvent<HTMLInputElement>) => {
+        if (isExpired || loading || verified) return;
+        event.preventDefault();
+        const pasted = event.clipboardData.getData("text").replace(/\D/g, "").slice(0, 6);
+        if (pasted) {
+            setOtp(pasted);
+            inputRefs.current[Math.min(pasted.length, 6) - 1]?.focus();
+        }
+    };
+
+    return (
+        <div role="dialog" aria-modal="true" aria-labelledby="booking-otp-title" className="fixed inset-0 z-[300] flex items-start justify-center overflow-y-auto bg-[#160C27]/65 px-3 py-3 backdrop-blur-md sm:px-4 sm:py-6">
+            <div className="snb-auth-otp-enter relative my-auto w-full max-w-[430px] overflow-hidden rounded-[28px] border border-white/70 bg-white px-6 pb-7 pt-8 text-center shadow-[0_28px_80px_rgba(22,12,39,0.32)] sm:px-9">
+                <button type="button" onClick={onClose} disabled={loading || verified} aria-label="Close OTP verification" className="absolute right-4 top-4 rounded-full p-2 text-[#7A6E88] transition hover:bg-[#F3EFF8] hover:text-[#2D1B4E] disabled:opacity-50"><X className="h-5 w-5" /></button>
+                <div className="relative mx-auto flex h-[86px] w-[86px] items-center justify-center">
+                    <div className="absolute inset-0 rounded-full bg-[#EEE5FF]" /><div className="absolute inset-[11px] rounded-full bg-[#DCCBFF]" />
+                    <div className="relative flex h-14 w-14 items-center justify-center rounded-full bg-[#2D1B4E] text-white shadow-lg">{verified ? <Check className="snb-otp-success-icon h-8 w-8 text-[#F1C85C]" /> : <Mail className="h-7 w-7" />}</div>
+                    <Sparkles className="absolute -right-1 top-1 h-4 w-4 text-[#C9951A]" /><Sparkles className="absolute -left-1 bottom-3 h-3.5 w-3.5 text-[#C9951A]" />
+                </div>
+                <h2 id="booking-otp-title" className="mt-4 font-serif text-[32px] font-semibold leading-tight text-[#2D1B4E]">{verified ? "Verified Successfully" : "Verify your email"}</h2>
+                <p className="mt-2 text-sm leading-6 text-[#7A6E88]">{verified ? "Your email has been verified." : sending ? "Requesting your verification code..." : recovery ? "If your details match, enter the code sent to your booking email. If you cannot access it, contact the branch." : blocked ? "Request a verification code for the email address below." : "Enter the 6-digit code sent to"}</p>
+                {!verified && !recovery && <p className="mt-0.5 break-all text-sm font-bold text-[#2D1B4E]">{email}</p>}
+                <div className="mt-6 flex justify-center gap-2 sm:gap-3">
+                    {otpDigits.map((digit, index) => (
+                        <div key={index} className="relative">
+                            <input
+                                ref={(element) => { inputRefs.current[index] = element; }}
+                                value={digit} type="text" inputMode="numeric" pattern="[0-9]*"
+                                autoComplete={index === 0 ? "one-time-code" : "off"} maxLength={1}
+                                disabled={isExpired || loading || verified} aria-label={`OTP digit ${index + 1}`}
+                                style={verified ? { animationDelay: `${index * 65}ms` } : undefined}
+                                onChange={(event) => updateDigit(index, event.target.value)}
+                                onKeyDown={(event) => handleKeyDown(index, event)}
+                                onPaste={handlePaste} onFocus={(event) => event.target.select()}
+                                className={`snb-otp-digit h-14 w-10 rounded-xl border bg-white text-center text-2xl font-bold text-[#2D1B4E] outline-none transition-all duration-200 sm:w-11 ${verified ? "snb-otp-confirmed border-[#46A36A] bg-[#F0FBF4]" : digit ? "snb-otp-filled border-[#C9951A] bg-[#FFFBF2]" : "border-[#DED3EE]"} focus:border-[#6F45B8] focus:ring-4 focus:ring-[#6F45B8]/15 disabled:opacity-80`}
+                            />
+                            {index < 5 && <span aria-hidden="true" className={`pointer-events-none absolute -right-2 top-1/2 z-10 h-0.5 w-2 -translate-y-1/2 transition-colors duration-200 ${digit ? "bg-[#C9951A]" : "bg-[#E8DFEF]"}`} />}
+                        </div>
+                    ))}
+                </div>
+                {error && <p role="alert" className="mt-3 text-center text-sm font-medium text-red-600">{error}</p>}
+                {verified ? (
+                    <div role="status" aria-live="polite" className="snb-otp-confirmed-label mt-5 flex items-center justify-center gap-2 font-semibold text-[#318653]"><Check className="h-6 w-6" /> Verified and secure</div>
+                ) : sending ? null : (
+                    <div role="status" aria-live="polite" className={`mx-auto mt-5 inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold tabular-nums ${isExpired ? "bg-red-50 text-red-600" : "bg-[#F1E9FF] text-[#6F45B8]"}`}><Clock3 className="h-4 w-4" />{resendTimer > 0 ? `Resend available in ${formattedTimer}` : "Resend available"}</div>
+                )}
+                {!verified && !sending && !blocked && timer > 0 && <p className="mt-2 text-xs text-[#7A6E88]">Code expires in {String(Math.floor(timer / 60)).padStart(2, "0")}:{String(timer % 60).padStart(2, "0")}</p>}
+
+                {loading && !verified && <p role="status" className="mt-3 text-sm font-medium text-[#6F45B8]">{sending ? "Sending your code..." : "Checking your code..."}</p>}
+                {isExpired && !loading && !verified && !error && <p className="mt-3 text-center text-xs text-red-600">This code is no longer usable. Request another when available.</p>}
+                <div className="mt-6 flex items-center gap-3"><div className="h-px flex-1 bg-[#EBE4F0]" /><span className="text-xs text-[#7A6E88]">Didn&apos;t receive the code?</span><div className="h-px flex-1 bg-[#EBE4F0]" /></div>
+                <button type="button" disabled={loading || verified || resendTimer > 0} onClick={onResend} aria-label="Resend verification code" className="mx-auto mt-3 inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-bold text-[#6F35C5] transition hover:bg-[#F5EFFF] disabled:cursor-not-allowed disabled:text-[#B9AFCA] disabled:hover:bg-transparent"><RefreshCw className={loading && !verified ? "h-4 w-4 animate-spin" : "h-4 w-4"} />Resend</button>
+                <div className="mt-5 flex items-center justify-center gap-2 rounded-xl bg-[#FAF8FC] px-4 py-3 text-xs text-[#7A6E88]"><ShieldCheck className="h-4 w-4 shrink-0 text-[#6F45B8]" /><span>For your security, never share this code with anyone.</span></div>
+                <style jsx>{`
+                    .snb-auth-otp-enter { animation: snbBookingOtpIn .35s ease-out both; }
+                    @keyframes snbBookingOtpIn { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+                    .snb-otp-filled { box-shadow: 0 0 0 2px rgba(201,149,26,.12), 0 0 12px rgba(201,149,26,.14); animation: snbOtpPop .22s ease-out; }
+                    .snb-otp-confirmed { box-shadow: 0 0 15px rgba(70,163,106,.26); animation: snbOtpPop .65s ease-out both; }
+                    .snb-otp-confirmed-label { animation: snbOtpPop .8s ease-out .2s both; }
+                    .snb-otp-success-icon { animation: snbOtpPop .8s cubic-bezier(.2,.8,.2,1) both; }
+                    @keyframes snbOtpPop { from { transform: scale(.9); opacity: .55; } to { transform: scale(1); opacity: 1; } }
+                    @media (prefers-reduced-motion: reduce) { .snb-auth-otp-enter, .snb-otp-filled, .snb-otp-confirmed, .snb-otp-confirmed-label, .snb-otp-success-icon { animation: none; } }
+                `}</style>
+            </div>
+        </div>
+    );
+}
+
+function StatusDrawer({ onClose, storeId, branchId }: { onClose: () => void; storeId: number; branchId: number | null }) {
     const router = useRouter();
     const searchParams = useSearchParams();
 
+    const {requestBookingGrant, modal: bookingVerificationModal} = useBookingVerification();
     const [mode, setMode] = useState<SearchMode>("ref");
+    const grantRef = useRef("");
     const [refInput, setRefInput] = useState(() => searchParams.get("ref") || "");
     const [phoneInput, setPhoneInput] = useState(() => searchParams.get("phone") || "");
     const [dateInput, setDateInput] = useState(() => searchParams.get("edate") || "");
@@ -487,7 +726,7 @@ function StatusDrawer({ onClose, storeId }: { onClose: () => void; storeId: numb
         setStatementLoading(true);
         try{
             const res=await fetch('/api/bookings',{method:'POST',headers:{'Content-Type':'application/json'},
-                body:JSON.stringify({action:'get_public_booking_statement',bookingReference:ref,phone})});
+                body:JSON.stringify({action:'get_public_booking_statement',bookingReference:ref,phone,storeId,bookingToken:grantRef.current})});
             const json=await res.json();
             if(!res.ok||json.error||!json.statement?.booking||json.statement.booking.reference!==ref)
                 throw new Error(json.error||'Statement unavailable.');
@@ -540,6 +779,7 @@ function StatusDrawer({ onClose, storeId }: { onClose: () => void; storeId: numb
     }
 
     function reset() {
+        grantRef.current="";
         setRefInput(""); setPhoneInput(""); setDateInput("");
         setBooking(null); setPhoneBookings([]); setSelectedBooking(null);
         clearStatement();setStatementPhone('');
@@ -559,11 +799,11 @@ function StatusDrawer({ onClose, storeId }: { onClose: () => void; storeId: numb
             const res = await fetch("/api/bookings", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ action: "get_booking_by_reference", bookingReference: ref }),
+                body: JSON.stringify({ action: "get_booking_by_reference", bookingReference: ref, storeId, bookingToken: grantRef.current }),
             });
             const data = await res.json();
             if (!res.ok || data.error) {
-                if (!silent) setError("Booking not found. Check your reference number.");
+                setBooking(null); setSelectedBooking(null); clearStatement(); setError("Verification required or expired. Please search again.");
                 return;
             }
             setBooking(data.booking);
@@ -575,7 +815,7 @@ function StatusDrawer({ onClose, storeId }: { onClose: () => void; storeId: numb
             if (!silent) setLoading(false);
             else setPolling(false);
         }
-    }, [clearStatement]);
+    }, [clearStatement, storeId]);
 
     // On mount — if ref in URL, auto-search and open drawer
     useEffect(() => {
@@ -583,7 +823,7 @@ function StatusDrawer({ onClose, storeId }: { onClose: () => void; storeId: numb
         if (ref) {
             setMode("ref");
             setRefInput(ref);
-            fetchByRef(ref);
+            // A reference in the URL is not authorization.
         }
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -597,47 +837,22 @@ function StatusDrawer({ onClose, storeId }: { onClose: () => void; storeId: numb
     }, [booking?.bookingReference, fetchByRef]);
 
     async function handleSearch() {
-        clearStatement();
-        setError("");
-        setBooking(null);
-        setPhoneBookings([]);
-        setSelectedBooking(null);
-
-        if (mode === "ref") {
-            const val = refInput.trim().toUpperCase();
-            if (!val) { setError("Please enter your booking reference number."); return; }
-            saveRefToUrl(val);
-            await fetchByRef(val);
-        } else {
-            const phone = phoneInput.trim();
-            const date = dateInput.trim();
-            if (!phone || !date) { setError("Please enter both your phone number and event date."); return; }
-            setLoading(true);
-            try {
-                const res = await fetch("/api/bookings", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ action: "get_bookings_by_phone", phone, storeId }),
-                });
-                const data = await res.json();
-                if (!res.ok || data.error) throw new Error(data.error || "Unable to search bookings.");
-                const all: Booking[] = data.bookings || [];
-                const matched = all.filter((b) => b.date?.slice(0, 10) === date);
-                if (matched.length === 0) { setError("No booking found matching that phone number and event date."); return; }
-                if (matched.length === 1) {
-                    setSelectedBooking(matched[0]);
-                    // Switch to ref polling for the found booking
-                    if (matched[0].bookingReference) saveRefToUrl(matched[0].bookingReference);
-                } else {
-                    setPhoneBookings(matched);
-                }
-                setLastUpdated(new Date());
-            } catch {
-                setError("Something went wrong. Please try again.");
-            } finally {
-                setLoading(false);
-            }
+        if (loading) return;
+        if (mode === "ref" ? !refInput.trim() : !phoneInput.trim() || !dateInput) {
+            setError("Enter your booking details."); return;
         }
+        clearStatement(); setError(""); setBooking(null); setPhoneBookings([]); setSelectedBooking(null);
+        grantRef.current = "";
+        setLoading(true);
+        try {
+            const grant = await requestBookingGrant({purpose:'customer_booking_access',storeId,branchId,
+                ...(mode==='ref'?{bookingReference:refInput.trim()}:{phone:phoneInput.trim(),date:dateInput.trim()})});
+            if(!grant.bookingReference) throw new Error('Verification failed.');
+            grantRef.current=grant.bookingToken;
+            saveRefToUrl(grant.bookingReference);
+            await fetchByRef(grant.bookingReference);
+        } catch(e) {setError(e instanceof Error?e.message:'Verification failed.');}
+        finally {setLoading(false);}
     }
 
     // When user picks a booking from multiple results, start polling it
@@ -653,11 +868,12 @@ function StatusDrawer({ onClose, storeId }: { onClose: () => void; storeId: numb
 
         setCancelLoading(true);
         try {
+            const grant=await requestBookingGrant({purpose:"customer_booking_cancel",storeId,branchId,bookingReference:displayBooking.bookingReference,bookingToken:grantRef.current});
             const res = await fetch("/api/bookings", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                    action: "cancel_booking",
+                    action: "cancel_booking", storeId, cancelToken:grant.bookingToken,
                     bookingReference: displayBooking.bookingReference,
                 }),
             });
@@ -753,6 +969,7 @@ function StatusDrawer({ onClose, storeId }: { onClose: () => void; storeId: numb
                     </button>
                 </div>
 
+                {bookingVerificationModal}
                 {mode === "ref" && (
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
                         <Search size={17} className="hidden shrink-0 text-[#4E2C66] sm:block" />
@@ -764,7 +981,7 @@ function StatusDrawer({ onClose, storeId }: { onClose: () => void; storeId: numb
                                 setBooking(null);
                             }}
                             onKeyDown={(e) => e.key === "Enter" && handleSearch()}
-                            placeholder="e.g. YUKA-2026-532001"
+                            placeholder="Enter your booking reference number"
                             className="h-[42px] flex-1 rounded-xl border border-[#D8CBE7] bg-white px-3.5 text-sm font-mono tracking-widest text-[#1A1220] outline-none placeholder:font-sans placeholder:tracking-normal placeholder:text-[#9B8AAA] transition focus:border-[#2B174C] focus:ring-4 focus:ring-[#2B174C]/10"
                         />
                         <button
@@ -772,7 +989,7 @@ function StatusDrawer({ onClose, storeId }: { onClose: () => void; storeId: numb
                             disabled={loading}
                             className="inline-flex h-[42px] items-center justify-center rounded-xl bg-[#2B174C] px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1B0D31] disabled:opacity-60"
                         >
-                            {loading ? "Searching…" : "Search"}
+                            {loading ? "Verifying…" : "Verify"}
                         </button>
                     </div>
                 )}
@@ -811,11 +1028,11 @@ function StatusDrawer({ onClose, storeId }: { onClose: () => void; storeId: numb
                                 disabled={loading}
                                 className="inline-flex h-[42px] items-center justify-center rounded-xl bg-[#2B174C] px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1B0D31] disabled:opacity-60"
                             >
-                                {loading ? "Searching…" : "Search"}
+                                {loading ? "Verifying…" : "Verify"}
                             </button>
                         </div>
                         <p className="text-xs text-[#7A6A84]">
-                            Both your phone number and event date must match your booking.
+                            Your phone number and event date must match your booking.
                         </p>
                     </div>
                 )}
@@ -1191,6 +1408,7 @@ function resolveBookingBranch(
 }
 
 export default function CustomerBookingPage() {
+    const {requestBookingGrant, modal: bookingVerificationModal} = useBookingVerification();
     const params = useParams();
     const searchParams = useSearchParams();
     const slug = params?.slug as string;
@@ -1274,6 +1492,9 @@ export default function CustomerBookingPage() {
     const [showSuccess, setShowSuccess] = useState(false);
     const [bookingReference, setBookingReference] = useState("");
     const [submitting, setSubmitting] = useState(false);
+    const [verifyingEmail, setVerifyingEmail] = useState(false);
+    const [emailGrant, setEmailGrant] = useState<{key: string; reference: string; token: string; expiresAt: number} | null>(null);
+    const checkoutBusy = useRef(false);
     const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
     // Package identity and checkout branch must never be inferred from catalog order.
     const selectedPackageData = useMemo(() =>
@@ -1287,6 +1508,14 @@ export default function CustomerBookingPage() {
         ? Number(selectedPackageData.branch_id ?? selectedPackageData.branchId ?? 0) || null : null;
     // Every public booking link is tied to a specific branch. Package selection never changes it.
     const customBranchId = urlBranchId;
+    const emailVerificationKey = JSON.stringify([store?.id, customBranchId, email.trim().toLowerCase()]);
+    const emailVerified = !!emailGrant && emailGrant.key === emailVerificationKey && emailGrant.expiresAt > Date.now();
+    useEffect(() => { setEmailGrant(null); }, [emailVerificationKey]);
+    useEffect(() => {
+        if (!emailGrant) return;
+        const timeout = window.setTimeout(() => setEmailGrant(null), Math.max(0, emailGrant.expiresAt - Date.now()));
+        return () => window.clearTimeout(timeout);
+    }, [emailGrant]);
     // Consumable stock is date-specific: expire-at-event batches cannot fulfill a request.
     const consumableAvailabilityDate = date || "";
     const liveConsumablesByKey = useMemo(() => new Map(inventoryItems.map(item => [item.key,item])),[inventoryItems]);
@@ -1547,7 +1776,7 @@ export default function CustomerBookingPage() {
         if (!phone.trim()) errors.phone = "Phone number is required.";
         else if (!/^09\d{9}$/.test(phone.trim())) errors.phone = "Enter a valid PH number (09XXXXXXXXX).";
 
-        if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) errors.email = "Enter a valid email address.";
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) errors.email = "Enter a valid email address.";
 
         if (!date) errors.date = "Event date is required.";
         else {
@@ -1983,6 +2212,7 @@ export default function CustomerBookingPage() {
     }
 
     function resetForm() {
+        setEmailGrant(null);
         setBookingStep(1);
         setShowOptionalNotes(false);
         setBookingType("package");
@@ -2026,7 +2256,37 @@ export default function CustomerBookingPage() {
         formRef.current?.scrollIntoView({ behavior: "smooth" });
     }
 
+    async function verifyCheckoutEmail() {
+        if (checkoutBusy.current || !store) return;
+        const address = email.trim().toLowerCase();
+        if (address.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
+            setFieldErrors(prev => ({...prev, email: "Enter a valid email address."}));
+            return;
+        }
+        if (!customBranchId || !branches.some(b => b.id === customBranchId)) {
+            setFieldErrors(prev => ({...prev, email: "Please use a valid booking branch link."}));
+            return;
+        }
+        checkoutBusy.current = true;
+        setVerifyingEmail(true);
+        setEmailGrant(null);
+        clearError("email");
+        const reference = generateBookingReference();
+        try {
+            const grant = await requestBookingGrant({purpose: "customer_booking_create", storeId: store.id,
+                branchId: customBranchId, bookingReference: reference, email: address});
+            // Backend grants expire after 15 minutes; leave a small safety margin.
+            setEmailGrant({key: emailVerificationKey, reference, token: grant.bookingToken, expiresAt: Date.now() + 14 * 60 * 1000});
+        } catch (err) {
+            setFieldErrors(prev => ({...prev, email: err instanceof Error ? err.message : "Email verification failed."}));
+        } finally {
+            checkoutBusy.current = false;
+            setVerifyingEmail(false);
+        }
+    }
+
     async function handleSubmit() {
+        if (checkoutBusy.current) return;
         if (!store) { alert("Store not found."); return; }
 
         const errors = validateForm();
@@ -2039,7 +2299,11 @@ export default function CustomerBookingPage() {
             return;
         }
 
-        const reference = generateBookingReference();
+        if (!emailGrant || !emailVerified) {
+            setFieldErrors(prev => ({...prev, email: "Verify your email before submitting the booking."}));
+            return;
+        }
+        const reference = emailGrant.reference;
 
         // assign branchId correctly for both package and custom bookings
         const selectedBranchId = customBranchId;
@@ -2069,6 +2333,7 @@ export default function CustomerBookingPage() {
         };
 
         try {
+            checkoutBusy.current = true;
             setSubmitting(true);
             if (bookingType === 'custom' && selectedCustomItems.length) {
                 // Polling helps presentation; the final read catches changes made
@@ -2135,11 +2400,16 @@ export default function CustomerBookingPage() {
                     return;
                 }
             }
+            if (emailGrant.expiresAt <= Date.now()) {
+                setEmailGrant(null);
+                setFieldErrors(prev => ({...prev, email: "Email verification expired. Please verify again."}));
+                return;
+            }
             const response = await fetch("/api/bookings", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                    action: "create_booking",
+                    action: "create_booking", bookingToken:emailGrant.token,
                     storeId: store.id,
                     branchId: selectedBranchId,
                     ...newBooking,
@@ -2165,9 +2435,17 @@ export default function CustomerBookingPage() {
                 }),
             });
             const text = await response.text();
-            if (!response.ok) { alert(`Submit failed: ${text}`); return; }
+            if (!response.ok) {
+                if (response.status === 403) {
+                    setEmailGrant(null);
+                    setFieldErrors(prev => ({...prev, email: "Email verification expired or is no longer valid. Please verify again."}));
+                }
+                alert(`Submit failed: ${text}`); return;
+            }
 
-            setBookingReference(reference);
+            const saved = JSON.parse(text);
+            if (!saved.bookingReference) throw new Error("Missing booking confirmation.");
+            setBookingReference(saved.bookingReference);
             setShowSuccess(true);
             sessionStorage.setItem("booker_phone", phone.trim());
             resetForm();
@@ -2176,6 +2454,7 @@ export default function CustomerBookingPage() {
             console.warn("Booking submit error:", err);
             alert("Failed to submit booking. Please try again.");
         } finally {
+            checkoutBusy.current = false;
             setSubmitting(false);
         }
     }
@@ -2387,6 +2666,7 @@ export default function CustomerBookingPage() {
 
     return (
         <div className="min-h-screen bg-[#FDFAF4] font-sans text-[#1A1220]">
+            {bookingVerificationModal}
 
             {/* ── Public booking header ── */}
             <header className="sticky top-0 z-50 border-b border-[#E9E0EF] bg-[#FFFDF8]/95 backdrop-blur">
@@ -2422,6 +2702,7 @@ export default function CustomerBookingPage() {
                     <div className="mb-3">
                         <StatusDrawer
                             storeId={store.id}
+                            branchId={urlBranchId}
                             onClose={() => setShowStatusDrawer(false)}
                         />
                     </div>
@@ -3133,12 +3414,20 @@ export default function CustomerBookingPage() {
                                             error={fieldErrors.phone}
                                         />
                                         <Input
-                                            label="Email Address"
+                                            label="Email Address *"
                                             value={email}
-                                            onChange={(v) => { setEmail(v); clearError("email"); }}
-                                            placeholder="Optional"
+                                            onChange={(v) => { setEmail(v); setEmailGrant(null); clearError("email"); }}
+                                            disabled={verifyingEmail || submitting}
+
                                             error={fieldErrors.email}
                                         />
+                                        <div className="sm:col-start-2 -mt-2">
+                                            {emailVerified ? <p role="status" className="flex items-center gap-2 text-sm font-semibold text-[#318653]"><Check className="h-4 w-4" /> Email verified</p> :
+                                                <button type="button" onClick={verifyCheckoutEmail} disabled={verifyingEmail || submitting || !email.trim()} className="rounded-xl border border-[#D8CBE7] px-4 py-2 text-sm font-semibold text-[#2B174C] hover:bg-[#F7F1FF] disabled:opacity-50">
+                                                    {verifyingEmail ? "Verifying email…" : "Verify email"}
+                                                </button>}
+                                            <p className="mt-2 text-xs text-[#75657E]">Verify your email before submitting your booking request.</p>
+                                        </div>
 
                                     </div>
                                 </section>
@@ -3181,7 +3470,7 @@ export default function CustomerBookingPage() {
                                             {bookingType === "package" && selectedPackageData && <p className="mt-2 text-xs text-[#75657E]">Configured package down payment: {peso(Number(selectedPackageData.down_payment_amount || 0))}. Payment is requested only after approval.</p>}
                                         </div>
                                     </div>
-                                    <button type="button" onClick={handleSubmit} disabled={submitting}
+                                    <button type="button" onClick={handleSubmit} disabled={submitting || verifyingEmail || !emailVerified}
                                             className="h-12 w-full rounded-xl bg-[#2B174C] px-5 font-semibold text-white hover:bg-[#45246F] disabled:opacity-60">
                                         {submitting ? "Submitting request…" : "Submit booking request"}
                                     </button>
@@ -3189,7 +3478,7 @@ export default function CustomerBookingPage() {
                                 </section>
                             </div>}
                             <div className="mt-7 flex items-center justify-between gap-3 border-t border-[#EEE8F3] pt-5">
-                                <button type="button" disabled={bookingStep === 1}
+                                <button type="button" disabled={bookingStep === 1 || submitting || verifyingEmail}
                                         onClick={() => { setFieldErrors({}); setBookingStep(previous => Math.max(1, previous-1) as 1 | 2 | 3 | 4); formRef.current?.scrollIntoView({ behavior: "smooth" }); }}
                                         className="rounded-xl border border-[#D8CBE7] px-5 py-2.5 text-sm font-semibold text-[#2B174C] disabled:invisible hover:bg-[#F7F1FF]">Back</button>
                                 {bookingStep < 4 && <button type="button" onClick={advanceBookingStep}
@@ -3456,18 +3745,21 @@ function Input({
                    onChange,
                    placeholder,
                    error,
+                   disabled,
                }: {
     label: string;
     value: string;
     onChange: (value: string) => void;
     placeholder?: string;
     error?: string;
+    disabled?: boolean;
 }) {
     return (
         <div>
             <label className="mb-3 block text-sm font-semibold text-[#1A1220]">
                 {label}
                 <input
+                    disabled={disabled}
                     aria-invalid={!!error}
                     value={value}
                     onChange={(event) => onChange(event.target.value)}

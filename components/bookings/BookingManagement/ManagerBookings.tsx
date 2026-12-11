@@ -737,7 +737,7 @@ async function downloadManagerBookingsPdf(bookings: Booking[], context: ManagerB
 
 async function fetchBookingExportData(action: string, booking: Booking, context: ManagerBookingExportContext): Promise<Record<string, unknown>> {
     assertBookingBranch(booking, context);
-    const token = sessionStorage.getItem("token");
+    const token = sessionStorage.getItem("stocknbook_session_present");
     if (!token) throw new Error("Please log in before downloading a booking PDF.");
     const response = await fetch("/api/bookings", {
         method: "POST",
@@ -903,7 +903,7 @@ export default function ManagerBookings() {
     const [closureImpact, setClosureImpact] = useState<BookingClosureImpact | null>(null);
 
     function getToken() {
-        return sessionStorage.getItem("token");
+        return sessionStorage.getItem("stocknbook_session_present");
     }
 
     function getBranchId() {
@@ -1759,7 +1759,7 @@ function ApproveBookingModal({booking, busy, error, onClose, onApprove}: {
         let cancelled = false;
         void (async () => {
             try {
-                const token = sessionStorage.getItem("token");
+                const token = sessionStorage.getItem("stocknbook_session_present");
                 if (!token) throw new Error("Login required.");
                 const response = await fetch("/api/bookings", {
                     method: "POST",
@@ -1884,7 +1884,7 @@ function RecordPaymentModal({booking, busy, error, onClose, onSave}: {
         setDepositError("");
         void (async () => {
             try {
-                const token = sessionStorage.getItem("token");
+                const token = sessionStorage.getItem("stocknbook_session_present");
                 if (!token) throw new Error("Sign in again to view payment details.");
                 const response = await fetch("/api/bookings", {
                     method: "POST",

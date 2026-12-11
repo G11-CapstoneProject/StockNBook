@@ -119,7 +119,7 @@ function ManagerSalesView({ pos }: { pos: UsePOSReturn }) {
         setVoiding(true);
         setVoidError(null);
         try {
-            const token = sessionStorage.getItem("token");
+            const token = sessionStorage.getItem("stocknbook_session_present");
             if (!token) throw new Error("Please log in again.");
             const response = await fetch("/api/pos", {
                 method: "POST",
@@ -221,7 +221,7 @@ function ManagerSalesView({ pos }: { pos: UsePOSReturn }) {
         setLoadingDetail(key);
         setDetailErrors(previous => { const updated = { ...previous }; delete updated[key]; return updated; });
         try {
-            const token = sessionStorage.getItem("token");
+            const token = sessionStorage.getItem("stocknbook_session_present");
             if (!token) throw new Error("Please log in again to view transaction details.");
             const response = await fetch("/api/pos", {
                 method: "POST",
@@ -274,7 +274,7 @@ function ManagerSalesView({ pos }: { pos: UsePOSReturn }) {
         const source = pos.managerSalesSource;
         const payment = pos.managerPaymentFilter;
         try {
-            const token = sessionStorage.getItem("token");
+            const token = sessionStorage.getItem("stocknbook_session_present");
             if (!token) throw new Error("Please log in again to download transactions.");
             const response = await fetch("/api/pos", {
                 method: "POST",

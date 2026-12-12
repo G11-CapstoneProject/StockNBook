@@ -71,8 +71,10 @@ export async function GET(req: NextRequest) {
 
         // Do not cache anonymous requests.
         if (!authorization) {
-            const result = await resolveCurrentUser(authorization);
-            return NextResponse.json(result.data, { status: result.status });
+            return NextResponse.json({ error: "Missing token" }, {
+                status: 401,
+                headers: { "Cache-Control": "no-store", Vary: "Cookie" },
+            });
         }
 
         const key = getAuthorizationKey(authorization);

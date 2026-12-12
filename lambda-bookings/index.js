@@ -1443,7 +1443,348 @@ async function findOrCreateCustomer(db, { storeId, name, phone, email, facebookN
 // ═════════════════════════════════════════════════════════════════════════════
 //  PUBLIC ACTIONS (no login)
 // ═════════════════════════════════════════════════════════════════════════════
+// Public booking verification: separate purpose, store/branch, booking and email-bound authorization.
+const crypto = require('node:crypto');
+const bookingHash = value => crypto.createHmac('sha256', JWT_SECRET).update('booking:' + value).digest('hex');
+const bookingEmail = value => String(value || '').trim().toLowerCase();
+const validBookingEmail = value => value.length <= 255 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+const bookingDenied = () => response(403, {error:'Booking verification required or expired.'});
+
+function bookingScope(storeId, branchId, bookingId, email) {
+    return `booking:${Number(storeId)}:${Number(branchId)}:${Number(bookingId)}:${bookingHash(bookingEmail(email))}`;
+}
+
+function parseBookingScope(value) {
+    const match = /^booking:(\d+):(\d+):(\d+):([a-f0-9]{64})$/.exec(String(value || ''));
+    if (!match) return null;
+    return {
+        storeId: Number(match[1]),
+        branchId: Number(match[2]),
+        bookingId: Number(match[3]),
+        emailHash: match[4],
+    };
+}
+
+function createBookingScope(storeId, branchId, email, reference) {
+    return `create:${Number(storeId)}:${Number(branchId)}:${bookingHash(bookingEmail(email))}:${String(reference)}`;
+}
+
+async function bookingGrant(db, body, purpose, scope, expectedStoreId, expectedEmail, consume = false) {
+    const token = String(body.bookingToken || '');
+    const email = bookingEmail(expectedEmail);
+    if (!/^[a-f0-9]{64}$/.test(token) || !isId(expectedStoreId) || !validBookingEmail(email)) return false;
+
+    const [rows] = await db.execute(
+        `SELECT id FROM otp_codes
+         WHERE purpose=? AND store_id=? AND email=? AND reset_token_hash=? AND invite_token_hash=?
+           AND verified_at IS NOT NULL AND used_at IS NULL AND invalidated_at IS NULL AND reset_expires_at>NOW()
+             LIMIT 1${consume ? ' FOR UPDATE' : ''}`,
+        [purpose, Number(expectedStoreId), email, bookingHash(token), scope]
+    );
+    if (!rows.length) return false;
+    if (consume) {
+        const [used] = await db.execute(
+            'UPDATE otp_codes SET used_at=NOW() WHERE id=? AND used_at IS NULL AND invalidated_at IS NULL',
+            [rows[0].id]
+        );
+        if (Number(used.affectedRows || 0) !== 1) return false;
+    }
+    return true;
+}
+
+async function bookingChallenge(db, body) {
+    const purpose = String(body.purpose || '');
+    const sid = Number(body.storeId), bid = Number(body.branchId), suppliedEmail = bookingEmail(body.email);
+    const creating = purpose === 'customer_booking_create';
+    if (!['customer_booking_create', 'customer_booking_access', 'customer_booking_cancel'].includes(purpose) ||
+        !isId(sid) || !isId(bid) || (creating && !validBookingEmail(suppliedEmail))) {
+        return response(400, {error:'Invalid verification request.'});
+    }
+
+    const generic = {message:'If the information matches our records, a code will be sent.', expires_in:180, resend_in:60};
+    const challenge = crypto.randomBytes(16).toString('hex');
+    const ref = String(body.bookingReference || '').trim();
+    const phone = String(body.phone || '').trim(), date = String(body.date || '').trim();
+    if (!creating && (!ref && (purpose === 'customer_booking_cancel' || !phone || !/^\d{4}-\d{2}-\d{2}$/.test(date)))) {
+        return response(400, {error:'Invalid verification request.'});
+    }
+
+    const bookingAccess = purpose === 'customer_booking_access';
+    const referenceAccess = bookingAccess && !!ref;
+    if (referenceAccess && ref.length > 80) return response(400, {error:'Invalid booking reference for this store and branch.'});
+
+    let target = null;
+    let scope = 'unmatched:' + challenge;
+
+    if (creating) {
+        if (!ref || ref.length > 80) return response(400, {error:'Invalid verification request.'});
+        if (!(await findActiveBranch(db, sid, bid))) return response(400, {error:'Invalid verification request.'});
+        target = suppliedEmail;
+        scope = createBookingScope(sid, bid, target, ref);
+    } else {
+        const lookupSql = ref
+            ? `SELECT b.id, b.store_id, b.branch_id, b.verified_booking_email, c.email AS customer_email
+               FROM bookings b
+                        JOIN customers c ON c.id=b.customer_id AND c.store_id=b.store_id
+               WHERE b.store_id=? AND b.branch_id=? AND b.booking_reference=?
+                   LIMIT 2`
+            : `SELECT b.id, b.store_id, b.branch_id, b.verified_booking_email, c.email AS customer_email
+               FROM bookings b
+                        JOIN customers c ON c.id=b.customer_id AND c.store_id=b.store_id
+               WHERE b.store_id=? AND b.branch_id=? AND b.event_date=? AND c.phone=?
+                   LIMIT 2`;
+        const lookupParams = ref ? [sid, bid, ref] : [sid, bid, date, phone];
+        const [rows] = await db.execute(lookupSql, lookupParams);
+
+        if (bookingAccess && rows.length !== 1) {
+            return response(404, {error: referenceAccess
+                    ? 'Invalid booking reference for this store and branch.'
+                    : 'Unable to find a unique booking matching this phone number and event date for this store and branch.'});
+        }
+
+        // A phone/date recovery is eligible only when it identifies exactly one booking.
+        // Never send codes to multiple addresses or reveal that an ambiguous match exists.
+        if (rows.length === 1) {
+            const row = rows[0];
+            const storedEmail = bookingEmail(row.verified_booking_email);
+            const hasStoredEmail = String(row.verified_booking_email || '').trim() !== '';
+            let candidateEmail = null;
+
+            if (purpose === 'customer_booking_cancel') {
+                // Cancellation always uses the previously verified booking address.
+                if (validBookingEmail(storedEmail)) candidateEmail = storedEmail;
+            } else if (hasStoredEmail) {
+                // A non-empty but malformed verified value must not silently fall back.
+                if (validBookingEmail(storedEmail)) candidateEmail = storedEmail;
+            } else {
+                // Legacy bookings may recover through the email on their linked customer
+                // record. It is not trusted until the mailbox OTP succeeds.
+                const customerEmail = bookingEmail(row.customer_email);
+                if (validBookingEmail(customerEmail)) candidateEmail = customerEmail;
+            }
+
+            if (candidateEmail) {
+                const candidateScope = bookingScope(sid, bid, row.id, candidateEmail);
+                const accessAlreadyVerified = purpose !== 'customer_booking_cancel' ||
+                    await bookingGrant(db, body, 'customer_booking_access', candidateScope, sid, candidateEmail);
+                if (accessAlreadyVerified) {
+                    target = candidateEmail;
+                    scope = candidateScope;
+                }
+            }
+        }
+    }
+
+    if (bookingAccess && !target) {
+        return response(400, {error:'Unable to verify this booking. Contact the branch for assistance.'});
+    }
+
+    if (!target) console.info('[booking-otp] No eligible booking recipient');
+    // Nonmatching cancellation requests receive a synthetic recipient and an unusable challenge.
+    // This preserves the same public response without sending to a real address.
+    const email = target || `unmatched-${bookingHash(JSON.stringify([sid, ref.toUpperCase(), phone, date])).slice(0, 48)}@invalid.invalid`;
+    const lock = 'snb-booking-otp:' + bookingHash(email).slice(0, 40);
+    const [[held]] = await db.execute('SELECT GET_LOCK(?,5) AS acquired', [lock]);
+    if (!held.acquired) return response(429, {error:'Try again later.'});
+
+    try {
+        const [[count]] = await db.execute(
+            `SELECT COUNT(*) AS n, MAX(created_at)>NOW()-INTERVAL 60 SECOND AS recent,
+                 TIMESTAMPDIFF(SECOND,NOW(),MAX(created_at)+INTERVAL 60 SECOND) AS cooldown,
+                 TIMESTAMPDIFF(SECOND,NOW(),MIN(created_at)+INTERVAL 15 MINUTE) AS window_wait
+             FROM otp_codes
+             WHERE email=? AND purpose LIKE 'customer_booking_%' AND created_at>NOW()-INTERVAL 15 MINUTE`,
+            [email]
+        );
+        if (Number(count.n) >= 3 || count.recent) {
+            // Do not disclose whether a lookup matched a real recipient.
+            if (!creating && !bookingAccess) return response(200, {...generic, challenge});
+            const wait = Math.max(1, Number(count.n) >= 3 ? Number(count.window_wait) : Number(count.cooldown));
+            return response(429, {error:`Please wait ${wait} seconds before requesting another code.`, code:'OTP_RESEND_LIMIT', retry_after_seconds:wait});
+        }
+
+        const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+        await db.execute(
+            `UPDATE otp_codes SET invalidated_at=NOW()
+             WHERE purpose=? AND email=? AND invite_token_hash=? AND verified_at IS NULL AND invalidated_at IS NULL`,
+            [purpose, email, scope]
+        );
+        await db.execute(
+            `INSERT INTO otp_codes (purpose,email,store_id,invite_token_hash,otp_hash,expires_at,challenge_id)
+             VALUES (?,?,?,?,?,NOW(),?)`,
+            [purpose, email, sid, scope, bookingHash(challenge + ':' + code), challenge]
+        );
+
+        if (!target) await db.execute('UPDATE otp_codes SET expires_at=NOW()+INTERVAL 3 MINUTE WHERE challenge_id=?', [challenge]);
+        if (target) {
+            try {
+                // Reuse the existing Auth Lambda Gmail SMTP transport; never return the OTP.
+                const sent = await require('../lambda-auth/index.js').sendBookingVerification(target, code);
+                const accepted = Array.isArray(sent?.accepted) &&
+                    sent.accepted.some(address => bookingEmail(address) === target);
+                if (!accepted) throw Object.assign(new Error('SMTP did not accept recipient'), {code:'SMTP_NOT_ACCEPTED'});
+
+                const [activated] = await db.execute(
+                    `UPDATE otp_codes
+                     SET expires_at=NOW()+INTERVAL 3 MINUTE
+                     WHERE challenge_id=? AND invalidated_at IS NULL AND verified_at IS NULL AND used_at IS NULL`,
+                    [challenge]
+                );
+                if (Number(activated.affectedRows || 0) !== 1) {
+                    throw Object.assign(new Error('Unable to activate delivered OTP'), {code:'OTP_ACTIVATION_FAILED'});
+                }
+                console.info('[booking-otp] SMTP accepted verification email');
+            } catch (err) {
+                // A failed delivery must never leave a usable challenge behind.
+                await db.execute(
+                    `UPDATE otp_codes SET invalidated_at=NOW(), expires_at=NOW()
+                     WHERE challenge_id=? AND verified_at IS NULL AND used_at IS NULL`,
+                    [challenge]
+                );
+                console.warn('[booking-otp] Delivery failed', String(err?.code || 'UNKNOWN').replace(/[^A-Z0-9_]/gi, ''));
+                if (creating || bookingAccess) return response(503, {error:'Unable to send verification code. Please try again later.'});
+            }
+        }
+    } finally {
+        await db.execute('SELECT RELEASE_LOCK(?)', [lock]);
+    }
+
+    return response(200, {...generic, challenge});
+}
+
+async function verifyBookingChallenge(db, body) {
+    return withTransaction(db, async () => {
+        const [rows] = await db.execute(
+            `SELECT * FROM otp_codes
+             WHERE challenge_id=? AND purpose LIKE 'customer_booking_%'
+               AND expires_at>NOW() AND verified_at IS NULL AND used_at IS NULL
+               AND invalidated_at IS NULL AND attempt_count<5
+                 FOR UPDATE`,
+            [String(body.challenge || '')]
+        );
+        const row = rows[0];
+        if (!row) return response(400, {error:"Invalid or expired verification code. Request a new code.", code:"OTP_INVALID"});
+
+        const code = String(body.code || '');
+        const email = bookingEmail(row.email);
+        const hash = bookingHash(String(body.challenge) + ':' + code);
+        if (String(row.invite_token_hash || '').startsWith('unmatched:') || !validBookingEmail(email) ||
+            !/^\d{6}$/.test(code) || hash !== row.otp_hash) {
+            const count = Number(row.attempt_count) + 1;
+            await db.execute('UPDATE otp_codes SET attempt_count=?, invalidated_at=IF(? >= 5,NOW(),invalidated_at) WHERE id=?', [count,count,row.id]);
+            console.warn('[booking-otp] Verification rejected');
+            if (count >= 5) return response(429, {error:'Too many incorrect codes. Request a new code when available.', code:'OTP_ATTEMPTS_EXHAUSTED'});
+            const remaining = 5-count;
+            return response(400, {error:`Invalid code. Try again. ${remaining} ${remaining === 1 ? 'attempt' : 'attempts'} left.`, code:'OTP_INCORRECT'});
+        }
+
+        let bookingForAccess = null;
+        if (row.purpose === 'customer_booking_create') {
+            const match = /^create:(\d+):(\d+):([a-f0-9]{64}):(.{1,80})$/.exec(String(row.invite_token_hash || ''));
+            if (!match || Number(match[1]) !== Number(row.store_id) || bookingHash(email) !== match[3]) {
+                await db.execute('UPDATE otp_codes SET invalidated_at=NOW() WHERE id=?', [row.id]);
+                return bookingDenied();
+            }
+        } else if (row.purpose === 'customer_booking_access' || row.purpose === 'customer_booking_cancel') {
+            const scope = parseBookingScope(row.invite_token_hash);
+            if (!scope || scope.storeId !== Number(row.store_id) || scope.emailHash !== bookingHash(email) ||
+                !isId(scope.branchId) || !isId(scope.bookingId)) {
+                await db.execute('UPDATE otp_codes SET invalidated_at=NOW() WHERE id=?', [row.id]);
+                return bookingDenied();
+            }
+
+            const [bookingRows] = await db.execute(
+                `SELECT b.id, b.store_id, b.branch_id, b.booking_reference, b.verified_booking_email,
+                        c.email AS customer_email
+                 FROM bookings b
+                          JOIN customers c ON c.id=b.customer_id AND c.store_id=b.store_id
+                 WHERE b.id=? AND b.store_id=? AND b.branch_id=?
+                     LIMIT 1 FOR UPDATE`,
+                [scope.bookingId, scope.storeId, scope.branchId]
+            );
+            bookingForAccess = bookingRows[0];
+            if (!bookingForAccess) {
+                await db.execute('UPDATE otp_codes SET invalidated_at=NOW() WHERE id=?', [row.id]);
+                return bookingDenied();
+            }
+
+            const storedEmail = bookingEmail(bookingForAccess.verified_booking_email);
+            if (row.purpose === 'customer_booking_access') {
+                if (String(bookingForAccess.verified_booking_email || '').trim() !== '') {
+                    if (!validBookingEmail(storedEmail) || storedEmail !== email) {
+                        await db.execute('UPDATE otp_codes SET invalidated_at=NOW() WHERE id=?', [row.id]);
+                        return bookingDenied();
+                    }
+                } else {
+                    // Recheck the source email at verification time so a changed customer
+                    // record cannot authorize a stale OTP recipient.
+                    if (bookingEmail(bookingForAccess.customer_email) !== email || !validBookingEmail(email)) {
+                        await db.execute('UPDATE otp_codes SET invalidated_at=NOW() WHERE id=?', [row.id]);
+                        return bookingDenied();
+                    }
+                    const [saved] = await db.execute(
+                        `UPDATE bookings SET verified_booking_email=?
+                         WHERE id=? AND store_id=? AND branch_id=?
+                           AND (verified_booking_email IS NULL OR TRIM(verified_booking_email)='')`,
+                        [email, scope.bookingId, scope.storeId, scope.branchId]
+                    );
+                    if (Number(saved.affectedRows || 0) !== 1) {
+                        const [latest] = await db.execute(
+                            `SELECT verified_booking_email FROM bookings
+                             WHERE id=? AND store_id=? AND branch_id=? LIMIT 1 FOR UPDATE`,
+                            [scope.bookingId, scope.storeId, scope.branchId]
+                        );
+                        if (bookingEmail(latest[0]?.verified_booking_email) !== email) {
+                            await db.execute('UPDATE otp_codes SET invalidated_at=NOW() WHERE id=?', [row.id]);
+                            return bookingDenied();
+                        }
+                    }
+                }
+            } else if (!validBookingEmail(storedEmail) || storedEmail !== email) {
+                // Cancellation remains a separate OTP purpose and requires the already
+                // verified booking address; it cannot be used as an access/create grant.
+                await db.execute('UPDATE otp_codes SET invalidated_at=NOW() WHERE id=?', [row.id]);
+                return bookingDenied();
+            }
+        } else {
+            await db.execute('UPDATE otp_codes SET invalidated_at=NOW() WHERE id=?', [row.id]);
+            return bookingDenied();
+        }
+
+        const token = crypto.randomBytes(32).toString('hex');
+        const [verified] = await db.execute(
+            `UPDATE otp_codes
+             SET verified_at=NOW(), reset_token_hash=?, reset_expires_at=NOW()+INTERVAL 15 MINUTE
+             WHERE id=? AND verified_at IS NULL AND used_at IS NULL AND invalidated_at IS NULL`,
+            [bookingHash(token), row.id]
+        );
+        if (Number(verified.affectedRows || 0) !== 1) throw new Error('Booking OTP grant could not be issued.');
+
+        const result = {bookingToken: token};
+        if (row.purpose === 'customer_booking_access') {
+            result.bookingReference = bookingForAccess?.booking_reference;
+        }
+        return response(200, result);
+    });
+}
+
+async function authorizedBooking(db, body) {
+    const [rows] = await db.execute(
+        `SELECT id, store_id, branch_id, verified_booking_email
+         FROM bookings WHERE booking_reference=? AND store_id=? LIMIT 1`,
+        [String(body.bookingReference || ''), Number(body.storeId)]
+    );
+    const booking = rows[0];
+    if (!booking) return null;
+    const email = bookingEmail(booking.verified_booking_email);
+    if (!validBookingEmail(email)) return null;
+    const scope = bookingScope(booking.store_id, booking.branch_id, booking.id, email);
+    return await bookingGrant(db, body, 'customer_booking_access', scope, booking.store_id, email)
+        ? booking : null;
+}
 const PUBLIC_ACTIONS = {
+    request_booking_otp: bookingChallenge,
+    verify_booking_otp: verifyBookingChallenge,
     async get_public_booking_availability(db, body) {
         const storeId = Number(body.storeId ?? body.store_id);
         if (!isId(storeId)) return response(400, { error: "Valid store ID required." });
@@ -1507,13 +1848,9 @@ const PUBLIC_ACTIONS = {
     },
 
     async get_public_booking_statement(db, body) {
-        const ref = String(body.bookingReference || "").trim(), phone = String(body.phone || "").trim();
-        if (!ref || !phone) return response(400, { error: "Booking reference and phone required." });
-        const [rows] = await db.execute(
-            `SELECT b.id, b.store_id FROM bookings b JOIN customers c ON c.id=b.customer_id AND c.store_id=b.store_id
-             WHERE b.booking_reference=? AND c.phone=? LIMIT 1`, [ref, phone]);
-        if (!rows.length) return response(404, { error: "Booking not found." });
-        return response(200, { statement: await getBookingStatement(db, rows[0].id, rows[0].store_id) });
+        const b=await authorizedBooking(db,body);
+        if(!b) return bookingDenied();
+        return response(200,{statement:await getBookingStatement(db,b.id,b.store_id)});
     },
 
     async create_booking(db, body) {
@@ -1529,7 +1866,12 @@ const PUBLIC_ACTIONS = {
         const isPackage = bookingType === "package", isCustom = bookingType === "custom", isRental = bookingType === "rental";
         const name = limitText(body.name, 150, "Full name");
         const phone = limitText(body.phone, 40, "Phone number");
-        const email = limitText(body.email, 255, "Email");
+        const email = bookingEmail(limitText(body.email, 255, "Email"));
+        const createScope = createBookingScope(storeId, branchId, email, String(body.bookingReference || "").trim());
+        if (!validBookingEmail(email) ||
+            !await bookingGrant(db, body, "customer_booking_create", createScope, storeId, email)) {
+            return bookingDenied();
+        }
         const facebookName = limitText(body.facebookName || body.facebook_name, 150, "Messenger name");
         const eventDate = body.date || body.event_date;
         if (!bookingType || !name || !phone || !eventDate) return response(400, { error: "Missing required booking fields" });
@@ -1608,6 +1950,9 @@ const PUBLIC_ACTIONS = {
                 if (!lockedStore.length) return response(404, { error: "Store not found." });
                 if (!(await newBookingAvailability(db, storeId)).acceptingBookings)
                     return response(409, { error: BOOKING_CAPACITY_MESSAGE, code: "SUBSCRIPTION_BOOKING_LIMIT" });
+                if (!await bookingGrant(db, body, "customer_booking_create", createScope, storeId, email, true)) {
+                    return bookingDenied();
+                }
                 const customerId = await findOrCreateCustomer(db, { storeId, name, phone, email, facebookName });
                 const packagePrice = isPackage ? Number(pkg.package_price) : 0;
                 const requiredDownPayment = isPackage ? Number(pkg.down_payment_amount || 0) : 0;
@@ -1616,14 +1961,14 @@ const PUBLIC_ACTIONS = {
                      (store_id, branch_id, booking_reference, customer_id, package_id, booking_type, event_type, theme,
                       event_date, event_end_date, event_time, venue, handover_method, handover_date, handover_time,
                       rental_start_date, rental_end_date, return_time, custom_order,
-                      notes, status, package_price_snapshot, agreed_price, required_down_payment, refundable_deposit_required)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending Review', ?, NULL, ?, 0)`,
+                      notes, status, package_price_snapshot, agreed_price, required_down_payment, refundable_deposit_required, verified_booking_email)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending Review', ?, NULL, ?, 0, ?)`,
                     [storeId, branchId, reference, customerId, isPackage ? Number(pkg.id) : null, bookingType, eventType, theme,
                         startDate, endDate, eventTime, venue || null, schedule.method, schedule.handoverDate, schedule.handoverTime,
                         rentalPlan.size ? rentalStart : null, rentalPlan.size ? rentalEnd : null,
                         rentalPlan.size ? schedule.returnTime : null,
                         customOrder || null, String(body.notes || "").trim() || null,
-                        isPackage ? packagePrice : null, requiredDownPayment]);
+                        isPackage ? packagePrice : null, requiredDownPayment,email]);
                 const bookingId = result.insertId;
                 const insertItem = async (fields) => {
                     const [r] = await db.execute(
@@ -1713,31 +2058,24 @@ const PUBLIC_ACTIONS = {
     },
 
     async get_booking_by_reference(db, body) {
-        const ref = body.bookingReference || body.booking_reference;
-        if (!ref) return response(400, { error: "Missing bookingReference" });
-        const [found] = await db.execute(`SELECT id, store_id FROM bookings WHERE booking_reference=? LIMIT 1`, [String(ref)]);
-        if (!found.length) return response(404, { error: "Booking not found" });
-        const sid = Number(found[0].store_id);
-        const [rows] = await db.execute(bookingListSql("b.id=? AND b.store_id=?"), [sid, sid, found[0].id, sid]);
-        return response(200, { booking: mapBookingRow(rows[0]) });
+        const b=await authorizedBooking(db,body);
+        if(!b) return bookingDenied();
+        const sid=Number(b.store_id);
+        const [rows]=await db.execute(bookingListSql("b.id=? AND b.store_id=?"),[sid,sid,b.id,sid]);
+        return response(200,{booking:mapBookingRow(rows[0])});
     },
 
     async get_bookings_by_phone(db, body) {
-        const phone = String(body.phone || "").trim();
-        const sid = Number(body.storeId || body.store_id);
-        if (!phone || !isId(sid)) return response(400, { error: "Missing phone or storeId" });
-        const [rows] = await db.execute(bookingListSql("b.store_id=? AND c.phone=?") + " ORDER BY b.created_at DESC",
-            [sid, sid, sid, phone]);
-        return response(200, { bookings: rows.map(mapBookingRow) });
+        return bookingDenied();
     },
 
     async get_public_bookings(db, body) {
         const sid = Number(body.storeId || body.store_id);
         if (!isId(sid)) return response(400, { error: "Missing storeId" });
         const [rows] = await db.execute(
-            `SELECT b.id, c.full_name AS name, DATE_FORMAT(b.event_date,'%Y-%m-%d') AS date, b.status
+            `SELECT DISTINCT DATE_FORMAT(b.event_date,'%Y-%m-%d') AS date
              FROM bookings b JOIN customers c ON c.id=b.customer_id AND c.store_id=b.store_id
-             WHERE b.store_id=? ORDER BY b.created_at DESC`, [sid]);
+             WHERE b.store_id=? ORDER BY date`, [sid]);
         return response(200, { bookings: rows });
     },
 
@@ -1747,11 +2085,28 @@ const PUBLIC_ACTIONS = {
         if (!ref) return response(400, { error: "Missing bookingReference" });
         return withTransaction(db, async () => {
             const [rows] = await db.execute(
-                `SELECT b.id, b.store_id, b.status, c.phone FROM bookings b
-                                                                     JOIN customers c ON c.id=b.customer_id AND c.store_id=b.store_id
-                 WHERE b.booking_reference=? LIMIT 1 FOR UPDATE OF b`, [ref]);
-            if (!rows.length) return response(404, { error: "Booking not found" });
+                `SELECT b.id, b.store_id, b.branch_id, b.status, b.verified_booking_email, c.phone
+                 FROM bookings b
+                          JOIN customers c ON c.id=b.customer_id AND c.store_id=b.store_id
+                 WHERE b.booking_reference=? AND b.store_id=? LIMIT 1 FOR UPDATE OF b`,
+                [ref, Number(body.storeId)]
+            );
+            if (!rows.length) return bookingDenied();
             const b = rows[0];
+            const verifiedEmail = bookingEmail(b.verified_booking_email);
+            const cancelScope = bookingScope(b.store_id, b.branch_id, b.id, verifiedEmail);
+            if (Number(body.storeId) !== Number(b.store_id) || !validBookingEmail(verifiedEmail) ||
+                !await bookingGrant(
+                    db,
+                    {bookingToken: body.cancelToken},
+                    "customer_booking_cancel",
+                    cancelScope,
+                    b.store_id,
+                    verifiedEmail,
+                    true
+                )) {
+                return bookingDenied();
+            }
             if (body.phone && String(body.phone).trim() !== String(b.phone || "")) return response(404, { error: "Booking not found" });
             if (normalizeBookingStatus(b.status) !== "Pending Review")
                 return response(409, { error: "Only bookings still in Pending Review can be cancelled online. Contact the store." });

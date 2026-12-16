@@ -1,5 +1,7 @@
 "use client";
 
+import { confirmSensitiveDownload, markSensitiveDownloadStarted } from "@/hooks/useCurrentUser";
+
 import * as React from "react";
 import * as XLSX from "xlsx";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -138,9 +140,11 @@ export default function ManagerRentalInventory({ branchId }: { branchId?: number
     const categories = rental.categories;
     // The equipment list search also narrows the condition panel and its export.
     const searchQuery = search.trim().toLowerCase();
-    const downloadPanel = (title: string, headers: string[], rows: string[][], range: string, filters: string[]) => {
+    const downloadPanel = async (title: string, headers: string[], rows: string[][], range: string, filters: string[]) => {
+        const exportProof = await confirmSensitiveDownload("inventory", title);
+        if (!exportProof) return;
         void exportRentalPanelPdf(title, headers, rows, range, filters)
-            .then(() => { setExportError(""); setNotice(`${title} PDF downloaded. Check your browser downloads.`); })
+            .then(async () => { await markSensitiveDownloadStarted(exportProof, `stocknbook_${title.toLowerCase().replace(/[^a-z0-9]+/g, "_")}.pdf`); setExportError(""); setNotice(`${title} PDF downloaded. Check your browser downloads.`); })
             .catch(() => setExportError(`Unable to download ${title.toLowerCase()}.`));
     };
 
@@ -760,6 +764,15 @@ function EquipmentDialog({mode,item,close,onNavigate,onSave,saving,categories,eq
     const qty=Number(quantity);
     const limited=maintenanceMode==="start"?(item?availableNow(item):0):(item?.maintenanceUnits??0);
     const purchaseTotal=qty*Number(unitCost||0);
+    const costForWarning = mode === "add" ? unitCost : averageUnitCost;
+    const belowRentalCost = (mode === "add" && qty > 0 || mode === "edit") &&
+        validRentalMoney(costForWarning) && validRentalMoney(rentalRate) &&
+        Math.round(Number(costForWarning) * 100) > Math.round(Number(rentalRate) * 100);
+    const rentalPriceSignature = JSON.stringify([mode, item?.id, name, costForWarning, rentalRate, mode === "add" ? quantity : null]);
+    const [acknowledgedRentalPrice, setAcknowledgedRentalPrice] = React.useState<string | null>(null);
+    const rentalPriceAcknowledged = !belowRentalCost || acknowledgedRentalPrice === rentalPriceSignature;
+    React.useEffect(() => setAcknowledgedRentalPrice(null), [rentalPriceSignature]);
+
     const title=mode==="add"?"Add Rental Equipment":mode==="edit"?"Edit Rental Equipment":
         mode==="correct"?"Correct Equipment Stock":mode==="maintenance"?"Manage Maintenance":"Equipment Stock Review";
 
@@ -774,6 +787,7 @@ function EquipmentDialog({mode,item,close,onNavigate,onSave,saving,categories,eq
     };
     const prepare=(event:React.FormEvent)=>{
         event.preventDefault();setError("");if(saving||submitting||pending)return;
+        if (!rentalPriceAcknowledged) { setError("Please acknowledge the rental pricing warning before saving."); return; }
         let mutation:RentalMutation;
         if(mode==="add"||mode==="edit"){
             if(!name.trim()||name.trim().length>150||!category.trim()){
@@ -840,6 +854,7 @@ function EquipmentDialog({mode,item,close,onNavigate,onSave,saving,categories,eq
     };
     const confirm=async()=>{
         if(!pending||submittingRef.current||saving)return;
+        if (!rentalPriceAcknowledged) { setPending(null); setError("Please review and acknowledge the rental pricing warning."); return; }
         let mutation=pending;
         // Clicking Update Product confirms the physical count described in the dialog.
         // Use a system-generated audit description rather than a user-entered reason.
@@ -992,6 +1007,11 @@ function EquipmentDialog({mode,item,close,onNavigate,onSave,saving,categories,eq
                                    className={rentalFieldClass} placeholder="Enter rental rate"/>
                         </div>
                     </div>
+                    {belowRentalCost && <div className="space-y-2 rounded-xl border border-[#F0D4A1] bg-[#FFF8E8] p-3" role="group" aria-label="Rental pricing warning">
+                        <p className="text-sm font-semibold text-[#8B5714]">Daily rental rate is below unit cost</p>
+                        <p className="text-xs text-[#8B5714]">Unit cost: {peso(Number(costForWarning))} · Daily rental rate: {peso(Number(rentalRate))}. A daily rate below the purchase cost may be intentional because equipment can be rented repeatedly.</p>
+                        <label className="flex items-start gap-2 text-sm text-[#5A476A]"><input type="checkbox" checked={rentalPriceAcknowledged} onChange={e => setAcknowledgedRentalPrice(e.target.checked ? rentalPriceSignature : null)} className="mt-1 h-4 w-4 accent-[#2B174C]"/><span>I understand the unit cost is higher than the daily rental rate and agree to continue.</span></label>
+                    </div>}
                     {mode==="edit"&&<p className="text-xs text-[#86778F]">Use Restock for newly received units; do not count deliveries that have not arrived.</p>}
                 </>}
                 {mode==="correct"&&item&&<section className="space-y-4 rounded-xl border border-[#E6DDF0] bg-[#FFFCF8] p-4">
@@ -1034,7 +1054,7 @@ function EquipmentDialog({mode,item,close,onNavigate,onSave,saving,categories,eq
                 {error&&<p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">{error}</p>}
                 <div className="flex justify-end gap-2 border-t border-[#E6DDF0] pt-4">
                     <button type="button" disabled={submitting} onClick={close} className="rounded-xl border border-[#E6DDF0] px-5 py-3 text-sm font-medium text-[#6A5D6F] hover:bg-[#F7F1FF]">{mode==="review"?"Close":"Cancel"}</button>
-                    {mode!=="review"&&<button type="submit" disabled={saving||submitting||(mode==="maintenance"&&limited===0)} className={btn}>
+                    {mode!=="review"&&<button type="submit" disabled={saving||submitting||!rentalPriceAcknowledged||(mode==="maintenance"&&limited===0)} className={btn}>
                         {mode==="add"?"Save Equipment":mode==="edit"?"Update Equipment":mode==="correct"?"Save Correction":"Save Maintenance"}</button>}
                 </div>
             </form>
@@ -1042,9 +1062,9 @@ function EquipmentDialog({mode,item,close,onNavigate,onSave,saving,categories,eq
         {pending&&<div className="fixed inset-0 z-[160] flex items-center justify-center bg-[#21132E]/55 p-3 sm:p-4" role="presentation">
             <div role="alertdialog" aria-modal="true" aria-label="Confirm rental inventory changes" className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-2xl">
                 <h3 className="text-lg font-bold text-[#1A1220]">{mode==="add"?"Confirm Add Equipment":mode==="edit"?"Confirm Update":mode==="correct"?"Confirm Stock Correction":"Confirm Maintenance"}</h3>
-                <p className="text-sm text-[#6A5D6F]">{mode==="add"?`Add ${name.trim()} to rental inventory${qty>0 ? ` with ${qty} physically received units` : ""}?`:mode==="edit"?`Save the changes to ${name.trim()}?`:mode==="correct"?`Change the verified physical total of ${item?.name} from ${item?.totalUnits} to ${qty} units? Confirmed reservations and held units are protected.`:`Record this maintenance action for ${item?.name}?`}</p>
+                <p className="text-sm text-[#6A5D6F]">{mode==="add"?`Are you sure you want to add ${name.trim()} to rental inventory${qty>0 ? ` with ${qty} physically received units` : ""}?`:mode==="edit"?`Are you sure you want to update ${name.trim()}?`:mode==="correct"?`Change the verified physical total of ${item?.name} from ${item?.totalUnits} to ${qty} units? Confirmed reservations and held units are protected.`:`Record this maintenance action for ${item?.name}?`}</p>
                 <div className="flex justify-end gap-2"><button type="button" disabled={submitting} onClick={()=>setPending(null)} className="rounded-xl border border-[#E6DDF0] px-4 py-2 text-sm">Cancel</button>
-                    <button type="button" disabled={saving||submitting} onClick={()=>void confirm()} className="rounded-xl bg-[#2B174C] px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">{submitting?"Saving...":"Confirm"}</button></div>
+                    <button type="button" disabled={saving||submitting||!rentalPriceAcknowledged} onClick={()=>void confirm()} className="rounded-xl bg-[#2B174C] px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">{submitting?"Saving...":"Confirm"}</button></div>
             </div>
         </div>}
     </div>;

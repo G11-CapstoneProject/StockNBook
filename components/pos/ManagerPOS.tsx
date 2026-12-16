@@ -1,5 +1,7 @@
 "use client";
 
+import { confirmSensitiveDownload, markSensitiveDownloadStarted } from "@/hooks/useCurrentUser";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -252,11 +254,14 @@ function ManagerSalesView({ pos }: { pos: UsePOSReturn }) {
     };
     const downloadInvoice = async (detail: OwnerOrderInvoice, key: string) => {
         if (downloadingInvoice || !detail.itemsAvailable) return;
+        const exportProof = await confirmSensitiveDownload("sales", `Transaction invoice PDF — ${detail.orderId}`);
+        if (!exportProof) return;
         setDownloadingInvoice(key);
         try {
-            const invoiceDetail = await fetchOrderInvoiceDetail(detail.orderId, detail.salesSource);
+            const invoiceDetail = await fetchOrderInvoiceDetail(detail.orderId, detail.salesSource, exportProof);
             downloadFile(createOrderInvoicePdf(invoiceDetail),
                 `stocknbook-order-${detail.orderId.replace(/[^A-Za-z0-9_-]/g, "_")}.pdf`);
+            await markSensitiveDownloadStarted(exportProof, `stocknbook-order-${detail.orderId.replace(/[^A-Za-z0-9_-]/g, "_")}.pdf`);
         } catch (error) {
             setDetailErrors(previous => ({ ...previous,
                 [key]: error instanceof Error ? error.message : "Unable to download the receipt." }));
@@ -266,6 +271,8 @@ function ManagerSalesView({ pos }: { pos: UsePOSReturn }) {
     };
     const downloadFilteredReport = async () => {
         if (downloadingReport) return;
+        const exportProof = await confirmSensitiveDownload("sales", "Branch sales transaction report");
+        if (!exportProof) return;
         setDownloadingReport(true);
         setReportError(null);
         const dateFrom = pos.managerOrderStartDate;
@@ -280,7 +287,7 @@ function ManagerSalesView({ pos }: { pos: UsePOSReturn }) {
                 method: "POST",
                 headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
                 body: JSON.stringify({
-                    action: "get_branch_sales_report", vat_export: true, sales_source: source,
+                    action: "get_branch_sales_report", vat_export: true, export_proof: exportProof, sales_source: source,
                     ...(payment !== "ALL" ? { payment_method: payment } : {}),
                     ...(dateFrom ? { date_from: dateFrom } : {}),
                     ...(dateTo ? { date_to: dateTo } : {}),
@@ -317,6 +324,7 @@ function ManagerSalesView({ pos }: { pos: UsePOSReturn }) {
                 ]);
             downloadFile(pdf,
                 `stocknbook-branch-transactions-${source.toLowerCase()}-${payment.toLowerCase()}-${dateFrom || "all"}-to-${dateTo || "all"}.pdf`);
+            await markSensitiveDownloadStarted(exportProof, `stocknbook-branch-transactions-${source.toLowerCase()}-${payment.toLowerCase()}-${dateFrom || "all"}-to-${dateTo || "all"}.pdf`);
         } catch (error) {
             setReportError(error instanceof Error ? error.message : "Transaction download failed.");
         } finally {
@@ -568,8 +576,10 @@ export function BranchPOSView({ pos }: { pos: UsePOSReturn }) {
 
     // Retrieve the same database-backed invoice detail as Owner and Manager.
     const downloadStaffInvoice = async (order: Order) => {
+        const exportProof = await confirmSensitiveDownload("sales", `Walk-in transaction invoice PDF — ${order.id}`);
+        if (!exportProof) return;
         try {
-            const detail = await fetchOrderInvoiceDetail(order.id, "WALK_IN");
+            const detail = await fetchOrderInvoiceDetail(order.id, "WALK_IN", exportProof);
             const pdf = createOrderInvoicePdf(detail);
             const url = URL.createObjectURL(pdf);
             const link = document.createElement("a");
@@ -579,6 +589,7 @@ export function BranchPOSView({ pos }: { pos: UsePOSReturn }) {
             link.click();
             link.remove();
             window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+            await markSensitiveDownloadStarted(exportProof, link.download);
         } catch (error) {
             alert(error instanceof Error ? error.message : "Unable to download the recorded transaction.");
         }

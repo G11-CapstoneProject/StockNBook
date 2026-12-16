@@ -1,5 +1,7 @@
 "use client";
 
+import { confirmSensitiveDownload, markSensitiveDownloadStarted } from "@/hooks/useCurrentUser";
+
 import * as React from "react";
 import {
     BarChart3, Boxes, CalendarClock, ChevronDown,
@@ -785,10 +787,12 @@ export default function OwnerInventory() {
         }
         setSelectedKpi(detail);
     };
-    const exportList = (type: "consumables" | "rentals") => {
+    const exportList = async (type: "consumables" | "rentals") => {
         const isRental = type === "rentals";
         if (!ready || !rangeValid || isRental === isConsumable) return;
         const title = isRental ? "Rental Equipment List" : "Consumable Product List";
+        const exportProof = await confirmSensitiveDownload("inventory", title);
+        if (!exportProof) return;
         const headers = isRental ? ["Equipment No.", "Rental Product", "Category", "Branch", "Total Units", "Available", "Reserved", "Units Rented", "Current Status"]
             : ["Product No.", "Product", "Branch", "Category", "Total Stock", "Available", "Reserved", "Sold", "Current Status"];
         const rows = isRental ? visibleRentals.map(row => [row.item.equipmentNumber || "—", row.item.name, row.item.category, row.branchName,
@@ -816,6 +820,7 @@ export default function OwnerInventory() {
                     ] : []),
                     ...(kpis.some(kpi => kpi.value == null) || (isRental ? visibleRentals.some(row => row.available == null || row.reserved == null) : visibleConsumables.some(row => [row, ...row.variants].some(line => line.totalStock == null || line.availableStock == null || line.reservedStock == null))) ? ["- = data unavailable."] : [])],
             }, isRental ? "stocknbook_rental_equipment_list" : "stocknbook_consumable_product_list");
+            await markSensitiveDownloadStarted(exportProof, isRental ? "stocknbook_rental_equipment_list.pdf" : "stocknbook_consumable_product_list.pdf");
         } catch (error) {
             setNotice(error instanceof Error ? `Export failed: ${error.message}` : "Unable to export list.");
         }

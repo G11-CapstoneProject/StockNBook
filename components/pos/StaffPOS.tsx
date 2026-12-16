@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { confirmSensitiveDownload, markSensitiveDownloadStarted } from "@/hooks/useCurrentUser";
+
+import { useEffect, useRef, useState } from "react";
 import {
     Download,
     ChevronDown,
@@ -89,8 +91,10 @@ export default function StaffPOS({ pos }: { pos: UsePOSReturn }) {
 
     // Retrieve the same database-backed invoice detail as Owner and Manager.
     const downloadStaffInvoice = async (order: Order) => {
+        const exportProof = await confirmSensitiveDownload("sales", `Walk-in transaction invoice PDF — ${order.id}`);
+        if (!exportProof) return;
         try {
-            const detail = await fetchOrderInvoiceDetail(order.id, "WALK_IN");
+            const detail = await fetchOrderInvoiceDetail(order.id, "WALK_IN", exportProof);
             const pdf = createOrderInvoicePdf(detail);
             const url = URL.createObjectURL(pdf);
             const link = document.createElement("a");
@@ -100,6 +104,7 @@ export default function StaffPOS({ pos }: { pos: UsePOSReturn }) {
             link.click();
             link.remove();
             window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+            await markSensitiveDownloadStarted(exportProof, link.download);
         } catch (error) {
             alert(error instanceof Error ? error.message : "Unable to download the recorded transaction.");
         }
@@ -345,8 +350,24 @@ function CurrentOrderPanel({ pos }: { pos: UsePOSReturn }) {
         "grid grid-cols-[minmax(0,1fr)_96px_minmax(76px,0.65fr)_minmax(84px,0.7fr)_24px] gap-2";
 
 
-    const handlePlaceOrderClick = async () => {
-        if (pos.cartItems.length === 0) return;
+    const [checkoutConfirmation, setCheckoutConfirmation] = useState<string | null>(null);
+    const [checkingOut, setCheckingOut] = useState(false);
+    const checkoutInProgress = useRef(false);
+    const checkoutSignature = JSON.stringify([pos.cartItems.map(item => [item.key, item.productId, item.variantId, item.branchId, item.name, item.qty, item.price, item.lineTotal]), pos.payment, pos.paymentMode, pos.total, pos.activeBranchName, pos.taxType]);
+    const checkoutDialog = useRef<HTMLDialogElement>(null);
+    useEffect(() => {
+        const dialog = checkoutDialog.current;
+        if (checkoutConfirmation !== null && dialog && !dialog.open) dialog.showModal();
+        else if (checkoutConfirmation === null && dialog?.open) dialog.close();
+    }, [checkoutConfirmation]);
+
+    const handlePlaceOrderClick = async (confirmed = false) => {
+        if (checkoutInProgress.current || pos.cartItems.length === 0) return;
+        if (confirmed && checkoutConfirmation !== checkoutSignature) {
+            setCheckoutConfirmation(null);
+            alert("The order or payment changed. Review the current order and confirm checkout again.");
+            return;
+        }
 
         const expiredCartItem = pos.cartItems.find((item) =>
             isPOSItemExpired(item.expirationDate)
@@ -383,17 +404,19 @@ function CurrentOrderPanel({ pos }: { pos: UsePOSReturn }) {
             return;
         }
 
-        const placedOrder = await Promise.resolve(pos.handlePlaceOrder());
-
-        if (!placedOrder) {
-            return;
+        if (!confirmed) { setCheckoutConfirmation(checkoutSignature); return; }
+        checkoutInProgress.current = true;
+        setCheckingOut(true);
+        try {
+            const placedOrder = await Promise.resolve(pos.handlePlaceOrder());
+            if (placedOrder) setSuccessToast({ title: "Order placed successfully", message: "Payment recorded and inventory updated." });
+        } catch (error) {
+            alert(error instanceof Error ? error.message : "Unable to complete checkout. Review the order and try again.");
+        } finally {
+            checkoutInProgress.current = false;
+            setCheckingOut(false);
+            setCheckoutConfirmation(null);
         }
-
-        setSuccessToast({
-            title: "Order placed successfully",
-            message:
-                "Payment recorded and inventory updated.",
-        });
 
     };
 
@@ -647,7 +670,7 @@ function CurrentOrderPanel({ pos }: { pos: UsePOSReturn }) {
                                 (isDigitalPayment
                                     ? pos.cartItems.length === 0 || Math.round(Number(pos.payment || 0) * 100) !== Math.round(pos.total * 100)
                                     : !pos.canPlaceOrder) ||
-                                hasExpiredCartItem
+                                hasExpiredCartItem || checkingOut || checkoutConfirmation !== null
                             }
                             title={
                                 hasExpiredCartItem
@@ -663,7 +686,25 @@ function CurrentOrderPanel({ pos }: { pos: UsePOSReturn }) {
                     </div>
                 </div>
             </aside>
-
+            <dialog ref={checkoutDialog} aria-labelledby="staff-checkout-title" aria-describedby="staff-checkout-description"
+                    className="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl bg-white p-6 text-[#1A1220] shadow-2xl backdrop:bg-black/40 backdrop:backdrop-blur-sm"
+                    onCancel={event => { event.preventDefault(); if (!checkoutInProgress.current) setCheckoutConfirmation(null); }}>
+                <div className="space-y-4">
+                    <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#F1EBFF] text-[#2B174C]"><ShoppingBag size={24}/></div>
+                    <h3 id="staff-checkout-title" className="text-center text-lg font-bold">Confirm Checkout</h3>
+                    <p id="staff-checkout-description" className="text-center text-sm text-[#6A5D6F]">Are you sure you want to place this order? Payment will be recorded and inventory will be updated.</p>
+                    <div className="space-y-2 rounded-xl bg-[#F7F1FF] p-3 text-sm">
+                        <div className="flex justify-between"><span>Grand total</span><strong>{peso(pos.total)}</strong></div>
+                        <div className="flex justify-between"><span>Payment mode</span><strong>{staffPaymentMode.replace(/_/g, " ")}</strong></div>
+                        <div className="flex justify-between"><span>Amount received</span><strong>{peso(Number(String(pos.payment || "0").replace(/,/g, "")))}</strong></div>
+                        {!isDigitalPayment && <div className="flex justify-between"><span>Change</span><strong>{peso(pos.change)}</strong></div>}
+                    </div>
+                    <div className="flex justify-end gap-2">
+                        <button type="button" autoFocus disabled={checkingOut} onClick={() => setCheckoutConfirmation(null)} className="rounded-xl border border-[#E6DDF0] px-4 py-2 text-sm font-medium text-[#6A5D6F] disabled:opacity-50">Cancel</button>
+                        <button type="button" disabled={checkingOut || checkoutConfirmation !== checkoutSignature} onClick={() => void handlePlaceOrderClick(true)} className="rounded-xl bg-[#2B174C] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{checkingOut ? "Processing..." : "Yes, Place Order"}</button>
+                    </div>
+                </div>
+            </dialog>
         </>
     );
 }

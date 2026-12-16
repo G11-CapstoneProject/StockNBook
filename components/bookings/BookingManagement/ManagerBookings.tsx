@@ -1,5 +1,7 @@
 "use client";
 
+import { confirmSensitiveDownload, markSensitiveDownloadStarted } from "@/hooks/useCurrentUser";
+
 import { getNextStatusConfig, getCustomerCustomRequest, getBookingSchedule } from './_shared';
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -730,9 +732,11 @@ async function downloadManagerBookingsPdf(bookings: Booking[], context: ManagerB
             agreed == null ? "Awaiting agreement" : bookingCurrency(agreed),
         ];
     });
+    const filename = `StockNBook_Booking_Report_${safeFilename(context.branchName)}_${exportDay(context.exportedAt)}`;
     await exportBookingTable("Booking Report",
         ["Booking Reference", "Customer", "Schedule", "Booking Type", "Payment Status", "Booking Status", "Agreed Price"],
-        rows, context, dateRange, `StockNBook_Booking_Report_${safeFilename(context.branchName)}_${exportDay(context.exportedAt)}`);
+        rows, context, dateRange, filename);
+    return `${filename}.pdf`;
 }
 
 async function fetchBookingExportData(action: string, booking: Booking, context: ManagerBookingExportContext): Promise<Record<string, unknown>> {
@@ -752,7 +756,7 @@ async function fetchBookingExportData(action: string, booking: Booking, context:
     return data;
 }
 
-async function downloadSelectedBookingPdf(booking: Booking, kind: BookingPdfKind, context: ManagerBookingExportContext) {
+async function downloadSelectedBookingPdf(booking: Booking, kind: BookingPdfKind, context: ManagerBookingExportContext, exportProof: string) {
     const [financial, itemResult] = await Promise.all([
         fetchBookingExportData("get_booking_financial_statement", booking, context),
         kind === "transaction" ? fetchBookingExportData("get_booking_items", booking, context) : Promise.resolve(null),
@@ -778,17 +782,17 @@ async function downloadSelectedBookingPdf(booking: Booking, kind: BookingPdfKind
         if (getManagerBookingStatusLabel(v.booking.status) === "Completed" && !v.cancellation) {
             try {
                 const {fetchOrderInvoiceDetail,createOrderInvoicePdf} = await import("../../pos/OwnerPOS");
-                const detail = await fetchOrderInvoiceDetail(reference,"BOOKING");
+                const detail = await fetchOrderInvoiceDetail(reference,"BOOKING",exportProof);
                 const invoice = createOrderInvoicePdf(detail);
                 downloadBookingPdf(invoice,filename);
-                return;
+                return filename;
             } catch {
                 // The independently authorized booking statement is still printable
                 // as an internal billing record when a POS invoice is unavailable.
             }
         }
         downloadBookingPdf(createBookingBillingPdf(v, identity,reference,paymentStatus), filename);
-        return;
+        return filename;
     }
     if (!itemResult || !Array.isArray(itemResult.items) || !Array.isArray(itemResult.rentalItems))
         throw new Error("Booking item records are unavailable.");
@@ -828,6 +832,7 @@ async function downloadSelectedBookingPdf(booking: Booking, kind: BookingPdfKind
         ],
     };
     downloadBookingPdf(createBookingTransactionPdf(info,v,data,reports,identity),filename);
+    return filename;
 }
 
 export default function ManagerBookings() {
@@ -1491,10 +1496,13 @@ export default function ManagerBookings() {
 
     async function exportBookings() {
         if (exporting || loading || !bookingsReady) return;
+        const exportProof = await confirmSensitiveDownload("bookings", "Booking list report");
+        if (!exportProof) return;
         setExporting(true);
         try {
             // The report contains the entire assigned-branch list, not just the visible filters.
-            await downloadManagerBookingsPdf(bookings, bookingExportContext());
+            const filename = await downloadManagerBookingsPdf(bookings, bookingExportContext());
+            await markSensitiveDownloadStarted(exportProof, filename);
             showBookingToast("success", "Booking report downloaded", `${bookings.length} booking(s) exported as PDF.`);
         } catch (err) {
             setBookingActionError(err instanceof Error ? err.message : "Unable to download booking report.");
@@ -1505,9 +1513,12 @@ export default function ManagerBookings() {
 
     async function exportSelectedBooking(booking: Booking, kind: BookingPdfKind) {
         if (exporting || loading || !bookingsReady) return;
+        const exportProof = await confirmSensitiveDownload("bookings", `${kind === "billing" ? "Booking billing PDF" : "Booking transaction PDF"} — ${booking.bookingReference || booking.booking_reference || booking.id}`);
+        if (!exportProof) return;
         setExporting(true);
         try {
-            await downloadSelectedBookingPdf(booking, kind, bookingExportContext());
+            const filename = await downloadSelectedBookingPdf(booking, kind, bookingExportContext(), exportProof);
+            await markSensitiveDownloadStarted(exportProof, filename);
             showBookingToast("success", kind === "billing" ? "Billing downloaded" : "Booking transaction downloaded",
                 "The PDF was downloaded.");
         } catch (err) {

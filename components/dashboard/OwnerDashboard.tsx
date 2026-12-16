@@ -1,5 +1,7 @@
 "use client";
 
+import { confirmSensitiveDownload, markSensitiveDownloadStarted } from "@/hooks/useCurrentUser";
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BarChart3, Building2, Package, Gift, Armchair, Download, ShoppingCart, CalendarDays, X, Calculator, Info } from "lucide-react";
@@ -125,7 +127,7 @@ export default function OwnerDashboard(){
             {error&&<div role="alert" className="rounded-xl border border-[#F2C4C4] bg-[#FFF0F0] px-4 py-3 text-xs text-[#B42318]">{error}</div>}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">{cards.map(k=>loading?<KpiCardSkeleton key={k.key} label={`Loading ${k.title}`}/>:<OwnerFinancialCard key={k.key} title={k.title} value={peso(k.value)} note={k.note} icon={k.icon} iconTone={k.tone} onClick={()=>setSelectedKpi(k.key)}/>)}</div>
             <div className="grid grid-cols-1 items-stretch gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-                <section className={`${panelClass} flex flex-col p-4`}><OwnerPanelTitle title="Sales Overview Chart" tone="indigo" icon={<BarChart3 size={18}/>} action={<><select aria-label="Sales overview interval" className={filterClass} value={chartPeriod} onChange={e=>setChartPeriod(e.target.value as ChartPeriod)}>{(["monthly","weekly","yearly"] as const).map(p=><option key={p} value={p}>{p[0].toUpperCase()+p.slice(1)}</option>)}</select><OwnerExportButton label="Sales Overview" disabled={!trend.length} onExport={()=>{if(data) downloadOwnerSalesOverview(data,chartPeriod,trend);}}/></>}/><div className="mt-3 flex flex-1 flex-col justify-center"><SalesOverview data={trend} loading={loading}/></div></section>
+                <section className={`${panelClass} flex flex-col p-4`}><OwnerPanelTitle title="Sales Overview Chart" tone="indigo" icon={<BarChart3 size={18}/>} action={<><select aria-label="Sales overview interval" className={filterClass} value={chartPeriod} onChange={e=>setChartPeriod(e.target.value as ChartPeriod)}>{(["monthly","weekly","yearly"] as const).map(p=><option key={p} value={p}>{p[0].toUpperCase()+p.slice(1)}</option>)}</select><OwnerExportButton label="Sales Overview" disabled={!trend.length} onExport={()=>data ? downloadOwnerSalesOverview(data,chartPeriod,trend) : undefined}/></>}/><div className="mt-3 flex flex-1 flex-col justify-center"><SalesOverview data={trend} loading={loading}/></div></section>
                 <section className={`${panelClass} flex flex-col`}><div className="border-b border-[#E9E1EE] px-4 py-3.5"><OwnerPanelTitle title="Branch Sales Performance" tone="teal" icon={<Building2 size={18}/>} action={<><select aria-label="Branch performance period" className={filterClass} value={branchPeriod} onChange={e=>setBranchPeriod(e.target.value as PeriodOption)}><option value="month">This Month</option><option value="quarter">This Quarter</option><option value="year">This Year</option></select><OwnerExportButton label="Branch Sales Performance" disabled={!branches.length} onExport={()=>downloadOwnerBranchReport(branchPeriod,branches,today)}/></>}/></div>
                     <div className="max-h-[248px] min-h-0 overflow-auto"><table className="w-full min-w-[500px] text-center [&_th]:px-2 [&_td]:px-2"><thead className="sticky top-0 bg-[#FFFCF8]"><tr>{["Branch","Total Sales","Booking Sales","Walk-In Sales"].map(h=><th key={h} className={headerCell}>{h}</th>)}</tr></thead><tbody>{branches.map(r=><tr key={r.id} className="border-t border-[#E9E1EE] hover:bg-[#FBF8FE]"><td className="px-4 py-2 text-left text-[11px] font-semibold text-[#2B174C]">{r.name}</td><td className={bodyCell}>{peso(r.sales)}</td><td className={bodyCell}>{peso(r.booking)}</td><td className={bodyCell}>{peso(r.walk)}</td></tr>)}{!branches.length&&(loading?<TableRowsSkeleton rows={4} columns={4} align="center" cellClassName="px-4 py-2.5" label="Loading branch sales"/>:<tr><td colSpan={4} className="px-4 py-8 text-xs text-[#86778F]">{data?"No branches found.":"Branch sales unavailable."}</td></tr>)}</tbody></table></div></section>
             </div>
@@ -192,7 +194,7 @@ function salesReportTable(data: Snapshot, period: ChartPeriod, trend: TrendPoint
 }
 function downloadOwnerSalesOverview(data: Snapshot, period: ChartPeriod, trend: TrendPoint[]) {
     const report = salesReportTable(data,period,trend);
-    if(report.rows.length) downloadOwnerReport(`owner_sales_overview_${period}.pdf`,report.headers,report.rows,report.dateRange,report.totalRow);
+    if(report.rows.length) return downloadOwnerReport(`owner_sales_overview_${period}.pdf`,report.headers,report.rows,report.dateRange,report.totalRow);
 }
 type BranchReportRow = {name:string;sales:Amount;booking:Amount;walk:Amount};
 function branchReportTable(branches: BranchReportRow[]) {
@@ -205,7 +207,7 @@ function branchReportTable(branches: BranchReportRow[]) {
 function downloadOwnerBranchReport(period: PeriodOption, branches: BranchReportRow[], today: string) {
     if(!branches.length) return;
     const report = branchReportTable(branches);
-    downloadOwnerReport(`owner_branch_sales_${period}.pdf`,report.headers,report.rows,periodLabel(period,today),report.totalRow);
+    return downloadOwnerReport(`owner_branch_sales_${period}.pdf`,report.headers,report.rows,periodLabel(period,today),report.totalRow);
 }
 function rankingReportTable(countLabel: string, rows: OwnerRankRow[]) {
     return {
@@ -217,7 +219,7 @@ function rankingReportTable(countLabel: string, rows: OwnerRankRow[]) {
 function downloadOwnerRanking(file: string, period: PeriodOption, countLabel: string, rows: OwnerRankRow[], today: string) {
     if(!rows.length) return;
     const report = rankingReportTable(countLabel,rows);
-    downloadOwnerReport(`${file}_${period}.pdf`,report.headers,report.rows,periodLabel(period,today),report.totalRow);
+    return downloadOwnerReport(`${file}_${period}.pdf`,report.headers,report.rows,periodLabel(period,today),report.totalRow);
 }
 /** Owner-only PDF formatting; Manager and Staff exports are unchanged. */
 function downloadOwnerReport(filename: string, headers: string[], rows: OwnerCsvCell[][], dateRange: string, totalRow: OwnerCsvCell[]) {
@@ -233,14 +235,14 @@ function downloadOwnerReport(filename: string, headers: string[], rows: OwnerCsv
         dateRange,
     };
     const prefix = filename.replace(/\.pdf$/i, "").replace(/[^a-zA-Z0-9_-]/g, "_");
-    void import("./_shared").then(module => {
+    return import("./_shared").then(module => {
         return module.exportTableAsPdf(table, context, prefix, {centerColumns:true,totalRow:totalRow.map(cell=>String(cell ?? "Unavailable")),currencyNote:true});
-    }).catch(error => console.error("Owner PDF export failed:", error));
+    });
 }
-function OwnerExportButton({label,onExport,disabled=false}:{label:string;onExport:()=>void;disabled?:boolean}) {
+function OwnerExportButton({label,onExport,disabled=false}:{label:string;onExport:()=>Promise<void>|undefined;disabled?:boolean}) {
     return <button type="button" aria-label={`Download ${label} PDF`}
                    title={disabled ? "Verified data unavailable" : `Download ${label} PDF`}
-                   disabled={disabled} onClick={onExport}
+                   disabled={disabled} onClick={async () => { const proof = await confirmSensitiveDownload("dashboard", `${label} PDF`); if (!proof) return; try { const task = onExport(); if (!task) return; await task; await markSensitiveDownloadStarted(proof); } catch { window.alert("Unable to download this report."); } }}
                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#E3D8EA] bg-white text-[#5A35A5] transition hover:bg-[#F5F0FF] disabled:cursor-not-allowed disabled:opacity-40">
         <Download size={16} aria-hidden="true" />
     </button>;
@@ -350,7 +352,7 @@ function OwnerTableEmpty({connected,empty}:{connected:boolean;empty:string}) {
     return <div className="flex min-h-[150px] items-center justify-center px-4 text-center text-[11px] text-[#86778F]">{connected?empty:"Ranking data unavailable. Refresh to try again."}</div>;
 }
 type OwnerRankRow = {key:string;name:string;secondary:string;count:number;revenue:number};
-function OwnerRankingPanel({title,icon,tone,rows,countLabel,period,onPeriodChange,onViewAll,onExport,loading=false}:{loading?:boolean;title:string;icon:React.ReactNode;tone:OwnerIconTone;rows:OwnerRankRow[]|null;countLabel:string;period:PeriodOption;onPeriodChange:(v:PeriodOption)=>void;onViewAll:()=>void;onExport:()=>void}) {
+function OwnerRankingPanel({title,icon,tone,rows,countLabel,period,onPeriodChange,onViewAll,onExport,loading=false}:{loading?:boolean;title:string;icon:React.ReactNode;tone:OwnerIconTone;rows:OwnerRankRow[]|null;countLabel:string;period:PeriodOption;onPeriodChange:(v:PeriodOption)=>void;onViewAll:()=>void;onExport:()=>Promise<void>|undefined}) {
     return <div className="flex min-h-[250px] min-w-0 flex-col overflow-visible rounded-2xl border border-[#E7DFEC] bg-white shadow-sm">
         <div className="flex min-h-[56px] min-w-0 flex-wrap items-center justify-between gap-2 px-4 pt-3.5">
             <div className="flex min-w-0 flex-1 basis-[150px] items-center gap-2.5">

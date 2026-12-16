@@ -569,7 +569,7 @@ async function loadRestockHistory(
         variantName: asText(row.variant_name) || undefined,
         branch:
             asText(row.branch_name) ||
-            (row.branch_id ? `Branch ${row.branch_id}` : "Unassigned Branch"),
+            (row.branch_id ? `Branch ${row.branch_id}` : (asText(row.module).toLowerCase() === "authentication" && asText(row.employee_role).toLowerCase() === "owner" ? "All branches (store-wide)" : "Unassigned Branch")),
         quantityAdded: asNumber(row.quantity_added),
         // Exact time and product identity for the Inventory stock activity list.
         time: asText(row.restock_time) || undefined,
@@ -776,11 +776,41 @@ function bookingRevenue(bookings: Array<Record<string, unknown>>) {
         .reduce((sum, booking) => sum + asNumber(booking.amount), 0);
 }
 
+// Only the public-facing reference changes; the stored export UUID is still
+// required by the authentication backend to finalize downloads idempotently.
+function downloadAuditPresentation(row: Record<string, unknown>, includeLoginRecords: boolean) {
+    let details = asText(row.details);
+    let referenceNumber = asText(row.reference_number) || "-";
+    if (includeLoginRecords && asText(row.entity_type) === "sensitive_export" &&
+        asText(row.action).toLowerCase() === "download initiated") {
+        let employeeCode = "";
+        const removeLegacyNote = (message: string) => message.replace(/\s*File saving is not verified\.\s*$/i, "").trim();
+        try {
+            const data = JSON.parse(details);
+            if (data && typeof data === "object" && !Array.isArray(data)) {
+                // New records preserve the employee code at authorization time.
+                employeeCode = typeof data.employee_code === "string" ? data.employee_code.trim() : "";
+                if (typeof data.message === "string") data.message = removeLegacyNote(data.message);
+                details = JSON.stringify(data);
+            } else if (typeof data === "string") {
+                details = JSON.stringify(removeLegacyNote(data));
+            }
+        } catch {
+            // Support historical plain-text records without rewriting the database.
+            details = removeLegacyNote(details);
+        }
+        const accountId = asText(row.employee_id);
+        referenceNumber = employeeCode || asText(row.employee_code) || (accountId ? `Account ID: ${accountId}` : "-");
+    }
+    return { referenceNumber, details };
+}
+
 async function loadEmployeeActions(
     connection: Connection,
     storeId: number,
     branchId: number | null,
-    range: DateRange
+    range: DateRange,
+    includeLoginRecords = false
 ) {
     let query = `
         SELECT
@@ -793,7 +823,9 @@ async function loadEmployeeActions(
             ea.reference_number,
             ea.action,
             ea.entity_id AS reference_id,
-            JSON_UNQUOTE(ea.details) AS details,
+            ea.entity_type,
+            ${includeLoginRecords ? "audit_user.employee_code," : ""}
+                JSON_UNQUOTE(ea.details) AS details,
             br.branch_name,
 
             DATE_FORMAT(
@@ -810,8 +842,10 @@ async function loadEmployeeActions(
                  LEFT JOIN branches br
                            ON br.id = ea.branch_id
                                AND br.store_id = ea.store_id
+            ${includeLoginRecords ? "LEFT JOIN users audit_user ON audit_user.id = ea.user_id AND audit_user.store_id = ea.store_id" : ""}
 
         WHERE ea.store_id = ?
+            ${includeLoginRecords ? "" : "AND NOT (LOWER(TRIM(ea.module)) = 'authentication' AND LOWER(TRIM(ea.action)) = 'successful login') AND COALESCE(ea.entity_type, '') <> 'sensitive_export'"}
           AND ea.created_at >= CONCAT(?, ' 00:00:00')
           AND ea.created_at < DATE_ADD(CONCAT(?, ' 00:00:00'), INTERVAL 1 DAY)
     `;
@@ -855,18 +889,14 @@ async function loadEmployeeActions(
         module:
             asText(row.module),
 
-        referenceNumber:
-            asText(row.reference_number) || "-",
+        ...downloadAuditPresentation(row, includeLoginRecords),
 
         referenceId:
             asText(row.reference_id) || "-",
 
-        details:
-            asText(row.details),
-
         branch:
             asText(row.branch_name) ||
-            (row.branch_id ? `Branch ${row.branch_id}` : "Unassigned Branch"),
+            (row.branch_id ? `Branch ${row.branch_id}` : String(row.employee_role).toLowerCase() === "owner" ? "All branches (store-wide)" : "Unassigned Branch"),
 
         branchId:
             row.branch_id != null ? String(row.branch_id) : undefined,
@@ -923,7 +953,7 @@ function normalizeAuditModule(value: string) {
     return moduleName || "Other";
 }
 
-const AUDIT_MODULE_OPTIONS = ["Bookings", "Inventory", "Sales / POS", "Packages"];
+const AUDIT_MODULE_OPTIONS = ["Bookings", "Inventory", "Sales / POS", "Packages", "Authentication", "Audit Logs", "Dashboard"];
 
 // Staff permission changes are retained in employee_actions for security
 // auditing but are not displayed in this operational Audit Logs workspace.
@@ -986,25 +1016,28 @@ async function loadAuditLogs(
     role: Role,
     branchId: number | null,
     staffId: number | null,
+    managerId: number | null,
     range: DateRange,
     searchParams: URLSearchParams
 ) {
     // This is the same query used by the original employee actions screen.
     // Managers / staff are restricted to their JWT branch in the caller.
-    const sourceActions = await loadEmployeeActions(connection, storeId, branchId, range);
+    const sourceActions = await loadEmployeeActions(connection, storeId, branchId, range, true);
     const moduleFilter = normalizeAuditModule(asText(searchParams.get("module")).slice(0, 100));
     const hasModuleFilter = Boolean(asText(searchParams.get("module")));
     const search = asText(searchParams.get("search")).toLowerCase().slice(0, 120);
 
     const matchingActions = sourceActions.filter((record) => {
         const employeeRole = record.employeeRole.trim().toLowerCase();
-        // Do not expose owner actions, even when the records came from the
-        // unrestricted legacy report. Only manager + staff for owner;
-        // only staff for manager; only self for staff.
+        // Successful logins and sensitive download events extend the original
+        // operational audit visibility. Owners see their store; managers see
+        // their own events and existing permitted staff actions in their branch.
         const isManagerAction = employeeRole === "manager" || employeeRole.endsWith(" manager");
         const isStaffAction = employeeRole === "staff" || employeeRole.endsWith(" staff");
-        if (role === "owner" && !isManagerAction && !isStaffAction) return false;
-        if (role === "manager" && !isStaffAction) return false;
+        const isLogin = record.module.trim().toLowerCase() === "authentication" && record.action.trim().toLowerCase() === "successful login";
+        const isDownload = ["download authorized", "download initiated"].includes(record.action.trim().toLowerCase());
+        if (role === "owner" && !isManagerAction && !isStaffAction && !((isLogin || isDownload) && employeeRole === "owner")) return false;
+        if (role === "manager" && !isStaffAction && !((isLogin || isDownload) && isManagerAction && record.employeeId === managerId)) return false;
         if (role === "staff" && (!isStaffAction || record.employeeId !== staffId)) return false;
 
         if (isStaffManagementAudit(record.module)) return false;
@@ -1208,7 +1241,7 @@ export async function GET(request: NextRequest) {
                 return jsonError("You do not have permission to view these audit logs.", 403);
             }
             const audit = await loadAuditLogs(
-                connection, storeId, role, branchId, staffId, range, searchParams
+                connection, storeId, role, branchId, staffId, managerId, range, searchParams
             );
             return NextResponse.json({ success: true, data: audit });
         }

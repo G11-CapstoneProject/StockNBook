@@ -595,20 +595,30 @@ export default function AuthModal({
         setOtpResendTimer(0); setOtpTimer(0);
     };
     const startRecovery = () => {
-        setRecoveryEmail(email.trim()); setPassword(""); setConfirmPassword(""); setLoginError(""); setLoginLockNotice(null);
+        setRecoveryEmail(""); setPassword(""); setConfirmPassword(""); setLoginError(""); setLoginLockNotice(null);
         setRecoveryToken(""); setNewPassword(""); setNewConfirmPassword(""); setRecoveryError(""); setRecoveryStage("email");
+        setOtpDialogOpen(false); setOtp(""); setOtpBlocked(false); setOtpVerificationSuccess(false); setOtpVerificationError("");
         setOtpResendTimer(0); setOtpTimer(0);
     };
     const requestRecovery = async (event?: React.FormEvent) => {
         event?.preventDefault();
         if (otpLoading || loading || otpResendTimer > 0) return;
-        if (!/^\S+@\S+\.\S+$/.test(recoveryEmail.trim())) { setRecoveryError("Enter a valid email address."); return; }
+        const submittedEmail = recoveryEmail.trim();
+        if (!/^\S+@\S+\.\S+$/.test(submittedEmail) || submittedEmail.length > 255) { setRecoveryError("Enter a valid email address."); return; }
         setLoading(true); setOtpLoading(true); setRecoveryError(""); setOtpVerificationError("");
         try {
             const response = await fetch("/api/auth", { method: "POST", headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ action: "request_password_reset", email: recoveryEmail }) });
+                body: JSON.stringify({ action: "request_password_reset", email: submittedEmail }) });
             const data = await response.json();
             if (!response.ok || data.otp_sent !== true) {
+                if (["EMAIL_NOT_FOUND", "RECOVERY_ACCOUNT_INELIGIBLE"].includes(data.code)) {
+                    // A rejected account must stay on the email form, including during a resend.
+                    setRecoveryStage("email"); setRecoveryToken(""); setOtpDialogOpen(false);
+                    setOtp(""); setOtpBlocked(false); setOtpVerificationSuccess(false);
+                    setOtpTimer(0); setOtpResendTimer(0);
+                    setRecoveryError(data.code === "EMAIL_NOT_FOUND" ? "No account found with this email address." : data.error || "Password recovery is unavailable for this account. Please contact your administrator.");
+                    return;
+                }
                 const retryAfter = Number(data.retry_after_seconds);
                 if (Number.isFinite(retryAfter) && retryAfter > 0) setOtpResendTimer(Math.ceil(retryAfter));
                 if (data.code === "RECOVERY_OTP_DELIVERY_FAILED" && recoveryStage === "otp") {
@@ -617,6 +627,7 @@ export default function AuthModal({
                 }
                 throw new Error(data.error || "Unable to request a verification code. Please try again.");
             }
+            setRecoveryEmail(submittedEmail);
             setRecoveryStage("otp"); setOtp(""); setOtpBlocked(false); setOtpVerificationSuccess(false);
             setOtpTimer(Number(data.expires_in || 180)); setOtpResendTimer(Number(data.resend_in || 60)); setOtpDialogOpen(true);
         } catch (err) {
@@ -1258,8 +1269,8 @@ export default function AuthModal({
                             <div className="snb-auth-form-stage mt-8 space-y-5">
                                 {(recoveryStage === "email" || recoveryStage === "otp") && (
                                     <form className="space-y-5" onSubmit={requestRecovery}>
-                                        <TextInput label="Email address" placeholder="you@yourbusiness.com" value={recoveryEmail} disabled={loading || otpLoading} onChange={value => { setRecoveryEmail(value); setRecoveryError(""); setOtpVerificationError(""); setOtpResendTimer(0); if (recoveryStage === "otp") { setRecoveryStage("email"); setOtpDialogOpen(false); setOtp(""); setOtpBlocked(false); setOtpTimer(0); } }} icon={<Mail className="h-5 w-5 text-[#7A6E88]" />} errorMessage={recoveryError && <p role="alert" className="mt-1.5 text-sm text-red-600">{recoveryError}</p>} />
-                                        <p className="text-sm text-[#7A6E88]">If an account is registered with this email, a verification code will be sent. Platform Administrators should contact their administrator for recovery.</p>
+                                        <TextInput label="Email address" placeholder="you@yourbusiness.com" autoComplete="off" value={recoveryEmail} disabled={loading || otpLoading} onChange={value => { setRecoveryEmail(value); setRecoveryError(""); setOtpVerificationError(""); setOtpResendTimer(0); if (recoveryStage === "otp") { setRecoveryStage("email"); setOtpDialogOpen(false); setOtp(""); setOtpBlocked(false); setOtpTimer(0); } }} icon={<Mail className="h-5 w-5 text-[#7A6E88]" />} errorMessage={recoveryError && <p role="alert" className="mt-1.5 text-sm text-red-600">{recoveryError}</p>} />
+                                        <p className="text-sm text-[#7A6E88]">Enter your registered email address to receive a verification code. Platform Administrators should contact their administrator for recovery.</p>
                                         <button type="submit" disabled={loading || otpLoading || otpResendTimer > 0} className="w-full rounded-lg bg-[#2D1B4E] px-5 py-3 font-medium text-white disabled:opacity-60">{loading ? "Please wait..." : otpResendTimer > 0 ? `Try again in ${otpResendTimer}s` : "Send verification code"}</button>
                                         {recoveryStage === "otp" && <button type="button" onClick={() => setOtpDialogOpen(true)} className="w-full text-sm font-medium text-[#2D1B4E]">Enter verification code</button>}
                                     </form>
@@ -2251,7 +2262,7 @@ function SignupOtpDialog({
                     <Sparkles className="absolute -right-1 top-1 h-4 w-4 text-[#C9951A]" /><Sparkles className="absolute -left-1 bottom-3 h-3.5 w-3.5 text-[#C9951A]" />
                 </div>
                 <h2 id="signup-otp-title" className="mt-4 font-serif text-[32px] font-semibold leading-tight text-[#2D1B4E]">{verified ? "Verified Successfully" : "Verify your email"}</h2>
-                <p className="mt-2 text-sm leading-6 text-[#7A6E88]">{verified ? "Your email has been verified." : recovery ? "If this email is registered, enter the reset code sent to" : "Enter the 6-digit code sent to"}</p>
+                <p className="mt-2 text-sm leading-6 text-[#7A6E88]">{verified ? "Your email has been verified." : recovery ? "Enter the reset code sent to" : "Enter the 6-digit code sent to"}</p>
                 {!verified && <p className="mt-0.5 break-all text-sm font-bold text-[#2D1B4E]">{email}</p>}
                 <div className="mt-6 flex justify-center gap-2 sm:gap-3">
                     {otpDigits.map((digit, index) => (
@@ -2334,6 +2345,7 @@ function TextInput({
                        label,
                        placeholder,
                        type = "text",
+                       autoComplete,
                        value,
                        onChange,
                        icon,
@@ -2344,6 +2356,7 @@ function TextInput({
     label: string;
     placeholder: string;
     type?: string;
+    autoComplete?: string;
     value?: string;
     onChange?: (value: string) => void;
     icon?: React.ReactNode;
@@ -2375,6 +2388,7 @@ function TextInput({
 
                 <input
                     type={resolvedType}
+                    autoComplete={autoComplete}
                     inputMode={type === "tel" ? "tel" : undefined}
                     placeholder={placeholder}
                     value={value}

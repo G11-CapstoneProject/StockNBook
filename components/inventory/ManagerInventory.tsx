@@ -1,5 +1,7 @@
 "use client";
 
+import { confirmSensitiveDownload, markSensitiveDownloadStarted } from "@/hooks/useCurrentUser";
+
 import * as React from "react";
 import * as XLSX from "xlsx";
 import { formatInventoryBalance } from "./_shared";
@@ -236,9 +238,12 @@ async function downloadManagerInventoryReport(
     title: string, headers: string[], rows: string[][],
     branchName: string, dateRange: string, filename: string, filters: string[] = []
 ) {
+    const exportProof = await confirmSensitiveDownload("inventory", title);
+    if (!exportProof) return;
     downloadInventoryPdf({ title, headers, rows }, {
         storeName: sessionStorage.getItem("store_name") || "StockNBook", branch: branchName, dateRange, filters,
     }, filename);
+    await markSensitiveDownloadStarted(exportProof, `${filename.replace(/\.pdf$/i, "")}.pdf`);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2537,13 +2542,16 @@ function ManagerInventoryTable({
     );
     const [exportToast, setExportToast] = React.useState<SuccessToastMessage | null>(null);
     const closeExportToast = React.useCallback(() => setExportToast(null), []);
-    const exportInventory = () => {
+    const exportInventory = async () => {
+        const exportProof = await confirmSensitiveDownload("inventory", "Branch Consumable Product List");
+        if (!exportProof) return;
         try {
             const [headers, ...rows] = getManagerInventoryExportRows(products);
             downloadInventoryPdf({ title: "Branch Consumable Product List", headers: headers.map(String), rows: rows.map(row => row.map(String)) }, {
                 storeName, branch: branchName, dateRange: inventoryTodayLabel(),
                 filters: [`Category: ${selectedCategory === "All" ? "All Categories" : selectedCategory} | Status: ${statusFilter}`],
             }, "stocknbook_branch_consumable_product_list");
+            await markSensitiveDownloadStarted(exportProof, "stocknbook_branch_consumable_product_list.pdf");
             setExportToast({title: "Inventory export started", message: "PDF report prepared. Check your browser downloads."});
         } catch (error) {
             setExportToast({title: "Unable to export inventory", message: error instanceof Error ? error.message : "Please try again.", tone: "error"});
@@ -3926,19 +3934,20 @@ export function InventoryDialogs({ inv }: { inv: InventoryController }) {
 
             {inv.showConfirmProductSaveDialog && inv.pendingProductSave && (
                 <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/40 px-4 backdrop-blur-sm">
-                    <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-xl sm:p-6">
+                    <div role="alertdialog" aria-modal="true" aria-label="Confirm product changes" className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-xl sm:p-6">
                         <div className="mb-3 flex items-start justify-between gap-4">
                             <div>
                                 <h3 className="text-[19px] font-bold text-[#1A1220]">
                                     {productSaveTitle}
                                 </h3>
                                 <p className="mt-1 text-sm text-[#6A5D6F]">
-                                    Are you sure you want to save this product?
+                                    {inv.pendingProductSave.mode === "edit" ? "Are you sure you want to update this product?" : "Are you sure you want to add this product?"}
                                 </p>
                             </div>
                             <button
                                 type="button"
                                 onClick={closeConfirmProductSaveDialog}
+                                disabled={inv.productSaving}
                                 className="text-[#9B8AAA] hover:text-[#1A1220]"
                             >
                                 ✕
@@ -3949,6 +3958,7 @@ export function InventoryDialogs({ inv }: { inv: InventoryController }) {
                             <button
                                 type="button"
                                 onClick={closeConfirmProductSaveDialog}
+                                disabled={inv.productSaving}
                                 className="rounded-xl border border-[#E6DDF0] bg-white px-4 py-2 text-sm font-medium text-[#6A5D6F] hover:bg-[#F7F1FF]"
                             >
                                 Cancel
@@ -3956,9 +3966,10 @@ export function InventoryDialogs({ inv }: { inv: InventoryController }) {
                             <button
                                 type="button"
                                 onClick={() => void confirmSaveProduct()}
+                                disabled={inv.productSaving || !inv.belowCostAcknowledged}
                                 className="rounded-xl bg-[#2B174C] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1B0D31]"
                             >
-                                {productSaveButton}
+                                {inv.productSaving ? "Saving..." : productSaveButton}
                             </button>
                         </div>
                     </div>
@@ -4886,6 +4897,18 @@ function ProductForm({
                 </>
             )}
 
+            {inv.belowCostRows.length > 0 && (
+                <div className="space-y-2 rounded-xl border border-[#F0D4A1] bg-[#FFF8E8] p-3" role="group" aria-label="Below-cost pricing warning">
+                    <p className="text-sm font-semibold text-[#8B5714]">Selling price is below cost price</p>
+                    <ul className="space-y-1 text-xs text-[#8B5714]">
+                        {inv.belowCostRows.map((row, index) => <li key={index}>{row.label}: Cost {money(Number(row.cost))} · Selling {money(Number(row.selling))}</li>)}
+                    </ul>
+                    <label className="flex items-start gap-2 text-sm text-[#5A476A]">
+                        <input type="checkbox" className="mt-1 h-4 w-4 accent-[#2B174C]" checked={inv.belowCostAcknowledged} onChange={e => inv.acknowledgeBelowCost(e.target.checked)} />
+                        <span>I understand the selling price is lower than the cost price and agree to continue.</span>
+                    </label>
+                </div>
+            )}
             {inv.editingId && onDeleteProduct ? (
                 <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2">
                     <button
@@ -4901,7 +4924,8 @@ function ProductForm({
 
                     <button
                         type="submit"
-                        className="w-full rounded-xl bg-[#2B174C] py-3 text-sm font-semibold text-white transition hover:bg-[#1B0D31]"
+                        disabled={!inv.belowCostAcknowledged || inv.productSaving}
+                        className="w-full rounded-xl bg-[#2B174C] py-3 text-sm font-semibold text-white transition hover:bg-[#1B0D31] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         UPDATE PRODUCT
                     </button>
@@ -4909,7 +4933,8 @@ function ProductForm({
             ) : (
                 <button
                     type="submit"
-                    className="w-full rounded-xl bg-[#2B174C] py-3 text-sm font-semibold text-white transition hover:bg-[#1B0D31]"
+                    disabled={!inv.belowCostAcknowledged || inv.productSaving}
+                    className="w-full rounded-xl bg-[#2B174C] py-3 text-sm font-semibold text-white transition hover:bg-[#1B0D31] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                     Save Product
                 </button>

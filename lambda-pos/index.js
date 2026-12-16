@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 const mysql = require("mysql2/promise");
 const jwt = require("jsonwebtoken");
+const crypto = require("crypto");
 // ===== BEGIN StockNBook identification numbers (identical in lambda-auth, lambda-pos, lambda-products, lambda-rental-inventory) =====
 const identifiers = (() => {
     /*
@@ -694,6 +695,17 @@ function requirePosEnv(name, alias) {
 // ===== ENV SECURITY CHANGE: Required JWT environment variable BEGIN =====
 // MERGE FIX: Use the existing POS environment validator.
 const JWT_SECRET = requirePosEnv("JWT_SECRET");
+// Dedicated export requests must carry a recent password confirmation for this
+// exact session. Use a derived signing key so an export proof is not a login JWT.
+function hasSalesExportProof(proof, sessionToken, allowBookingProof = false) {
+    if (typeof proof !== "string" || proof.length > 2048 || !proof) return false;
+    try {
+        const exportKey = crypto.createHmac("sha256", JWT_SECRET).update("stocknbook:sensitive-download:v1").digest();
+        const claims = jwt.verify(proof, exportKey, { algorithms: ["HS256"], audience: "stocknbook:sensitive-download" });
+        return (claims.scope === "sales" || (allowBookingProof && claims.scope === "bookings")) && claims.session_hash === crypto.createHash("sha256").update(sessionToken).digest("hex");
+    } catch { return false; }
+}
+
 // ===== ENV SECURITY CHANGE: Required JWT environment variable END =====
 
 
@@ -2546,6 +2558,13 @@ exports.handler = async (event) => {
         ]);
         if (posAccess !== "full" && !posReadActions.has(action)) {
             return jsonResponse(403, headers, { error: "Full POS access is required for this action." });
+        }
+
+        const needsExportProof = action === "get_pos_invoice_detail" ||
+            (["get_owner_sales_report", "get_branch_sales_report"].includes(action) && body.vat_export === true);
+        const allowBookingProof = action === "get_pos_invoice_detail" && String(body.sales_source || "").trim().toUpperCase() === "BOOKING";
+        if (needsExportProof && !hasSalesExportProof(body.export_proof, authHeader.replace(/^Bearer\s+/i, ""), allowBookingProof)) {
+            return jsonResponse(403, headers, { code: "EXPORT_PASSWORD_REQUIRED", error: "Confirm your current password before downloading this report." });
         }
 
         const requestedBranchId =

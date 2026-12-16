@@ -2,7 +2,7 @@
 "use client";
 
 import * as XLSX from "xlsx";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     type Branch,
     type Category,
@@ -923,6 +923,22 @@ export function useInventoryController() {
 
     const [hasVariants, setHasVariants] = useState(false);
     const [variants, setVariants] = useState<ProductFormVariant[]>([]);
+    // A lower selling price is allowed only after the operator acknowledges the
+    // exact current price pairs. Reset the acknowledgment on changes/reopening.
+    const pricingRows = hasVariants ? variants.map((v, index) => ({
+        label: Object.values(v.variantValues || {}).filter(Boolean).join(" / ") || `Variant ${index + 1}`,
+        cost: v.originalPrice, selling: v.salesPrice,
+    })) : [{ label: "Product", cost: originalPrice, selling: salesPrice }];
+    const belowCostRows = pricingRows.filter(row => Number.isFinite(Number(row.cost || 0)) && Number.isFinite(Number(row.selling || 0)) &&
+        Math.round(Number(row.cost || 0) * 100) > Math.round(Number(row.selling || 0) * 100));
+    const priceSignature = JSON.stringify([editingId, name, hasVariants, pricingRows]);
+    const [acknowledgedPriceSignature, setAcknowledgedPriceSignature] = useState<string | null>(null);
+    const belowCostAcknowledged = belowCostRows.length === 0 || acknowledgedPriceSignature === priceSignature;
+    const acknowledgeBelowCost = (checked: boolean) => setAcknowledgedPriceSignature(checked ? priceSignature : null);
+    useEffect(() => { setAcknowledgedPriceSignature(null); }, [showForm, priceSignature]);
+    const productSaveInProgress = useRef(false);
+    const [productSaving, setProductSaving] = useState(false);
+
 
     const [productBranchId, setProductBranchId] = useState(
         session.role === "manager" || session.role === "staff" ? session.branchId : ""
@@ -1612,6 +1628,11 @@ export function useInventoryController() {
 
     function handleSubmitProduct(e: FormSubmitEvent) {
         e.preventDefault();
+        if (productSaveInProgress.current || showConfirmProductSaveDialog) return;
+        if (!belowCostAcknowledged) {
+            alert("Please acknowledge that the selling price is lower than the cost price before saving.");
+            return;
+        }
 
         const cleanName = name.trim();
         const cleanCategory = category.trim();
@@ -1711,7 +1732,24 @@ export function useInventoryController() {
         setShowConfirmProductSaveDialog(true);
     }
 
-    async function confirmSaveProduct(
+    async function confirmSaveProduct(productDataOverride?: ProductSaveWithPurchase) {
+        if (!pendingProductSave || productSaveInProgress.current || !belowCostAcknowledged) return false;
+        // The pending snapshot must still contain the acknowledged pricing.
+        const data = productDataOverride ?? (pendingProductSave.mode === "edit" ? pendingProductSave.after : pendingProductSave.data);
+        const currentPairs = pricingRows.map(row => [Number(row.cost || 0), Number(row.selling || 0)]);
+        const pendingPairs = data.hasVariants ? (data.variants || []).map(row => [Number(row.originalPrice || 0), Number(row.salesPrice || 0)]) : [[Number(data.originalPrice || 0), Number(data.salesPrice || 0)]];
+        if (JSON.stringify(currentPairs) !== JSON.stringify(pendingPairs)) {
+            alert("Pricing changed. Review the prices and confirm the product again.");
+            closeConfirmProductSaveDialog();
+            return false;
+        }
+        productSaveInProgress.current = true;
+        setProductSaving(true);
+        try { return await performConfirmedProductSave(productDataOverride); }
+        finally { productSaveInProgress.current = false; setProductSaving(false); }
+    }
+
+    async function performConfirmedProductSave(
         productDataOverride?: ProductSaveWithPurchase
     ) {
         if (!pendingProductSave) return false;
@@ -2141,6 +2179,7 @@ export function useInventoryController() {
         setOriginalPrice,
         salesPrice,
         setSalesPrice,
+        belowCostRows, belowCostAcknowledged, acknowledgeBelowCost, productSaving,
 
         hasVariants,
         setHasVariants,

@@ -1,5 +1,7 @@
 "use client";
 
+import { confirmSensitiveDownload, markSensitiveDownloadStarted } from "@/hooks/useCurrentUser";
+
 import {
     Fragment,
     type ComponentType,
@@ -6093,10 +6095,13 @@ export function ReportsWorkspace({
         };
     }
 
-    function exportDoc(
+    async function exportDoc(
         table: ExportTable,
         filenamePrefix = "stocknbook-full-inventory"
     ) {
+        const scope = /^(pos|sales)/.test(filenamePrefix) ? "sales" : /^booking/.test(filenamePrefix) ? "bookings" : /^employee-actions/.test(filenamePrefix) ? "audit_logs" : /inventory|restock/.test(filenamePrefix) ? "inventory" : null;
+        const exportProof = scope ? await confirmSensitiveDownload(scope, `${table.title} (DOC)`) : null;
+        if (scope && !exportProof) return;
         const rows = table.rows
             .map(
                 (row) =>
@@ -6136,6 +6141,7 @@ export function ReportsWorkspace({
             "application/msword;charset=utf-8",
             documentHtml
         );
+        if (exportProof) await markSensitiveDownloadStarted(exportProof, `${filenamePrefix}-${startDate}.doc`);
     }
 
     async function exportExcel(
@@ -6143,6 +6149,9 @@ export function ReportsWorkspace({
         filenamePrefix = "stocknbook-full-inventory",
         sheetName = "Inventory Report"
     ) {
+        const scope = /^(pos|sales)/.test(filenamePrefix) ? "sales" : /^booking/.test(filenamePrefix) ? "bookings" : /^employee-actions/.test(filenamePrefix) ? "audit_logs" : /inventory|restock/.test(filenamePrefix) ? "inventory" : null;
+        const exportProof = scope ? await confirmSensitiveDownload(scope, `${table.title} (XLSX)`) : null;
+        if (scope && !exportProof) return;
         // Spreadsheet generation is an export-only feature. Lazy-load XLSX so
         // normal report viewing does not pay the bundle/parse cost on startup.
         const XLSX = await import("xlsx");
@@ -6168,12 +6177,16 @@ export function ReportsWorkspace({
         const workbook = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
         XLSX.writeFile(workbook, `${filenamePrefix}-${startDate}.xlsx`);
+        if (exportProof) await markSensitiveDownloadStarted(exportProof, `${filenamePrefix}-${startDate}.xlsx`);
     }
 
-    function exportPdf(
+    async function exportPdf(
         table: ExportTable,
         filenamePrefix = "stocknbook-full-inventory"
     ) {
+        const scope = /^(pos|sales)/.test(filenamePrefix) ? "sales" : /^booking/.test(filenamePrefix) ? "bookings" : /^employee-actions/.test(filenamePrefix) ? "audit_logs" : /inventory|restock/.test(filenamePrefix) ? "inventory" : null;
+        const exportProof = scope ? await confirmSensitiveDownload(scope, `${table.title} (PDF)`) : null;
+        if (scope && !exportProof) return;
         const pdf = createTablePdf({
             title: table.title,
             storeName: activeStoreName,
@@ -6188,6 +6201,7 @@ export function ReportsWorkspace({
             "application/pdf",
             pdf
         );
+        if (exportProof) await markSensitiveDownloadStarted(exportProof, `${filenamePrefix}-${startDate}.pdf`);
     }
 
     return (
@@ -7159,6 +7173,7 @@ export function AuditLogsWorkspace({
     const [total, setTotal] = useState(0);
     const [page, setPage] = useState(1);
     const [totalPages, setTotalPages] = useState(1);
+    const [auditRevision, setAuditRevision] = useState(0);
     const [loading, setLoading] = useState(true);
     const scrollLoadPending = useRef(false);
     const tableScrollRef = useRef<HTMLDivElement>(null);
@@ -7230,10 +7245,23 @@ export function AuditLogsWorkspace({
             void load();
         }, search.trim() ? 250 : 0);
         return () => { window.clearTimeout(timeout); controller.abort(); };
-    }, [owner, page, requestAuditPage]);
+    }, [owner, page, requestAuditPage, auditRevision]);
+
+    useEffect(() => {
+        const refresh = () => {
+            scrollLoadPending.current = false;
+            if (tableScrollRef.current) tableScrollRef.current.scrollTop = 0;
+            setPage(1); setRows([]); setTotal(0); setTotalPages(1); setLoading(true);
+            setAuditRevision(value => value + 1);
+        };
+        window.addEventListener("stocknbook:download-audit-refresh", refresh);
+        return () => window.removeEventListener("stocknbook:download-audit-refresh", refresh);
+    }, []);
 
     const downloadAuditLogs = async () => {
         if (exporting || loading || total === 0) return;
+        const exportProof = await confirmSensitiveDownload("audit_logs", "Audit Logs / Employee Actions PDF");
+        if (!exportProof) return;
         setExporting(true);
         setError("");
         try {
@@ -7284,6 +7312,7 @@ export function AuditLogsWorkspace({
                 }),
             });
             downloadFile(`stocknbook-audit-logs-${startDate}-to-${endDate}.pdf`, "application/pdf", pdf);
+            await markSensitiveDownloadStarted(exportProof, `stocknbook-audit-logs-${startDate}-to-${endDate}.pdf`);
         } catch (caught) {
             setError(caught instanceof Error ? caught.message : "Failed to download audit logs.");
         } finally {
@@ -7381,7 +7410,7 @@ export function AuditLogsWorkspace({
                         <select aria-label="Filter audit logs by module" value={moduleName}
                                 onChange={(event) => { if (event.target.value !== moduleName) { resetAuditPage(); setModuleName(event.target.value); } }} className={inputStyle}>
                             <option value="">All Modules</option>
-                            {["Bookings", "Inventory", "Sales / POS", "Packages"].map((name) => (
+                            {["Bookings", "Inventory", "Sales / POS", "Packages", "Authentication", "Audit Logs", "Dashboard"].map((name) => (
                                 <option key={name} value={name}>{name}</option>
                             ))}
                         </select>

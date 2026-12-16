@@ -447,7 +447,7 @@ type BookingGrant = { bookingToken: string; bookingReference?: string };
 
 // Keep the existing booking API contract and OTP dialog design.
 function useBookingVerification() {
-    const [dialog, setDialog] = useState<{ payload: Record<string, unknown>; challenge: string } | null>(null);
+    const [dialog, setDialog] = useState<{ payload: Record<string, unknown>; challenge: string; delivery?: "email" | "terminal" } | null>(null);
     const [otp, setOtp] = useState("");
     const [busy, setBusy] = useState(false);
     const [sending, setSending] = useState(false);
@@ -485,7 +485,8 @@ function useBookingVerification() {
             const expires = Number(data.expires_in || 180);
             const resend = Number(data.resend_in || 60);
             deadline.current = Date.now()+expires*1000; resendAt.current = Date.now()+resend*1000;
-            setTimer(expires); setResendTimer(resend); setDialog({payload, challenge:data.challenge});
+            setTimer(expires); setResendTimer(resend); setDialog({payload, challenge:data.challenge,
+                delivery:data.delivery === 'terminal' ? 'terminal' : 'email'});
         } catch (e) {
             if (pending.current) {
                 const failure = e instanceof Error ? e : new Error('Unable to request verification.');
@@ -493,6 +494,11 @@ function useBookingVerification() {
                     const current = pending.current; pending.current = null;
                     setDialog(null); current.reject(failure);
                 } else {
+                    const deliveryFailure = (failure as Error & {code?:string}).code === 'OTP_DELIVERY_FAILED';
+                    if (deliveryFailure) {
+                        // The backend invalidates a failed challenge; don't leave an old code usable in the UI.
+                        deadline.current = 0; setTimer(0); setDialog({payload, challenge:""});
+                    }
                     const retry = Number((failure as Error & {retry_after_seconds?:number}).retry_after_seconds || 0);
                     if (retry > 0) { resendAt.current = Date.now()+retry*1000; setResendTimer(retry); }
                     setError(failure.message);
@@ -535,7 +541,7 @@ function useBookingVerification() {
     }
     const modal = dialog && typeof document !== 'undefined' ? createPortal(
         <BookingOtpDialog email={String(dialog.payload.email || "")} otp={otp} setOtp={value => { setOtp(value); setError(""); }} timer={timer}
-                          resendTimer={resendTimer} blocked={!dialog.challenge} recovery={dialog.payload.purpose !== 'customer_booking_create'}
+                          resendTimer={resendTimer} blocked={!dialog.challenge} recovery={dialog.payload.purpose !== 'customer_booking_create'} localDelivery={dialog.delivery === 'terminal'}
                           loading={busy} sending={sending} verified={verified} error={error} onVerify={verify} onResend={() => { if (resendTimer === 0) void send(dialog.payload); }} onClose={close} />,
         document.body) : null;
     return {requestBookingGrant, modal};
@@ -543,7 +549,7 @@ function useBookingVerification() {
 
 
 function BookingOtpDialog({
-                              email, otp, setOtp, timer, resendTimer, blocked, recovery, loading, sending, verified, error, onVerify, onResend, onClose,
+                              email, otp, setOtp, timer, resendTimer, blocked, recovery, localDelivery, loading, sending, verified, error, onVerify, onResend, onClose,
                           }: {
     email: string;
     otp: string;
@@ -552,6 +558,7 @@ function BookingOtpDialog({
     resendTimer: number;
     blocked: boolean;
     recovery: boolean;
+    localDelivery: boolean;
     loading: boolean;
     sending: boolean;
     verified: boolean;
@@ -629,7 +636,7 @@ function BookingOtpDialog({
                     <Sparkles className="absolute -right-1 top-1 h-4 w-4 text-[#C9951A]" /><Sparkles className="absolute -left-1 bottom-3 h-3.5 w-3.5 text-[#C9951A]" />
                 </div>
                 <h2 id="booking-otp-title" className="mt-4 font-serif text-[32px] font-semibold leading-tight text-[#2D1B4E]">{verified ? "Verified Successfully" : "Verify your email"}</h2>
-                <p className="mt-2 text-sm leading-6 text-[#7A6E88]">{verified ? "Your email has been verified." : sending ? "Requesting your verification code..." : recovery ? "If your details match, enter the code sent to your booking email. If you cannot access it, contact the branch." : blocked ? "Request a verification code for the email address below." : "Enter the 6-digit code sent to"}</p>
+                <p className="mt-2 text-sm leading-6 text-[#7A6E88]">{verified ? "Your email has been verified." : sending ? "Requesting your verification code..." : localDelivery && !blocked ? "Local testing only: if eligible, enter the code from the server terminal. No email was sent." : recovery ? "If your details match, enter the code sent to your booking email. If you cannot access it, contact the branch." : blocked ? "Request a verification code for the email address below." : "Enter the 6-digit code sent to"}</p>
                 {!verified && !recovery && <p className="mt-0.5 break-all text-sm font-bold text-[#2D1B4E]">{email}</p>}
                 <div className="mt-6 flex justify-center gap-2 sm:gap-3">
                     {otpDigits.map((digit, index) => (
@@ -677,14 +684,14 @@ function BookingOtpDialog({
     );
 }
 
-function StatusDrawer({ onClose, storeId, branchId }: { onClose: () => void; storeId: number; branchId: number | null }) {
+function StatusDrawer({ onClose, storeId, branchId, initialReference }: { onClose: () => void; storeId: number; branchId: number | null; initialReference?: string }) {
     const router = useRouter();
     const searchParams = useSearchParams();
 
     const {requestBookingGrant, modal: bookingVerificationModal} = useBookingVerification();
     const [mode, setMode] = useState<SearchMode>("ref");
     const grantRef = useRef("");
-    const [refInput, setRefInput] = useState(() => searchParams.get("ref") || "");
+    const [refInput, setRefInput] = useState(() => initialReference || searchParams.get("ref") || "");
     const [phoneInput, setPhoneInput] = useState(() => searchParams.get("phone") || "");
     const [dateInput, setDateInput] = useState(() => searchParams.get("edate") || "");
 
@@ -819,7 +826,7 @@ function StatusDrawer({ onClose, storeId, branchId }: { onClose: () => void; sto
 
     // On mount — if ref in URL, auto-search and open drawer
     useEffect(() => {
-        const ref = searchParams.get("ref");
+        const ref = initialReference || searchParams.get("ref");
         if (ref) {
             setMode("ref");
             setRefInput(ref);
@@ -1492,6 +1499,11 @@ export default function CustomerBookingPage() {
     const [showSuccess, setShowSuccess] = useState(false);
     const [bookingReference, setBookingReference] = useState("");
     const [submitting, setSubmitting] = useState(false);
+    const [showBookingConfirmation, setShowBookingConfirmation] = useState(false);
+    const [duplicateNotice, setDuplicateNotice] = useState<{
+        exact: boolean; message: string; reference: string; status: string; eventDate: string; confirmation: string;
+    } | null>(null);
+    const [trackerReference, setTrackerReference] = useState("");
     const [verifyingEmail, setVerifyingEmail] = useState(false);
     const [emailGrant, setEmailGrant] = useState<{key: string; reference: string; token: string; expiresAt: number} | null>(null);
     const checkoutBusy = useRef(false);
@@ -2212,6 +2224,7 @@ export default function CustomerBookingPage() {
     }
 
     function resetForm() {
+        setShowBookingConfirmation(false);
         setEmailGrant(null);
         setBookingStep(1);
         setShowOptionalNotes(false);
@@ -2285,8 +2298,9 @@ export default function CustomerBookingPage() {
         }
     }
 
-    async function handleSubmit() {
+    async function handleSubmit(similarBookingConfirmation?: string, confirmed = false) {
         if (checkoutBusy.current) return;
+        if (confirmed || similarBookingConfirmation) setShowBookingConfirmation(false);
         if (!store) { alert("Store not found."); return; }
 
         const errors = validateForm();
@@ -2309,6 +2323,13 @@ export default function CustomerBookingPage() {
         const selectedBranchId = customBranchId;
         if (!selectedBranchId || !branches.some(b=>b.id===selectedBranchId)) {
             alert('Please choose a valid booking branch.'); return;
+        }
+
+        // The initial Submit click only reviews the request. No create_booking
+        // call (or OTP consumption) takes place until the customer confirms.
+        if (!confirmed && !similarBookingConfirmation) {
+            setShowBookingConfirmation(true);
+            return;
         }
 
         const newBooking = {
@@ -2410,6 +2431,7 @@ export default function CustomerBookingPage() {
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     action: "create_booking", bookingToken:emailGrant.token,
+                    ...(similarBookingConfirmation ? { similarBookingConfirmation } : {}),
                     storeId: store.id,
                     branchId: selectedBranchId,
                     ...newBooking,
@@ -2419,6 +2441,11 @@ export default function CustomerBookingPage() {
                     requestedServices:{delivery:serviceDelivery,setup:serviceSetup},
                     expectedFeePolicy:feePolicy,
                     expectedPackagePrice:bookingType==='package'?Number(selectedPackageData?.package_price||0):undefined,
+                    expectedPackageDownPayment: bookingType === "package" ? Number(selectedPackageData?.down_payment_amount || 0) : undefined,
+                    expectedPackageInclusions: bookingType === "package" ? (selectedPackageData?.inclusions || []).map(item => ({
+                        item_type: item.itemType === "rental" ? "rental" : "consumable",
+                        product_id: item.productId ?? null, variant_id: item.variantId ?? null, equipment_id: item.equipmentId ?? null, quantity: Number(item.quantity),
+                    })) : undefined,
                     bookingItems:
                         bookingType === "custom"
                             ? selectedCustomItems.map((item) => ({
@@ -2436,6 +2463,17 @@ export default function CustomerBookingPage() {
             });
             const text = await response.text();
             if (!response.ok) {
+                // The local Next.js route wraps Lambda errors in details; deployed
+                // responses may use the original flat payload.
+                let failure;
+                try { failure = JSON.parse(text); } catch { /* keep existing fallback */ }
+                const detail = failure?.details || failure;
+                if (response.status === 409 && (detail?.code === "DUPLICATE_BOOKING" || detail?.code === "SIMILAR_BOOKING")) {
+                    setDuplicateNotice({ exact: detail.code === "DUPLICATE_BOOKING", message: String(detail.error || "A similar booking already exists."),
+                        reference: String(detail.existingBooking?.reference || ""), status: String(detail.existingBooking?.status || ""),
+                        eventDate: String(detail.existingBooking?.eventDate || ""), confirmation: String(detail.similarBookingConfirmation || "") });
+                    return;
+                }
                 if (response.status === 403) {
                     setEmailGrant(null);
                     setFieldErrors(prev => ({...prev, email: "Email verification expired or is no longer valid. Please verify again."}));
@@ -2457,6 +2495,64 @@ export default function CustomerBookingPage() {
             checkoutBusy.current = false;
             setSubmitting(false);
         }
+    }
+
+    function renderBookingReview() {
+        const estimatedBookingTotal = estimatedBase + (bookingType === "custom" ? selectedCustomTotal : 0) + selectedRentalTotal + estimatedDelivery + estimatedSetup;
+        const configuredDownPayment = Number(selectedPackageData?.down_payment_amount || 0);
+        return (
+            <div className="rounded-xl bg-[#F8F5FC] p-4 sm:p-5">
+                <h3 className="text-base font-bold text-[#2B174C]">Review your request</h3>
+                <p className="mt-1 text-xs text-[#75657E]">Nothing is reserved yet. The store reviews your request before confirming payment and availability.</p>
+                <div className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+                    <SummaryItem label="Booking type" value={bookingType === "package"
+                        ? `Package${packageContentsLabel(selectedPackageData) ? ` · ${packageContentsLabel(selectedPackageData)}` : ""}`
+                        : `Custom · ${selectedCustomItems.length && selectedRentalItems.length ? "Consumables + Rentals" : selectedRentalItems.length ? "Rentals only" : selectedCustomItems.length ? "Consumables only" : "Custom request"}`} />
+                    <SummaryItem label="Branch" value={selectedBranchName || "Choose a branch"} />
+                    <SummaryItem label="Event date" value={date ? (eventDurationType === "multiple" ? `${date} to ${eventEndDate}` : date) : "Choose a date"} />
+                    <SummaryItem label={handoverWord} value={formatSchedule(rentalFrom, handoverTime) || "Not set"} />
+                    {needsReturn && <SummaryItem label="Return" value={formatSchedule(rentalTo, returnTime) || "Not set"} />}
+                    {handoverMethod === "delivery" && <SummaryItem label="Delivery address" value={venue || "Not entered"} />}
+                    {bookingType === "package" && <SummaryItem label="Package" value={selectedPackageData?.name || "Not selected"} />}
+                    {bookingType === "custom" && <SummaryItem label="Custom items" value={`${selectedCustomItems.length} product(s) selected`} />}
+                    {(bookingType === "package" && packageHasIncludedRentals) && <SummaryItem label="Rentals included in package" value={`${[...includedRentalQuantities.values()].reduce((a,b)=>a+b,0)} unit(s) included`} />}
+                    {bookingType === "custom" && <SummaryItem label="Rental items" value={`${selectedRentalItems.length} type(s) selected`} />}
+                    <SummaryItem label="Theme" value={theme || "Not specified"} />
+                </div>
+                {(selectedRentalItems.length > 0 || selectedCustomItems.length > 0 || (bookingType === "package" && !!selectedPackageData?.inclusions?.length)) &&
+                    <div className="mt-4 space-y-2 border-t border-[#E3D8ED] pt-4">
+                        <p className="text-xs font-bold text-[#2B174C]">Included / selected items</p>
+                        {bookingType === "package" && (selectedPackageData?.inclusions || []).map((item, index) =>
+                            <p key={`inc-${index}`} className="text-xs text-[#5F4E75]">{item.productName}{item.variantName ? ` — ${item.variantName}` : ""} × {item.quantity} ({item.itemType === "rental" ? "rental included in package price" : "included"})</p>)}
+                        {bookingType === "custom" && selectedCustomItems.map(item =>
+                            <p key={item.key} className="text-xs text-[#5F4E75]">{item.displayName} × {item.quantity} · {peso(item.salesPrice * item.quantity)}</p>)}
+                        {selectedRentalItems.map(item =>
+                            <p key={item.id} className="text-xs text-[#5F4E75]">{item.name} × {item.quantity} · {rentalDuration} day(s) · {peso(item.dailyRate * item.quantity * rentalDuration)}</p>)}
+                    </div>}
+                <div className="mt-4 space-y-2 border-t border-[#E3D8ED] pt-4 text-sm">
+                    <p className="font-bold text-[#2B174C]">Payment breakdown</p>
+                    {bookingType === "package" && <SummaryItem label="Package price (inclusions covered)" value={peso(estimatedBase)} />}
+                    {bookingType === "custom" && selectedCustomItems.length > 0 && <SummaryItem label="Estimated consumables" value={peso(selectedCustomTotal)} />}
+                    {selectedRentalItems.length > 0 && <SummaryItem label="Estimated rentals" value={peso(selectedRentalTotal)} />}
+                    {serviceDelivery && <SummaryItem label="Delivery fee" value={peso(estimatedDelivery)} />}
+                    {serviceSetup && <SummaryItem label="Setup fee" value={peso(estimatedSetup)} />}
+                    <div className="flex justify-between gap-3 border-t border-[#E3D8ED] pt-3 text-base font-bold text-[#2B174C]">
+                        <span>{bookingType === "custom" && customOrder.trim() ? "Estimated selected items total" : "Estimated total"}</span>
+                        <span>{peso(estimatedBookingTotal)}</span>
+                    </div>
+                    {bookingType === "package" && selectedPackageData && <>
+                        <SummaryItem label="Configured down payment (after approval)" value={peso(configuredDownPayment)} />
+                        <SummaryItem label="Estimated balance after down payment" value={peso(Math.max(0, estimatedBookingTotal - configuredDownPayment))} />
+                    </>}
+                    {bookingType === "custom" && <p className="text-xs leading-5 text-[#75657E]">The store will confirm the final quotation and any required down payment{customOrder.trim() ? ", including pricing for your additional request" : ""}.</p>}
+                    {needsReturn && <p className="text-xs leading-5 text-[#75657E]">{bookingType === "package" ? "Package-included rentals are not charged separately. " : ""}The store will confirm whether a refundable security deposit is required.</p>}
+                    <div className="mt-2 rounded-lg bg-white px-3 py-2 text-sm font-semibold text-[#2B174C]">
+                        <SummaryItem label="Amount due now" value={peso(0)} />
+                        <p className="mt-1 text-xs font-normal leading-5 text-[#75657E]">This is a booking request, not a payment. Payment is requested only after approval.</p>
+                    </div>
+                </div>
+            </div>
+        );
     }
 
     async function copyReference() {
@@ -2682,7 +2778,7 @@ export default function CustomerBookingPage() {
 
                     <button
                         type="button"
-                        onClick={() => setShowStatusDrawer((value) => !value)}
+                        onClick={() => { setTrackerReference(""); setShowStatusDrawer((value) => !value); }}
                         className={`inline-flex h-[42px] shrink-0 items-center gap-2 rounded-xl border px-4 text-sm font-semibold transition ${
                             showStatusDrawer
                                 ? "border-[#2B174C] bg-[#2B174C] text-white shadow-sm"
@@ -2701,9 +2797,11 @@ export default function CustomerBookingPage() {
                 {showStatusDrawer && (
                     <div className="mb-3">
                         <StatusDrawer
+                            key={trackerReference}
                             storeId={store.id}
                             branchId={urlBranchId}
-                            onClose={() => setShowStatusDrawer(false)}
+                            initialReference={trackerReference}
+                            onClose={() => { setShowStatusDrawer(false); setTrackerReference(""); }}
                         />
                     </div>
                 )}
@@ -3433,44 +3531,8 @@ export default function CustomerBookingPage() {
                                 </section>
 
                                 <section aria-label="Review booking" className="space-y-5">
-                                    <div className="rounded-xl bg-[#F8F5FC] p-4 sm:p-5">
-                                        <h3 className="text-base font-bold text-[#2B174C]">Review your request</h3>
-                                        <p className="mt-1 text-xs text-[#75657E]">Nothing is reserved yet. The store reviews your request before confirming payment and availability.</p>
-                                        <div className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
-                                            <SummaryItem label="Booking type" value={bookingType === "package"
-                                                ? `Package${packageContentsLabel(selectedPackageData) ? ` · ${packageContentsLabel(selectedPackageData)}` : ""}`
-                                                : `Custom · ${selectedCustomItems.length && selectedRentalItems.length ? "Consumables + Rentals" : selectedRentalItems.length ? "Rentals only" : "Consumables only"}`} />
-                                            <SummaryItem label="Branch" value={selectedBranchName || "Choose a branch"} />
-                                            <SummaryItem label="Event date" value={date ? (eventDurationType === "multiple" ? `${date} to ${eventEndDate}` : date) : "Choose a date"} />
-                                            <SummaryItem label={handoverWord} value={formatSchedule(rentalFrom, handoverTime) || "Not set"} />
-                                            {needsReturn && <SummaryItem label="Return" value={formatSchedule(rentalTo, returnTime) || "Not set"} />}
-                                            {handoverMethod === "delivery" && <SummaryItem label="Delivery address" value={venue || "Not entered"} />}
-                                            {bookingType === "package" && <SummaryItem label="Package" value={selectedPackageData?.name || "Not selected"} />}
-                                            {bookingType === "custom" && <SummaryItem label="Custom items" value={`${selectedCustomItems.length} product(s) selected`} />}
-                                            {(bookingType === "package" && packageHasIncludedRentals) && <SummaryItem label="Rentals included in package" value={`${[...includedRentalQuantities.values()].reduce((a,b)=>a+b,0)} unit(s) included`} />}
-                                            {bookingType === "custom" && <SummaryItem label="Rental items" value={`${selectedRentalItems.length} type(s) selected`} />}
-                                            <SummaryItem label="Theme" value={theme || "Not specified"} />
-                                        </div>
-                                        {(selectedRentalItems.length > 0 || selectedCustomItems.length > 0 || (bookingType === "package" && !!selectedPackageData?.inclusions?.length)) &&
-                                            <div className="mt-4 space-y-2 border-t border-[#E3D8ED] pt-4">
-                                                <p className="text-xs font-bold text-[#2B174C]">Included / selected items</p>
-                                                {bookingType === "package" && (selectedPackageData?.inclusions || []).map((item, index) =>
-                                                    <p key={`inc-${index}`} className="text-xs text-[#5F4E75]">{item.productName} × {item.quantity} ({item.itemType === "rental" ? "rental included in package price" : "included"})</p>)}
-                                                {bookingType === "custom" && selectedCustomItems.map(item =>
-                                                    <p key={item.key} className="text-xs text-[#5F4E75]">{item.displayName} × {item.quantity}</p>)}
-                                                {selectedRentalItems.map(item =>
-                                                    <p key={item.id} className="text-xs text-[#5F4E75]">{item.name} × {item.quantity} · {rentalDuration} day(s)</p>)}
-                                            </div>}
-                                        <div className="mt-4 border-t border-[#E3D8ED] pt-4">
-                                            {bookingType === "package" && <div className="mb-2 flex justify-between gap-2 text-sm"><span>Package price</span><strong>{peso(estimatedBase)}</strong></div>}
-                                            {bookingType === "custom" && <div className="mb-2 flex justify-between gap-2 text-sm"><span>Estimated consumables</span><strong>{peso(selectedCustomTotal)}</strong></div>}
-                                            {selectedRentalItems.length > 0 && <div className="mb-2 flex justify-between gap-2 text-sm"><span>Estimated rentals</span><strong>{peso(selectedRentalTotal)}</strong></div>}
-                                            <div className="flex justify-between gap-3 text-base font-bold text-[#2B174C]"><span>Estimated total</span><span>{peso(estimatedBase + (bookingType === "custom" ? selectedCustomTotal : 0) + selectedRentalTotal + estimatedDelivery + estimatedSetup)}</span></div>
-                                            <p className="mt-2 text-xs leading-5 text-[#75657E]">Rental equipment in the package is already included in the price. The store will tell you if a refundable security deposit is needed.</p>
-                                            {bookingType === "package" && selectedPackageData && <p className="mt-2 text-xs text-[#75657E]">Configured package down payment: {peso(Number(selectedPackageData.down_payment_amount || 0))}. Payment is requested only after approval.</p>}
-                                        </div>
-                                    </div>
-                                    <button type="button" onClick={handleSubmit} disabled={submitting || verifyingEmail || !emailVerified}
+                                    {renderBookingReview()}
+                                    <button type="button" onClick={() => void handleSubmit()} disabled={submitting || verifyingEmail || !emailVerified || !!duplicateNotice || showBookingConfirmation}
                                             className="h-12 w-full rounded-xl bg-[#2B174C] px-5 font-semibold text-white hover:bg-[#45246F] disabled:opacity-60">
                                         {submitting ? "Submitting request…" : "Submit booking request"}
                                     </button>
@@ -3488,6 +3550,88 @@ export default function CustomerBookingPage() {
                     )}
                 </div>
             </section>
+
+            {/* Final review before creating the booking; the backend still validates all details. */}
+            {showBookingConfirmation && typeof document !== "undefined" && createPortal(
+                <div role="dialog" aria-modal="true" aria-labelledby="booking-confirmation-title"
+                     className="fixed inset-0 z-[290] flex items-center justify-center bg-[#160C27]/65 p-3 backdrop-blur-md sm:p-5"
+                     onKeyDown={event => {
+                         if (event.key === "Escape") { event.preventDefault(); setShowBookingConfirmation(false); }
+                         if (event.key === "Tab") {
+                             const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not([disabled])");
+                             if (!buttons.length) return;
+                             const first = buttons[0], last = buttons[buttons.length - 1];
+                             if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+                             else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+                         }
+                     }}>
+                    <div className="relative flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-[28px] border border-[#E6DDF0] bg-white shadow-2xl">
+                        <div className="relative shrink-0 px-5 pb-4 pt-6 text-center sm:px-8">
+                            <button type="button" aria-label="Close booking confirmation" onClick={() => setShowBookingConfirmation(false)}
+                                    className="absolute right-4 top-4 rounded-full p-1 text-[#806A8C] hover:bg-[#F7F1FF]"><X size={20}/></button>
+                            <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-[#EEE5FA]">
+                                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#2B174C] text-white"><CalendarDays size={25}/></div>
+                            </div>
+                            <h2 id="booking-confirmation-title" className="text-2xl font-bold text-[#2B174C]">Confirm your booking</h2>
+                            <p className="mt-2 text-sm leading-5 text-[#75657E]">Please review the selected items and payment breakdown before submitting your request.</p>
+                            {emailVerified ? <p className="mt-2 flex flex-wrap items-center justify-center gap-1 break-all text-xs font-semibold text-[#318653]"><ShieldCheck size={15}/> Verified email: {email.trim()}</p>
+                                : <p role="alert" className="mt-2 text-sm font-medium text-red-600">Email verification expired. Go back and verify your email again.</p>}
+                        </div>
+                        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 sm:px-7">
+                            {renderBookingReview()}
+                        </div>
+                        <div className="shrink-0 space-y-2 border-t border-[#E6DDF0] bg-white px-4 py-4 sm:px-7">
+                            <button type="button" disabled={submitting || verifyingEmail || !emailVerified}
+                                    onClick={() => void handleSubmit(undefined, true)}
+                                    className="w-full rounded-xl bg-[#2B174C] px-4 py-3 text-sm font-semibold text-white hover:bg-[#45246F] disabled:opacity-60">Yes, Confirm Booking</button>
+                            <button type="button" autoFocus onClick={() => setShowBookingConfirmation(false)}
+                                    className="w-full rounded-xl border border-[#D8CBE7] px-4 py-3 text-sm font-semibold text-[#2B174C] hover:bg-[#F7F1FF]">No, Go Back</button>
+                        </div>
+                    </div>
+                </div>, document.body
+            )}
+
+            {/* Duplicate booking feedback: the backend remains authoritative. */}
+            {duplicateNotice && typeof document !== "undefined" && createPortal(
+                <div role="dialog" aria-modal="true" aria-labelledby="duplicate-booking-title"
+                     className="fixed inset-0 z-[290] flex items-center justify-center overflow-y-auto bg-[#160C27]/65 p-4 backdrop-blur-md">
+                    <div className="relative w-full max-w-md rounded-[28px] border border-[#E6DDF0] bg-white p-6 text-center shadow-2xl sm:p-8">
+                        <button type="button" aria-label="Close booking notice" onClick={() => setDuplicateNotice(null)}
+                                className="absolute right-5 top-5 rounded-full p-1 text-[#806A8C] hover:bg-[#F7F1FF]"><X size={20}/></button>
+                        <div className="mx-auto mb-5 flex h-20 w-20 items-center justify-center rounded-full bg-[#EEE5FA]">
+                            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[#2B174C] text-white"><CalendarDays size={28}/></div>
+                        </div>
+                        <h2 id="duplicate-booking-title" className="text-2xl font-bold text-[#2B174C]">
+                            {duplicateNotice.exact ? "Booking Already Submitted" : "Similar Booking Found"}
+                        </h2>
+                        <p className="mt-3 text-sm leading-6 text-[#75657E]">{duplicateNotice.message}</p>
+                        {duplicateNotice.reference && <div className="mt-5 space-y-2 rounded-xl bg-[#F7F1FF] p-4 text-left text-sm text-[#2B174C]">
+                            <div className="flex flex-wrap justify-between gap-1"><span className="text-[#75657E]">Booking reference</span><strong>{duplicateNotice.reference}</strong></div>
+                            <div className="flex justify-between gap-2"><span className="text-[#75657E]">Event date</span><strong>{duplicateNotice.eventDate}</strong></div>
+                            <div className="flex justify-between gap-2"><span className="text-[#75657E]">Status</span><strong>{duplicateNotice.status}</strong></div>
+                        </div>}
+                        {!duplicateNotice.reference && !duplicateNotice.exact && (
+                            <div className="mt-5 rounded-xl bg-[#FAF6EE] p-3 text-sm leading-5 text-[#886922]">
+                                To protect customer privacy, existing booking details are not shown here. Use your own booking reference in the booking status checker.
+                            </div>
+                        )}
+                        <div className="mt-5 space-y-2">
+                            {!duplicateNotice.exact && duplicateNotice.confirmation && <button type="button" disabled={submitting || !emailVerified}
+                                                                                               onClick={() => { const confirmation = duplicateNotice.confirmation; setDuplicateNotice(null); void handleSubmit(confirmation, true); }}
+                                                                                               className="w-full rounded-xl bg-[#2B174C] px-4 py-3 text-sm font-semibold text-white hover:bg-[#45246F] disabled:opacity-60">Yes, Continue Booking</button>}
+                            <button type="button" autoFocus onClick={() => setDuplicateNotice(null)}
+                                    className="w-full rounded-xl border border-[#D8CBE7] px-4 py-3 text-sm font-semibold text-[#2B174C] hover:bg-[#F7F1FF]">{duplicateNotice.exact ? "Back to Booking Form" : "No, Go Back"}</button>
+                            <button type="button" onClick={() => {
+                                setTrackerReference(duplicateNotice.reference);
+                                setShowStatusDrawer(true); setDuplicateNotice(null);
+                                packageRef.current?.scrollIntoView({ behavior: "smooth" });
+                            }} className={duplicateNotice.exact ? "w-full rounded-xl bg-[#2B174C] px-4 py-3 text-sm font-semibold text-white hover:bg-[#45246F]" : "w-full rounded-xl bg-[#F7F1FF] px-4 py-3 text-sm font-semibold text-[#2B174C] hover:bg-[#EEE5FA]"}>Check Existing Booking</button>
+                        </div>
+                        {!emailVerified && <p className="mt-3 text-xs text-[#806A8C]">Verify your email again before submitting a new request.</p>}
+                        <p className="mt-4 flex items-center justify-center gap-2 text-xs text-[#806A8C]"><ShieldCheck size={15}/> Booking access requires its own verification.</p>
+                    </div>
+                </div>, document.body
+            )}
 
             {/* ── Package Details Modal ── */}
             {detailsPackage && (

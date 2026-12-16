@@ -1,5 +1,7 @@
 "use client";
 
+import { confirmSensitiveDownload, markSensitiveDownloadStarted } from "@/hooks/useCurrentUser";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -31,11 +33,10 @@ function exportTableAsExcel(
     filenamePrefix: string,
     sheetName = "Report",
 ) {
-    void import("./_shared")
+    return import("./_shared")
         .then((module) =>
             module.exportTableAsExcel(table, context, filenamePrefix, sheetName),
-        )
-        .catch((error) => console.error("Dashboard XLSX export failed:", error));
+        );
 }
 
 function exportTableAsDoc(
@@ -43,9 +44,8 @@ function exportTableAsDoc(
     context: ExportContext,
     filenamePrefix: string,
 ) {
-    void import("./_shared")
-        .then((module) => module.exportTableAsDoc(table, context, filenamePrefix))
-        .catch((error) => console.error("Dashboard DOC export failed:", error));
+    return import("./_shared")
+        .then((module) => module.exportTableAsDoc(table, context, filenamePrefix));
 }
 
 type Branch = {
@@ -1651,7 +1651,7 @@ function MDPanel({ title, subtitle, icon, children, onExport, search, setSearch,
             <div className={`flex min-w-0 items-center gap-2.5 ${inlineHeader ? "xl:flex-1" : ""}`}><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#F1EBFF] text-[#5A35A5]">{icon}</span><div className="min-w-0"><h2 className={`text-[15px] font-bold text-[#21132E] ${inlineHeader ? "xl:whitespace-nowrap" : ""}`}>{title}</h2><p className={`mt-0.5 text-[11px] text-[#86778F] ${inlineHeader ? "xl:truncate" : ""}`}>{subtitle}</p></div></div>
             <div className={`flex flex-wrap items-center gap-2 ${inlineHeader ? "xl:shrink-0 xl:flex-nowrap" : ""}`}>{setSearch && <div className="relative"><MdSearch size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-[#9B8AAA]"/><input aria-label={`Search ${title}`} value={search || ""} onChange={e => setSearch(e.target.value)} className={`h-[44px] rounded-xl border border-[#E3D8EA] bg-white pl-11 pr-4 text-sm text-[#1A1220] shadow-sm outline-none placeholder:text-[#9B8AAA] focus:border-[#2B174C] ${inlineHeader ? "w-48" : "w-56 max-w-full"}`} placeholder={searchPlaceholder}/></div>}
                 {headerActions}
-                <button type="button" title={`Export ${title} as PDF`} aria-label={`Export ${title} as PDF`} onClick={onExport} className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#D9CDF0] bg-white text-[#5A35A5] hover:bg-[#F7F1FF]"><MdDownload size={16}/></button>
+                <button type="button" title={`Export ${title} as PDF`} aria-label={`Export ${title} as PDF`} onClick={async () => { const proof = await confirmSensitiveDownload("dashboard", `${title} PDF`); if (!proof) return; try { await onExport(); await markSensitiveDownloadStarted(proof); } catch { window.alert("Unable to download this report."); } }} className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#D9CDF0] bg-white text-[#5A35A5] hover:bg-[#F7F1FF]"><MdDownload size={16}/></button>
             </div>
         </div>{children}
     </section>;
@@ -1672,7 +1672,7 @@ function MDChartCard({title, subtitle, icon, total, centerLabel, segments, expor
     return <section className="flex h-[360px] min-w-0 flex-col overflow-hidden rounded-[16px] border border-[#E7DFEC] bg-white shadow-sm">
         <div className="flex items-start justify-between gap-2 px-4 py-3.5">
             <div className="flex min-w-0 items-center gap-2.5"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#F1EBFF] text-[#5A35A5]">{icon}</span><div className="min-w-0"><h2 className="text-[15px] font-bold text-[#21132E]">{title}</h2><p className="mt-0.5 text-[11px] text-[#86778F]">{subtitle}</p></div></div>
-            <button type="button" title={`Export ${title} as PDF`} aria-label={`Export ${title} as PDF`} onClick={exportClick} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#D9CDF0] bg-white text-[#5A35A5] hover:bg-[#F7F1FF]"><MdDownload size={16}/></button>
+            <button type="button" title={`Export ${title} as PDF`} aria-label={`Export ${title} as PDF`} onClick={async () => { const proof = await confirmSensitiveDownload("dashboard", `${title} PDF`); if (!proof) return; try { await exportClick(); await markSensitiveDownloadStarted(proof); } catch { window.alert("Unable to download this report."); } }} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#D9CDF0] bg-white text-[#5A35A5] hover:bg-[#F7F1FF]"><MdDownload size={16}/></button>
         </div>
         {error ? <p role="alert" className="mx-4 rounded-lg bg-red-50 p-2 text-xs text-red-700">{error}</p> : null}
         <div className={`flex min-h-0 flex-1 flex-col items-center justify-center gap-4 px-4 sm:flex-row sm:gap-4 ${reserveFooter ? "pb-12" : "pb-4"}`}>

@@ -1469,7 +1469,7 @@ function createBookingScope(storeId, branchId, email, reference) {
     return `create:${Number(storeId)}:${Number(branchId)}:${bookingHash(bookingEmail(email))}:${String(reference)}`;
 }
 
-async function bookingGrant(db, body, purpose, scope, expectedStoreId, expectedEmail, consume = false) {
+async function bookingGrant(db, body, purpose, scope, expectedStoreId, expectedEmail, consume = false, lock = false) {
     const token = String(body.bookingToken || '');
     const email = bookingEmail(expectedEmail);
     if (!/^[a-f0-9]{64}$/.test(token) || !isId(expectedStoreId) || !validBookingEmail(email)) return false;
@@ -1478,7 +1478,7 @@ async function bookingGrant(db, body, purpose, scope, expectedStoreId, expectedE
         `SELECT id FROM otp_codes
          WHERE purpose=? AND store_id=? AND email=? AND reset_token_hash=? AND invite_token_hash=?
            AND verified_at IS NOT NULL AND used_at IS NULL AND invalidated_at IS NULL AND reset_expires_at>NOW()
-             LIMIT 1${consume ? ' FOR UPDATE' : ''}`,
+             LIMIT 1${consume || lock ? ' FOR UPDATE' : ''}`,
         [purpose, Number(expectedStoreId), email, bookingHash(token), scope]
     );
     if (!rows.length) return false;
@@ -1492,6 +1492,197 @@ async function bookingGrant(db, body, purpose, scope, expectedStoreId, expectedE
     return true;
 }
 
+// Only the booking's verified email authorizes disclosure or strict rejection.
+// Customer name and contact information can identify a possible older booking,
+// but are not proof of ownership. Keep the existing booking signature separate.
+const duplicateText = value => String(value ?? "").normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+
+function duplicatePhone(value) {
+    const text = String(value ?? "").normalize("NFKC").trim();
+    if (!text || !/^\+?[\d\s().-]+$/.test(text)) return "";
+    const digits = text.replace(/\D/g, "");
+    // Match Philippine mobile numbers written as 09..., 9..., +63... or 0063....
+    const mobile = /^(?:0|63|0063)?(9\d{9})$/.exec(digits);
+    if (mobile) return "63" + mobile[1];
+    return digits.length >= 7 && digits.length <= 15 ? digits : "";
+}
+
+function duplicateCustomerMatch(row, identity) {
+    const owned = bookingEmail(row.verified_booking_email) === identity.email;
+    const sameName = !!identity.name && duplicateText(row.customer_name) === identity.name;
+    const samePhone = !!identity.phone && duplicatePhone(row.customer_phone) === identity.phone;
+    // A mutable customer email is corroboration only; never use it to expose
+    // a booking reference or block an exact duplicate as an authenticated owner.
+    const sameContactEmail = bookingEmail(row.customer_email) === identity.email;
+    return { owned, possible: sameName && (samePhone || sameContactEmail) };
+}
+
+// The duplicate key is based only on the selected reservation and its schedule.
+// Contact identity, active status, store and branch are checked by the caller.
+// Names, notes, theme, venue, custom text, prices and other descriptive fields
+// must not turn an otherwise identical reservation into a different booking.
+function duplicateItemSignature(items) {
+    const totals = new Map();
+    for (const item of items) {
+        if (item.item_type !== ITEM.CONSUMABLE && item.item_type !== ITEM.RENTAL) continue;
+        const id = Number(item.item_type === ITEM.CONSUMABLE ? item.variant_id : item.equipment_id);
+        const quantity = Number(item.quantity);
+        // An incomplete legacy item cannot prove an exact catalog match.
+        if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(quantity) || quantity <= 0) return null;
+        const key = `${item.item_type}:${id}`;
+        totals.set(key, (totals.get(key) || 0) + quantity);
+    }
+    return [...totals].sort(([a], [b]) => a.localeCompare(b));
+}
+
+// Match the public package catalog representation: default product variants
+// are exposed with a null variant ID, so use their product ID as well.
+function packageQuoteInclusionSignature(items) {
+    const totals = new Map();
+    for (const item of items) {
+        if (!item || typeof item !== "object") return null;
+        const quantity = Number(item.quantity);
+        if (!Number.isSafeInteger(quantity) || quantity <= 0) return null;
+        let key;
+        if (item.item_type === ITEM.RENTAL && isId(item.equipment_id)) {
+            key = `rental:${Number(item.equipment_id)}`;
+        } else if (item.item_type === ITEM.CONSUMABLE && isId(item.product_id) &&
+            (item.variant_id == null || isId(item.variant_id))) {
+            key = `consumable:${Number(item.product_id)}:${Number(item.variant_id || 0)}`;
+        } else return null;
+        totals.set(key, (totals.get(key) || 0) + quantity);
+    }
+    return [...totals].sort(([a], [b]) => a.localeCompare(b));
+}
+
+function duplicateReservationSelection(row, items) {
+    if (duplicateText(row.booking_type) === "package") {
+        const id = Number(row.package_id);
+        return Number.isSafeInteger(id) && id > 0 ? ["package", id] : null;
+    }
+    // Custom and rental-only requests with the same catalog items are equivalent.
+    const selected = duplicateItemSignature(items);
+    return selected && selected.length ? ["items", selected] : null;
+}
+
+function duplicateBookingSignature(row, items) {
+    return JSON.stringify([
+        duplicateReservationSelection(row, items),
+        row.event_date, row.event_end_date || row.event_date,
+        row.handover_date || row.event_date, row.handover_time || row.event_time || "",
+        row.rental_start_date || "", row.rental_end_date || "", row.return_time || "",
+    ]);
+}
+
+// A booking can span multiple event days or have equipment out before/after
+// the event. Compare event days inclusively, and actual fulfillment times as
+// half-open intervals so a return at 10:00 and pickup at 10:00 do not overlap.
+// Missing legacy times are treated conservatively as a whole calendar day.
+function duplicateFulfillmentWindow(row) {
+    const startDate = row.rental_start_date || row.handover_date || row.event_date;
+    const endDate = row.rental_end_date || startDate;
+    const startTime = row.handover_time || row.event_time;
+    const endTime = row.rental_end_date ? row.return_time : startTime;
+    const validTime = value => /^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(String(value || ""));
+    const at = (date, time) => Date.parse(`${date}T${time}Z`);
+    // These are Manila wall-clock values from the booking schema, not UTC
+    // instants; using UTC consistently for arithmetic avoids host time zones.
+    const start = at(startDate, validTime(startTime) ? startTime : "00:00:00");
+    let end;
+    if (row.rental_end_date && validTime(endTime)) end = at(endDate, endTime);
+    else if (!row.rental_end_date && validTime(startTime)) end = start + 1000;
+    else end = at(endDate, "00:00:00") + 86400000;
+    if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+    if (end <= start) {
+        // Legacy records may omit times or have inconsistent time fields.
+        return [at(startDate, "00:00:00"), Math.max(at(startDate, "00:00:00"), at(endDate, "00:00:00")) + 86400000];
+    }
+    return [start, end];
+}
+
+function duplicateScheduleOverlap(a, b) {
+    // A shared event day merits confirmation even if pickup times differ.
+    const aEnd = a.event_end_date || a.event_date;
+    const bEnd = b.event_end_date || b.event_date;
+    if (a.event_date <= bEnd && b.event_date <= aEnd) return true;
+    const aWindow = duplicateFulfillmentWindow(a), bWindow = duplicateFulfillmentWindow(b);
+    return !!(aWindow && bWindow && aWindow[0] < bWindow[1] && bWindow[0] < aWindow[1]);
+}
+
+async function checkDuplicatePublicBooking(db, { storeId, branchId, email, name, phone, body, scope, requested, items }) {
+    // The caller holds the store lock and a valid, unconsumed OTP grant.
+    // A current locking read includes legacy bookings without verified email.
+    // Match customer identity and relevant schedules in JS so normalization
+    // is identical for incoming fields and stored records.
+    const identity = { email: bookingEmail(email), name: duplicateText(name), phone: duplicatePhone(phone) };
+    const [candidates] = await db.execute(
+        `SELECT b.id, b.booking_reference, b.status, b.booking_type, b.package_id,
+                b.verified_booking_email, b.customer_id, c.full_name AS customer_name, c.phone AS customer_phone, c.email AS customer_email,
+                DATE_FORMAT(b.event_date,'%Y-%m-%d') AS event_date,
+                DATE_FORMAT(b.event_end_date,'%Y-%m-%d') AS event_end_date,
+                DATE_FORMAT(b.handover_date,'%Y-%m-%d') AS handover_date,
+                TIME_FORMAT(b.handover_time,'%H:%i:%s') AS handover_time,
+                TIME_FORMAT(b.event_time,'%H:%i:%s') AS event_time,
+                DATE_FORMAT(b.rental_start_date,'%Y-%m-%d') AS rental_start_date,
+                DATE_FORMAT(b.rental_end_date,'%Y-%m-%d') AS rental_end_date,
+                TIME_FORMAT(b.return_time,'%H:%i:%s') AS return_time
+         FROM bookings b JOIN customers c ON c.id=b.customer_id AND c.store_id=b.store_id
+         WHERE b.store_id=? AND b.branch_id=?
+           AND LOWER(TRIM(b.status)) NOT IN ('completed','cancelled','canceled','rejected')
+         ORDER BY b.id FOR UPDATE`, [storeId, branchId]);
+    const matches = candidates.map(row => ({ row, ...duplicateCustomerMatch(row, identity) }))
+        .filter(match => (match.owned || match.possible) && duplicateScheduleOverlap(match.row, requested));
+    if (!matches.length) return null;
+
+    const selection = duplicateReservationSelection(requested, items);
+    const signature = duplicateBookingSignature(requested, items);
+    const summary = row => ({ reference: row.booking_reference, status: row.status, eventDate: row.event_date });
+    // Strict blocking is reserved for an exact match owned by the currently
+    // verified email. A name/phone match alone is never proof of ownership.
+    for (const { row, owned } of matches) {
+        if (!selection || !owned || row.event_date !== requested.event_date) continue;
+        // For packages the fixed package ID is the selection; a catalog edit
+        // must not permit a second reservation for the same package and schedule.
+        if (selection[0] === "package") {
+            if (duplicateBookingSignature(row, []) === signature)
+                return response(409, { code: "DUPLICATE_BOOKING", error: "You have already submitted a booking for the same package or selected items and schedule. Another identical reservation cannot be submitted.", existingBooking: summary(row) });
+            continue;
+        }
+        if (duplicateText(row.booking_type) === "package") continue;
+        const [savedItems] = await db.execute(
+            `SELECT item_type, variant_id, equipment_id, quantity
+             FROM booking_items WHERE store_id=? AND booking_id=? ORDER BY id FOR UPDATE`, [storeId, row.id]);
+        if (duplicateBookingSignature(row, savedItems) === signature)
+            return response(409, { code: "DUPLICATE_BOOKING", error: "You have already submitted a booking for the same package or selected items and schedule. Another identical reservation cannot be submitted.", existingBooking: summary(row) });
+    }
+
+    // Prefer an owned booking on the requested date, then an owned booking
+    // whose event or fulfillment schedule overlaps.
+    // Never return reference/status/date for a possible match to another email.
+    const ownedMatch = matches.find(match => match.owned && match.row.event_date === requested.event_date)
+        || matches.find(match => match.owned);
+    // Bind acknowledgment to the verified grant, normalized customer identity,
+    // booking details and current matching records. Re-run the exact check on
+    // every request, so acknowledgment can never override an exact duplicate.
+    const confirmation = bookingHash(JSON.stringify(["customer-booking-schedule-confirm-v4", scope, body.bookingToken,
+        identity.name, identity.phone, signature,
+        // A warning confirmation is bound to the current request, even when
+        // there are no catalog items (a free-text-only custom request).
+        duplicateText(requested.custom_order),
+        matches.map(({ row, owned }) => [String(row.id), String(row.customer_id), owned, duplicateText(row.status),
+            row.event_date, row.event_end_date, row.handover_date, row.handover_time, row.event_time,
+            row.rental_start_date, row.rental_end_date, row.return_time])]));
+    if (body.similarBookingConfirmation === confirmation) return null;
+    return response(409, {
+        code: "SIMILAR_BOOKING",
+        error: ownedMatch
+            ? "You already have an active booking for the same event date or an overlapping reservation schedule. Please review it before submitting a separate reservation. Would you like to continue?"
+            : "Our records indicate that the customer information entered may match an active booking for the same event date or an overlapping reservation schedule. Would you like to continue submitting a separate reservation?",
+        ...(ownedMatch ? { existingBooking: summary(ownedMatch.row) } : {}),
+        similarBookingConfirmation: confirmation,
+    });
+}
+
 async function bookingChallenge(db, body) {
     const purpose = String(body.purpose || '');
     const sid = Number(body.storeId), bid = Number(body.branchId), suppliedEmail = bookingEmail(body.email);
@@ -1501,7 +1692,13 @@ async function bookingChallenge(db, body) {
         return response(400, {error:'Invalid verification request.'});
     }
 
-    const generic = {message:'If the information matches our records, a code will be sent.', expires_in:180, resend_in:60};
+    // Match the Auth Lambda's explicit local-only flag, never a request parameter.
+    const localOtpConsole = process.env.NODE_ENV === 'development' &&
+        String(process.env.STOCKNBOOK_DEV_OTP_CONSOLE || '').toLowerCase() === 'true';
+    const generic = {message:localOtpConsole
+            ? 'Local testing only: if eligible, the code is in the server terminal.'
+            : 'If the information matches our records, a code will be sent.',
+        expires_in:180, resend_in:60, delivery:localOtpConsole ? 'terminal' : 'email'};
     const challenge = crypto.randomBytes(16).toString('hex');
     const ref = String(body.bookingReference || '').trim();
     const phone = String(body.phone || '').trim(), date = String(body.date || '').trim();
@@ -1622,7 +1819,9 @@ async function bookingChallenge(db, body) {
                 const sent = await require('../lambda-auth/index.js').sendBookingVerification(target, code);
                 const accepted = Array.isArray(sent?.accepted) &&
                     sent.accepted.some(address => bookingEmail(address) === target);
-                if (!accepted) throw Object.assign(new Error('SMTP did not accept recipient'), {code:'SMTP_NOT_ACCEPTED'});
+                // An empty SMTP acceptance list is valid ONLY for the explicit local test mode.
+                const terminalDelivered = localOtpConsole && sent?.response === 'LOCAL_OTP_CONSOLE_ONLY';
+                if (!accepted && !terminalDelivered) throw Object.assign(new Error('SMTP did not accept recipient'), {code:'SMTP_NOT_ACCEPTED'});
 
                 const [activated] = await db.execute(
                     `UPDATE otp_codes
@@ -1633,7 +1832,9 @@ async function bookingChallenge(db, body) {
                 if (Number(activated.affectedRows || 0) !== 1) {
                     throw Object.assign(new Error('Unable to activate delivered OTP'), {code:'OTP_ACTIVATION_FAILED'});
                 }
-                console.info('[booking-otp] SMTP accepted verification email');
+                console.info(terminalDelivered
+                    ? '[booking-otp] Local test verification activated (terminal only)'
+                    : '[booking-otp] SMTP accepted verification email');
             } catch (err) {
                 // A failed delivery must never leave a usable challenge behind.
                 await db.execute(
@@ -1641,8 +1842,25 @@ async function bookingChallenge(db, body) {
                      WHERE challenge_id=? AND verified_at IS NULL AND used_at IS NULL`,
                     [challenge]
                 );
-                console.warn('[booking-otp] Delivery failed', String(err?.code || 'UNKNOWN').replace(/[^A-Z0-9_]/gi, ''));
-                if (creating || bookingAccess) return response(503, {error:'Unable to send verification code. Please try again later.'});
+                const failureCode = String(err?.code || 'UNKNOWN').replace(/[^A-Z0-9_]/gi, '').slice(0, 80);
+                const hints = {
+                    SMTP_NOT_CONFIGURED: 'Check AUTH_SMTP_USER and AUTH_SMTP_PASS in the server environment.',
+                    GMAIL_AUTH_FAILED: 'Check the Gmail sender account and its Google App Password.',
+                    GMAIL_NETWORK_FAILED: 'Check outbound SMTP connectivity and TLS configuration.',
+                    GMAIL_SMTP_ERROR: 'Gmail rejected an SMTP command; inspect the mail service configuration.',
+                    MODULE_NOT_FOUND: 'Check that lambda-auth and its dependencies are present in the backend runtime.',
+                    OTP_ACTIVATION_FAILED: 'Check the OTP activation database operation.',
+                    SMTP_NOT_ACCEPTED: 'The sender did not confirm delivery; check its delivery mode and configuration.'
+                };
+                // Operator-only diagnostics; never log credentials, recipient addresses or codes here.
+                console.warn('[booking-otp] Delivery failed', failureCode,
+                    Object.hasOwn(hints, failureCode) ? hints[failureCode] : 'Inspect the backend runtime and email service.');
+                if (creating || bookingAccess) {
+                    // Failed sends already count toward the existing resend and 15-minute limits.
+                    const wait = Number(count.n) >= 2 ? Math.max(60, Number(count.window_wait) || 0) : 60;
+                    return response(503, {error:'Unable to send verification code. Please try again later.',
+                        code:'OTP_DELIVERY_FAILED', retry_after_seconds:wait});
+                }
             }
         }
     } finally {
@@ -1913,10 +2131,25 @@ const PUBLIC_ACTIONS = {
             if (body.expectedPackagePrice !== undefined && rentalMoneyCents(body.expectedPackagePrice) !== rentalMoneyCents(pkg.package_price))
                 return response(409, { error: "This package price has changed. Refresh the quotation before booking." });
             const [lines] = await db.execute(
-                `SELECT item_type, variant_id, equipment_id, quantity FROM package_items
-                 WHERE package_id=? AND store_id=? ORDER BY sort_order, id`, [packageId, storeId]);
+                `SELECT pi.item_type, pi.variant_id, pi.equipment_id, pi.quantity,
+                        v.product_id AS quote_product_id,
+                        CASE WHEN v.is_default=1 THEN NULL ELSE pi.variant_id END AS quote_variant_id
+                 FROM package_items pi LEFT JOIN product_variants v ON v.id=pi.variant_id AND v.store_id=pi.store_id
+                 WHERE pi.package_id=? AND pi.store_id=? ORDER BY pi.sort_order, pi.id`, [packageId, storeId]);
             packageLines = lines;
             if (!packageLines.length) return response(409, { error: "This package has no inventory or rental inclusions. Ask the branch to review it." });
+            if (body.expectedPackageDownPayment !== undefined &&
+                rentalMoneyCents(body.expectedPackageDownPayment) !== rentalMoneyCents(pkg.down_payment_amount || 0))
+                return response(409, { error: "The package down payment changed. Refresh the quotation before booking." });
+            if (body.expectedPackageInclusions !== undefined) {
+                const expected = Array.isArray(body.expectedPackageInclusions)
+                    ? packageQuoteInclusionSignature(body.expectedPackageInclusions) : null;
+                const actual = packageQuoteInclusionSignature(packageLines.map(line => ({
+                    ...line, product_id: line.quote_product_id, variant_id: line.quote_variant_id,
+                })));
+                if (!expected || !actual || JSON.stringify(expected) !== JSON.stringify(actual))
+                    return response(409, { error: "The package inclusions changed. Refresh the quotation before booking." });
+            }
         }
 
         // Combine package-included rentals with optional customer-paid extras.
@@ -1950,6 +2183,30 @@ const PUBLIC_ACTIONS = {
                 if (!lockedStore.length) return response(404, { error: "Store not found." });
                 if (!(await newBookingAvailability(db, storeId)).acceptingBookings)
                     return response(409, { error: BOOKING_CAPACITY_MESSAGE, code: "SUBSCRIPTION_BOOKING_LIMIT" });
+                // Keep the OTP grant locked but unconsumed until duplicate validation passes.
+                if (!await bookingGrant(db, body, "customer_booking_create", createScope, storeId, email, false, true)) {
+                    return bookingDenied();
+                }
+                const validatedSales = isCustom ? await validatePublicBookingSalesItems(db, rawItems, storeId, branchId) : [];
+                const requestedItems = [
+                    ...packageLines.map(line => ({ ...line })),
+                    ...validatedSales.map(v => ({ item_type: ITEM.CONSUMABLE, variant_id: v.variantId,
+                        quantity: v.quantity, item_name_snapshot: v.productName })),
+                ];
+                if (rentalPlan.size && !isPackage) {
+                    // Load names for the generated custom-order text, without allocating stock.
+                    const equipmentRows = await loadBranchEquipment(db, { storeId, branchId, equipmentIds: [...rentalPlan.keys()] });
+                    const names = new Map(equipmentRows.map(row => [Number(row.id), row.name]));
+                    for (const [id, entry] of rentalPlan) requestedItems.push({ item_type: ITEM.RENTAL, equipment_id: id,
+                        quantity: entry.extra + entry.included, rental_days: rentalDays(rentalStart, rentalEnd), item_name_snapshot: names.get(id) });
+                }
+                const duplicate = await checkDuplicatePublicBooking(db, { storeId, branchId, email, name, phone, body, scope: createScope,
+                    requested: { booking_type: bookingType, package_id: pkg?.id, event_date: startDate, event_end_date: endDate,
+                        handover_date: schedule.handoverDate,
+                        handover_time: schedule.handoverTime, event_time: eventTime, rental_start_date: rentalPlan.size ? rentalStart : null,
+                        rental_end_date: rentalPlan.size ? rentalEnd : null, return_time: schedule.returnTime, custom_order: customOrder },
+                    items: requestedItems });
+                if (duplicate) return duplicate;
                 if (!await bookingGrant(db, body, "customer_booking_create", createScope, storeId, email, true)) {
                     return bookingDenied();
                 }
@@ -1997,7 +2254,7 @@ const PUBLIC_ACTIONS = {
                 let customSales = 0;
                 const savedSales = [];
                 if (isCustom) {
-                    for (const v of await validatePublicBookingSalesItems(db, rawItems, storeId, branchId)) {
+                    for (const v of validatedSales) {
                         const lineTotal = money2(v.price * v.quantity);
                         customSales = money2(customSales + lineTotal);
                         savedSales.push({ name: v.productName, quantity: v.quantity, amount: lineTotal });

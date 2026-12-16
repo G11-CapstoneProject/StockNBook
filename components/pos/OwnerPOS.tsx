@@ -1,5 +1,7 @@
 "use client";
 
+import { confirmSensitiveDownload, markSensitiveDownloadStarted } from "@/hooks/useCurrentUser";
+
 import {
     Building2, Calculator, CalendarDays, Check, ChevronDown, ChevronRight, CircleDollarSign,
     Download, Info, ReceiptText, Search, ShieldCheck, ShoppingBag, SlidersHorizontal,
@@ -905,13 +907,13 @@ export function BookingFinancials({ order }: { order: Order }) {
 }
 
 /** Retrieve a fresh, role-scoped database record at download time. */
-export async function fetchOrderInvoiceDetail(orderId: string, salesSource: "WALK_IN" | "BOOKING"): Promise<OwnerOrderInvoice> {
+export async function fetchOrderInvoiceDetail(orderId: string, salesSource: "WALK_IN" | "BOOKING", exportProof: string): Promise<OwnerOrderInvoice> {
     const token = sessionStorage.getItem("stocknbook_session_present");
     if (!token) throw new Error("Please log in again to download the transaction.");
     const response = await fetch("/api/pos", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ action: "get_pos_invoice_detail", order_id: orderId, sales_source: salesSource }),
+        body: JSON.stringify({ action: "get_pos_invoice_detail", order_id: orderId, sales_source: salesSource, export_proof: exportProof }),
     });
     const data = await response.json() as { success?: boolean; detail?: OwnerOrderInvoice; error?: string };
     if (!response.ok || !data.success || !data.detail) {
@@ -1159,9 +1161,11 @@ function TransactionTable({ pos, orders, branchName }: {
 
     const downloadInvoice = async (detail: OwnerOrderInvoice, key: string) => {
         if (downloadingKey || !detail.itemsAvailable) return;
+        const exportProof = await confirmSensitiveDownload("sales", `Transaction invoice PDF — ${detail.orderId}`);
+        if (!exportProof) return;
         setDownloadingKey(key);
         try {
-            const invoiceDetail = await fetchOrderInvoiceDetail(detail.orderId, detail.salesSource);
+            const invoiceDetail = await fetchOrderInvoiceDetail(detail.orderId, detail.salesSource, exportProof);
             const blob = createOrderInvoicePdf(invoiceDetail);
             const url = URL.createObjectURL(blob);
             const link = document.createElement("a");
@@ -1171,6 +1175,7 @@ function TransactionTable({ pos, orders, branchName }: {
             link.click();
             link.remove();
             window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+            await markSensitiveDownloadStarted(exportProof, link.download);
         } catch (error) {
             setDetailErrors(prev => ({
                 ...prev, [key]: error instanceof Error ? error.message : "PDF export failed.",
@@ -1480,6 +1485,8 @@ export default function OwnerPOS({ pos }: { pos: UsePOSReturn }) {
 
     const downloadTransactionReport = async () => {
         if (downloadingVat) return;
+        const exportProof = await confirmSensitiveDownload("sales", "Sales transaction report");
+        if (!exportProof) return;
         setVatDownloadError(null);
         setDownloadingVat(true);
         try {
@@ -1493,7 +1500,7 @@ export default function OwnerPOS({ pos }: { pos: UsePOSReturn }) {
                 },
                 body: JSON.stringify({
                     action: "get_owner_sales_report",
-                    vat_export: true,
+                    vat_export: true, export_proof: exportProof,
                     ...(pos.selectedSalesBranchId ? { branch_id: Number(pos.selectedSalesBranchId) } : {}),
                     ...(dateFrom ? { date_from: dateFrom } : {}),
                     ...(dateTo ? { date_to: dateTo } : {}),
@@ -1547,6 +1554,7 @@ export default function OwnerPOS({ pos }: { pos: UsePOSReturn }) {
             link.click();
             link.remove();
             window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+            await markSensitiveDownloadStarted(exportProof, link.download);
         } catch (error) {
             setVatDownloadError(error instanceof Error ? error.message : "Transaction download failed.");
         } finally {

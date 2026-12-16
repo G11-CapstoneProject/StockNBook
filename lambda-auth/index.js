@@ -965,7 +965,7 @@ function accountLockedError(account, table, lockoutCount, retryAfter) {
         Boolean(account.email_verified_at && account.password_hash);
     return error;
 }
-async function authenticateAccount(connection, table, email, password, detailedLoginErrors = false) {
+async function authenticateAccount(connection, table, email, password, detailedLoginErrors = false, exportReauthentication = false) {
     if (!["users", "platform_admins"].includes(table)) throw new Error("Invalid account table");
     const normalized = String(email || "").trim().toLowerCase();
     await authLock(connection, `account:${normalized}`);
@@ -1007,7 +1007,7 @@ async function authenticateAccount(connection, table, email, password, detailedL
                                                       locked_until = IF(? = 1, DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? MINUTE), NULL),
                                                       lockout_count = ?, last_lockout_at = IF(? = 1, UTC_TIMESTAMP(), last_lockout_at)
                                   WHERE id = ?`, [count, count, locked ? 1 : 0, minutes, nextLockouts, locked ? 1 : 0, account.id]);
-        securityEvent("login_failed", { ...fields, attempt_count: count });
+        securityEvent(exportReauthentication ? "export_reauthentication_failed" : "login_failed", { ...fields, attempt_count: count });
         if (locked) {
             securityEvent("account_locked", { ...fields, duration_minutes: minutes, lockout_count: nextLockouts });
             // Emit this only for a new lockout, never for retries during an active lockout.
@@ -1030,10 +1030,120 @@ async function authenticateAccount(connection, table, email, password, detailedL
         securityEvent("login_blocked_inactive", { ...fields, outcome: "deactivated_valid_credentials" });
         throw securityError(403, ACCOUNT_DEACTIVATED_MESSAGE, "ACCOUNT_DEACTIVATED");
     }
-    await connection.execute(`UPDATE ${table} SET failed_login_attempts = 0, first_failed_login_at = NULL, locked_until = NULL${table === "users" ? ", last_login_at = UTC_TIMESTAMP()" : ""} WHERE id = ?`, [account.id]);
-    securityEvent("login_succeeded", fields);
+    await connection.execute(`UPDATE ${table} SET failed_login_attempts = 0, first_failed_login_at = NULL, locked_until = NULL${table === "users" && !exportReauthentication ? ", last_login_at = UTC_TIMESTAMP()" : ""} WHERE id = ?`, [account.id]);
+    securityEvent(exportReauthentication ? "export_reauthentication_succeeded" : "login_succeeded", fields);
     return account;
 }
+// Export step-up: use only the authenticated session, never a caller-supplied account ID.
+// Reuse the existing password hash and account-wide MySQL lockout counters. No new
+// session/token is issued; a successful confirmation is not a new login.
+async function verifySensitiveExportPassword(connection, event, body, headers) {
+    const token = getBearerTokenFromEvent(event);
+    if (!token) throw securityError(401, "Please sign in again.", "ACCOUNT_SESSION_INVALID");
+    let decoded;
+    try { decoded = jwt.verify(token, JWT_SECRET, { algorithms: ["HS256"] }); }
+    catch { throw securityError(401, "Please sign in again.", "ACCOUNT_SESSION_INVALID"); }
+    const role = String(decoded.role || "").toLowerCase();
+    if (!["owner", "manager", "staff"].includes(role)) throw securityError(403, "Access denied.", "EXPORT_FORBIDDEN");
+    const scopes = ["inventory", "sales", "bookings", "audit_logs", "dashboard"];
+    if (!scopes.includes(body.scope)) throw securityError(400, "Invalid download type.", "EXPORT_SCOPE_INVALID");
+    const password = body.current_password;
+    if (typeof password !== "string" || !password || Buffer.byteLength(password, "utf8") > 72)
+        throw securityError(400, "Enter your current account password.", "PASSWORD_REQUIRED");
+    await authLock(connection, `account:${String(decoded.email || "").trim().toLowerCase()}`);
+    if (!(await isCurrentAccountSession(connection, decoded))) throw securityError(401, "Please sign in again.", "ACCOUNT_SESSION_INVALID");
+    const id = Number(role === "owner" ? decoded.user_id : role === "manager" ? decoded.manager_id : decoded.staff_id);
+    let account;
+    try { account = await authenticateAccount(connection, "users", decoded.email, password, false, true); }
+    catch (error) {
+        if (Number(error?.statusCode) === 401) throw securityError(403, "Incorrect password. Download not authorized.", "EXPORT_PASSWORD_INCORRECT");
+        throw error;
+    }
+    if (!account || Number(account.id) !== id || Number(account.store_id) !== Number(decoded.store_id) ||
+        String(account.role).toLowerCase() !== role || Number(account.auth_version) !== Number(decoded.auth_version) ||
+        (role !== "owner" && Number(account.branch_id) !== Number(decoded.branch_id)) ||
+        !(await isCurrentAccountSession(connection, decoded)))
+        throw securityError(401, "Please sign in again.", "ACCOUNT_SESSION_INVALID");
+    const exportKey = crypto.createHmac("sha256", JWT_SECRET).update("stocknbook:sensitive-download:v1").digest();
+    const exportId = crypto.randomUUID();
+    const moduleName = DOWNLOAD_AUDIT_MODULES[body.scope];
+    const reportLabel = safeDownloadLabel(body.report_label) || `${moduleName} report`;
+    const branchId = role === "owner" ? null : Number(account.branch_id);
+    const proof = jwt.sign({ scope: body.scope, session_hash: crypto.createHash("sha256").update(token).digest("hex"), jti: exportId },
+        exportKey, { algorithm: "HS256", audience: "stocknbook:sensitive-download", expiresIn: 120 });
+    // An authorization is not proof that the browser saved a file. Keep this
+    // record even if rendering fails or the browser closes before dispatch.
+    await connection.execute(`INSERT INTO employee_actions
+        (store_id, branch_id, user_id, user_name, user_role, module, action, entity_type, entity_id, reference_number, details)
+        VALUES (?, ?, ?, ?, ?, ?, 'Download authorized', 'sensitive_export', ?, ?, ?)`,
+        [account.store_id, branchId, id, String(account.full_name || role).slice(0, 150),
+            role.charAt(0).toUpperCase() + role.slice(1), moduleName, id, exportId,
+            JSON.stringify({ scope: body.scope, report: reportLabel,
+                employee_code: String(account.employee_code || "").trim(),
+                message: `Password verified for ${reportLabel}. Browser download not yet reported.`,
+                ...(role === "owner" ? { branch_scope: "All branches (store-wide account)" } : {}) })]);
+    return { statusCode: 200, headers, body: JSON.stringify({ success: true, scope: body.scope, export_proof: proof }) };
+}
+
+// Download audit records are scoped to the authenticated account, not the client.
+const DOWNLOAD_AUDIT_MODULES = Object.freeze({ inventory: "Inventory", sales: "Sales / POS", bookings: "Bookings", audit_logs: "Audit Logs", dashboard: "Dashboard" });
+function safeDownloadLabel(value) {
+    return typeof value === "string" ? value.replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, 180) : "";
+}
+async function recordSensitiveDownload(connection, event, body, headers) {
+    const token = getBearerTokenFromEvent(event);
+    const proof = body.export_proof;
+    if (!token || typeof proof !== "string" || proof.length > 4096)
+        throw securityError(401, "Download authorization is unavailable.", "EXPORT_PROOF_INVALID");
+    let decoded, claims;
+    try {
+        decoded = jwt.verify(token, JWT_SECRET, { algorithms: ["HS256"] });
+        const key = crypto.createHmac("sha256", JWT_SECRET).update("stocknbook:sensitive-download:v1").digest();
+        claims = jwt.verify(proof, key, { algorithms: ["HS256"], audience: "stocknbook:sensitive-download" });
+    } catch { throw securityError(401, "Download authorization expired. Please verify again.", "EXPORT_PROOF_INVALID"); }
+    const role = String(decoded.role || "").toLowerCase();
+    const id = Number(role === "owner" ? decoded.user_id : role === "manager" ? decoded.manager_id : decoded.staff_id);
+    if (!["owner", "manager", "staff"].includes(role) || !Number.isSafeInteger(id) || id <= 0 ||
+        !Object.hasOwn(DOWNLOAD_AUDIT_MODULES, claims.scope) ||
+        typeof claims.jti !== "string" || !/^[0-9a-f-]{36}$/.test(claims.jti) ||
+        claims.session_hash !== crypto.createHash("sha256").update(token).digest("hex"))
+        throw securityError(403, "Download authorization is invalid.", "EXPORT_PROOF_INVALID");
+    await authLock(connection, `account:${String(decoded.email || "").trim().toLowerCase()}`);
+    if (!(await isCurrentAccountSession(connection, decoded)))
+        throw securityError(401, "Please sign in again.", "ACCOUNT_SESSION_INVALID");
+    const branchId = role === "owner" ? null : Number(decoded.branch_id);
+    const args = [decoded.store_id, branchId, id, DOWNLOAD_AUDIT_MODULES[claims.scope], claims.jti];
+    const filename = safeDownloadLabel(body.filename);
+    // UPDATE is idempotent: retries cannot create another download record.
+    const [result] = await connection.execute(`UPDATE employee_actions SET action = 'Download initiated',
+                                                                           details = JSON_SET(details, '$.authorized_at', DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s'), '$.filename', ?, '$.message', CONCAT('Browser download initiated: ', JSON_UNQUOTE(JSON_EXTRACT(details, '$.report')), IF(? = '', '', CONCAT(' | File: ', ?)), '.')), created_at = CURRENT_TIMESTAMP
+                                               WHERE store_id = ? AND branch_id <=> ? AND user_id = ? AND module = ? AND reference_number = ?
+          AND entity_type = 'sensitive_export' AND action = 'Download authorized'`, [filename, filename, filename, ...args]);
+    if (!result.affectedRows) {
+        const [rows] = await connection.execute(`SELECT id FROM employee_actions WHERE store_id = ? AND branch_id <=> ? AND user_id = ? AND module = ? AND reference_number = ? AND entity_type = 'sensitive_export' AND action = 'Download initiated' LIMIT 1`, args);
+        if (!rows.length) throw securityError(409, "Download audit authorization not found.", "EXPORT_AUDIT_MISSING");
+    }
+    return { statusCode: 200, headers, body: JSON.stringify({ success: true }) };
+}
+
+// Audit successful business logins only after all role/activation checks pass.
+// Owners sign in at store scope (no branch claim); do not invent a branch.
+async function recordSuccessfulBusinessLogin(connection, account) {
+    const role = account.role === "owner" ? "Owner" : "Manager";
+    const branchName = account.branchId == null ? "All branches (store-wide)" : account.branchName;
+    const details = {
+        account_id: String(account.userId), email: account.email, role,
+        store_id: String(account.storeId), store_name: account.storeName,
+        branch_id: account.branchId == null ? null : String(account.branchId), branch_name: branchName,
+        message: `Account ID: ${account.userId} | Email: ${account.email} | Store: ${account.storeName} (ID ${account.storeId}) | Branch: ${branchName}${account.branchId == null ? "" : ` (ID ${account.branchId})`}`,
+    };
+    await connection.execute(`INSERT INTO employee_actions
+                              (store_id, branch_id, user_id, user_name, user_role, module, action, entity_type, entity_id, details)
+                              VALUES (?, ?, ?, ?, ?, 'Authentication', 'Successful login', 'user', ?, ?)`,
+        [account.storeId, account.branchId, account.userId, String(account.name || role).slice(0, 150), role,
+            account.userId, JSON.stringify(details)]);
+}
+
 // Recovery uses a purpose-bound code and a separate 256-bit single-use authorization.
 function resetTokenHash(value) { return crypto.createHmac("sha256", JWT_SECRET).update("stocknbook:reset:" + value).digest("hex"); }
 async function sendRecoveryMail(email, subject, content) {
@@ -1178,24 +1288,23 @@ async function recoveryAction(connection, action, body, headers) {
         const [rows] = await connection.execute("SELECT id, email, store_id FROM users WHERE email = ? AND status = 'active' AND email_verified_at IS NOT NULL AND password_hash IS NOT NULL LIMIT 1", [email]);
         // Platform administrators use a controlled recovery procedure, not email-only reset.
         if (!rows.length) {
-            // Do not reveal registration status; only eligible verified accounts receive email.
-            await bcrypt.compare(String(email), DUMMY_PASSWORD_HASH);
+            // Distinguish an unknown email from a registered account that cannot use email recovery.
+            const [existing] = await connection.execute("SELECT id FROM users WHERE email = ? UNION ALL SELECT id FROM platform_admins WHERE email = ? LIMIT 1", [email, email]);
+            if (existing.length) {
+                securityEvent("password_reset_requested_ineligible", { purpose: "password_reset" });
+                throw securityError(403, "Password recovery is unavailable for this account. Please contact your administrator.", "RECOVERY_ACCOUNT_INELIGIBLE");
+            }
+            // Explicit feedback matches login; this intentionally reveals account existence.
             securityEvent("password_reset_requested_unknown", { purpose: "password_reset" });
-            return respond(200, { message: "If this email has a registered account, a verification code will be sent.", otp_sent: true, expires_in: 180, resend_in: 60 });
+            throw securityError(404, "No account found with this email address.", "EMAIL_NOT_FOUND");
         }
         const user = rows[0];
         // Send only to the canonical, already verified email stored on the account.
         // MySQL's case/accent-insensitive comparison can match a differently spelled input.
         const verifiedEmail = String(user.email).trim();
         const scope = otpScope("password_reset", verifiedEmail);
-        // A cooldown response must not distinguish registered from unregistered email.
-        try { await guardOtpSend(connection, scope); }
-        catch (error) {
-            if (Number(error?.statusCode) === 429) {
-                return respond(200, { message: "If this email has a registered account, a verification code will be sent.", otp_sent: true, expires_in: 180, resend_in: 60 });
-            }
-            throw error;
-        }
+        // Preserve the existing server-side limits and report the actual retry time.
+        await guardOtpSend(connection, scope);
         const otp = generateOtp();
         const challenge = crypto.randomBytes(16).toString("hex");
         await connection.beginTransaction();
@@ -1212,9 +1321,9 @@ async function recoveryAction(connection, action, body, headers) {
         } catch {
             await connection.execute("UPDATE otp_codes SET invalidated_at = UTC_TIMESTAMP(), used_at = UTC_TIMESTAMP() WHERE challenge_id = ?", [challenge]);
             securityEvent("password_reset_delivery_failed", { account_id: String(user.id) });
-            return respond(200, { message: "If this email has a registered account, a verification code will be sent.", otp_sent: true, expires_in: 180, resend_in: 60 });
+            return respond(502, { error: "Unable to send the verification code. Please try again.", code: "RECOVERY_OTP_DELIVERY_FAILED", otp_sent: false });
         }
-        return respond(200, { message: "If this email has a registered account, a verification code will be sent.", otp_sent: true, expires_in: 180, resend_in: 60 });
+        return respond(200, { message: "Verification code sent.", otp_sent: true, expires_in: 180, resend_in: 60 });
     }
     if (action === "verify_password_reset_otp") {
         await authLock(connection, `account:${email}`);
@@ -1536,93 +1645,127 @@ async function requireVerifiedStaffInvite(connection, inviteToken, email) {
     }
 }
 
+// SMTP replies can span multiple TCP chunks and multiple lines. Only consume a
+// complete reply after its terminating line (a space or no text after the code).
 function createSmtpResponseReader(socket) {
     let buffer = "";
+    let terminalError = null;
     const waiting = [];
 
+    const fail = (error) => {
+        terminalError = terminalError || error;
+        while (waiting.length > 0) waiting.shift().reject(terminalError);
+    };
+    const protocolError = () => Object.assign(
+        new Error("Gmail returned an invalid SMTP response."),
+        { code: "GMAIL_SMTP_ERROR" }
+    );
     const flush = () => {
-        while (waiting.length > 0) {
-            const lines = buffer.split(/\r?\n/);
+        while (!terminalError && waiting.length > 0) {
+            const lines = buffer.split("\n");
+            // The last entry is still incomplete, even if it starts with a code.
             let responseEnd = -1;
-
-            for (let index = 0; index < lines.length; index += 1) {
-                if (/^\d{3} /.test(lines[index])) {
+            let replyCode = null;
+            for (let index = 0; index < lines.length - 1; index += 1) {
+                const line = lines[index].replace(/\r$/, "");
+                const match = /^([2-5]\d{2})(?:([ -])(.*))?$/.exec(line);
+                if (!match || (replyCode !== null && replyCode !== match[1])) {
+                    fail(protocolError());
+                    return;
+                }
+                replyCode = match[1];
+                if (match[2] !== "-") {
                     responseEnd = index;
                     break;
                 }
             }
-
-            if (responseEnd === -1) {
-                return;
-            }
-
-            const responseLines = lines.slice(0, responseEnd + 1);
-            buffer = lines.slice(responseEnd + 1).join("\r\n");
-
-            const finalLine = responseLines[responseLines.length - 1];
-            const code = Number(finalLine.slice(0, 3));
-            const waiter = waiting.shift();
-
-            waiter.resolve({
-                code,
+            if (responseEnd === -1) return;
+            const responseLines = lines.slice(0, responseEnd + 1)
+                .map(line => line.replace(/\r$/, ""));
+            buffer = lines.slice(responseEnd + 1).join("\n");
+            waiting.shift().resolve({
+                code: Number(replyCode),
                 message: responseLines.join("\n"),
             });
         }
     };
 
     socket.on("data", (chunk) => {
+        if (terminalError) return;
         buffer += chunk.toString("utf8");
+        if (buffer.length > 65536) {
+            fail(protocolError());
+            socket.destroy();
+            return;
+        }
         flush();
     });
-
-    socket.on("error", (error) => {
-        while (waiting.length > 0) {
-            waiting.shift().reject(error);
-        }
+    socket.on("error", fail);
+    socket.on("close", () => fail(Object.assign(
+        new Error("SMTP connection closed unexpectedly."),
+        { code: "ECONNRESET" }
+    )));
+    // Covers the entire exchange, not just the TLS handshake.
+    socket.on("timeout", () => {
+        const error = Object.assign(new Error("Gmail SMTP timed out."), { code: "ETIMEDOUT" });
+        fail(error);
+        socket.destroy(error);
     });
 
-    socket.on("close", () => {
-        while (waiting.length > 0) {
-            waiting.shift().reject(
-                new Error("SMTP connection closed unexpectedly.")
-            );
-        }
+    return () => new Promise((resolve, reject) => {
+        if (terminalError) return reject(terminalError);
+        waiting.push({ resolve, reject });
+        flush();
     });
-
-    return () =>
-        new Promise((resolve, reject) => {
-            waiting.push({ resolve, reject });
-            flush();
-        });
 }
 
 async function expectSmtpResponse(readResponse, expectedCodes) {
     const response = await readResponse();
-
     if (!expectedCodes.includes(response.code)) {
-        const error = new Error(
-            `Gmail SMTP error ${response.code}: ${response.message}`
-        );
-
-        error.code =
-            response.code === 535
-                ? "GMAIL_AUTH_FAILED"
-                : "GMAIL_SMTP_ERROR";
-
+        // Keep provider text out of errors: SMTP replies can contain addresses,
+        // message content or authentication data. Only retain numeric metadata.
+        const finalLine = response.message.split("\n").pop() || "";
+        const enhanced = /^\d{3} [ \t]*([245]\.\d{1,3}\.\d{1,3})(?:\s|$)/.exec(finalLine);
+        const error = new Error(`Gmail SMTP rejected the request (SMTP ${response.code}).`);
+        error.code = response.code === 535 ? "GMAIL_AUTH_FAILED" : "GMAIL_SMTP_ERROR";
+        error.smtpCode = response.code;
+        if (enhanced) error.smtpEnhancedCode = enhanced[1];
         throw error;
     }
-
     return response;
 }
 
-async function sendSmtpCommand(
-    socket,
-    readResponse,
-    command,
-    expectedCodes
-) {
+async function sendSmtpCommand(socket, readResponse, command, expectedCodes) {
     socket.write(`${command}\r\n`);
     return expectSmtpResponse(readResponse, expectedCodes);
+}
+
+// All existing templates are single-part UTF-8 HTML messages. Prepare the
+// final wire format here so booking, recovery and the other shared OTP senders
+// use the same valid Message-ID, CRLF line endings and MIME encoding.
+function prepareSmtpMessage(rawMessage, sender) {
+    const normalized = String(rawMessage).replace(/\r\n|\r|\n/g, "\r\n");
+    const separator = normalized.indexOf("\r\n\r\n");
+    if (separator < 0) {
+        throw Object.assign(new Error("Invalid email message format."), { code: "GMAIL_SMTP_ERROR" });
+    }
+    const headers = normalized.slice(0, separator).split("\r\n");
+    const body = normalized.slice(separator + 4);
+    // A UUID plus the sending account's DNS domain makes the ID unique.
+    const senderDomain = String(sender).split("@").pop().toLowerCase();
+    const domain = /^[a-z0-9.-]+$/.test(senderDomain) ? senderDomain : "stocknbook.invalid";
+    if (!headers.some(line => /^Message-ID:/i.test(line))) {
+        headers.push(`Message-ID: <${crypto.randomUUID()}@${domain}>`);
+    }
+    // ASCII-safe base64 prevents UTF-8 and long HTML lines from violating SMTP
+    // DATA limits, and preserves the rendered email including its original OTP.
+    const encodingIndex = headers.findIndex(line => /^Content-Transfer-Encoding:/i.test(line));
+    if (encodingIndex >= 0) headers[encodingIndex] = "Content-Transfer-Encoding: base64";
+    else headers.push("Content-Transfer-Encoding: base64");
+    const encoded = Buffer.from(body, "utf8").toString("base64");
+    const wrapped = (encoded.match(/.{1,76}/g) || []).join("\r\n");
+    // SMTP dot-stuffing belongs at the transport boundary, exactly once.
+    return `${headers.join("\r\n")}\r\n\r\n${wrapped}`.replace(/^\./gm, "..");
 }
 
 function buildOtpEmail(toEmail, otp, booking = false) {
@@ -1671,7 +1814,7 @@ function buildOtpEmail(toEmail, otp, booking = false) {
         html,
     ].join("\r\n");
 
-    return message.replace(/^\./gm, "..");
+    return message;
 }
 
 
@@ -1724,7 +1867,7 @@ function buildPaymentOtpEmail(toEmail, otp, planName) {
         html,
     ].join("\r\n");
 
-    return message.replace(/^\./gm, "..");
+    return message;
 }
 
 
@@ -1982,7 +2125,7 @@ function buildManagerInviteOtpEmail(toEmail, otp, managerName) {
         html,
     ].join("\r\n");
 
-    return message.replace(/^\./gm, "..");
+    return message;
 }
 
 
@@ -2026,7 +2169,7 @@ function buildStaffInviteOtpEmail(toEmail, otp, staffName) {
         html,
     ].join("\r\n");
 
-    return message.replace(/^\./gm, "..");
+    return message;
 }
 
 function buildManagerInvitationEmail({
@@ -2118,7 +2261,7 @@ function buildManagerInvitationEmail({
         html,
     ].join("\r\n");
 
-    return message.replace(/^\./gm, "..");
+    return message;
 }
 
 
@@ -2241,13 +2384,13 @@ function buildStaffInvitationEmail({
         html,
     ].join("\r\n");
 
-    return message.replace(/^\./gm, "..");
+    return message;
 }
 
 async function sendGmailHtmlEmail(toEmail, rawMessage, logLabel) {
     if (
         !SMTP_USER ||
-        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(SMTP_USER)
+        !/^[^\s@<>\x00-\x1f\x7f]+@[^\s@<>\x00-\x1f\x7f]+\.[^\s@<>\x00-\x1f\x7f]+$/.test(SMTP_USER)
     ) {
         const configError = new Error(
             // ===== ENV SECURITY CHANGE: SMTP configuration error message BEGIN =====
@@ -2272,134 +2415,97 @@ async function sendGmailHtmlEmail(toEmail, rawMessage, logLabel) {
         throw configError;
     }
 
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(toEmail)) {
+    if (!/^[^\s@<>\x00-\x1f\x7f]+@[^\s@<>\x00-\x1f\x7f]+\.[^\s@<>\x00-\x1f\x7f]+$/.test(toEmail)) {
         const emailError = new Error("Invalid email recipient.");
         emailError.code = "INVALID_RECIPIENT";
         throw emailError;
     }
 
-    const socket = tls.connect({
-        host: SMTP_HOST,
-        port: SMTP_PORT,
-        servername: SMTP_HOST,
-        rejectUnauthorized: true,
-    });
-
-    socket.setTimeout(SMTP_TIMEOUT_MS);
-
-    const readResponse = createSmtpResponseReader(socket);
-
+    let socket;
+    let smtpStage = "message_format";
     try {
+        const message = prepareSmtpMessage(rawMessage, SMTP_USER);
+        smtpStage = "tls_connect";
+        socket = tls.connect({
+            host: SMTP_HOST,
+            port: SMTP_PORT,
+            servername: SMTP_HOST,
+            rejectUnauthorized: true,
+        });
+        socket.setTimeout(SMTP_TIMEOUT_MS);
+        const readResponse = createSmtpResponseReader(socket);
+
         await new Promise((resolve, reject) => {
-            socket.once("secureConnect", resolve);
-            socket.once("error", reject);
-            socket.once("timeout", () => {
-                const timeoutError = new Error(
-                    "Lambda could not connect to Gmail SMTP."
-                );
-                timeoutError.code = "GMAIL_NETWORK_FAILED";
-                reject(timeoutError);
-            });
+            const cleanup = () => {
+                socket.removeListener("secureConnect", onSecure);
+                socket.removeListener("error", onError);
+                socket.removeListener("close", onClose);
+            };
+            const onSecure = () => { cleanup(); resolve(); };
+            const onError = (error) => { cleanup(); reject(error); };
+            const onClose = () => onError(Object.assign(
+                new Error("SMTP connection closed during TLS handshake."), { code: "ECONNRESET" }
+            ));
+            socket.once("secureConnect", onSecure);
+            socket.once("error", onError);
+            socket.once("close", onClose);
         });
 
-        await expectSmtpResponse(readResponse, [220]);
-
-        await sendSmtpCommand(
-            socket,
-            readResponse,
-            "EHLO stocknbook.local",
-            [250]
-        );
-
-        await sendSmtpCommand(
-            socket,
-            readResponse,
-            "AUTH LOGIN",
-            [334]
-        );
-
-        await sendSmtpCommand(
-            socket,
-            readResponse,
-            Buffer.from(SMTP_USER).toString("base64"),
-            [334]
-        );
-
-        await sendSmtpCommand(
-            socket,
-            readResponse,
-            Buffer.from(SMTP_PASS).toString("base64"),
-            [235]
-        );
-
-        await sendSmtpCommand(
-            socket,
-            readResponse,
-            `MAIL FROM:<${SMTP_USER}>`,
-            [250]
-        );
-
-        await sendSmtpCommand(
-            socket,
-            readResponse,
-            `RCPT TO:<${toEmail}>`,
-            [250, 251]
-        );
-
-        await sendSmtpCommand(
-            socket,
-            readResponse,
-            "DATA",
-            [354]
-        );
-
-        socket.write(`${rawMessage}\r\n.\r\n`);
-
-        const dataResponse = await expectSmtpResponse(
-            readResponse,
-            [250]
-        );
-
-        socket.write("QUIT\r\n");
-
-        console.log(`[stocknbook-auth] ${logLabel} email accepted:`, {
-            ...(logLabel === "booking verification" ? {} : {to: toEmail, smtpResponse: dataResponse.message}),
-        });
-
-        return {
-            accepted: [toEmail],
-            response: dataResponse.message,
+        // Fixed stage names are safe to log; never log SMTP commands themselves
+        // because AUTH LOGIN sends the username and App Password as base64.
+        const command = async (stage, value, expected) => {
+            smtpStage = stage;
+            return sendSmtpCommand(socket, readResponse, value, expected);
         };
+        smtpStage = "greeting";
+        await expectSmtpResponse(readResponse, [220]);
+        await command("ehlo", "EHLO stocknbook.local", [250]);
+        await command("auth_login", "AUTH LOGIN", [334]);
+        await command("auth_username", Buffer.from(SMTP_USER).toString("base64"), [334]);
+        await command("auth_password", Buffer.from(SMTP_PASS).toString("base64"), [235]);
+        await command("mail_from", `MAIL FROM:<${SMTP_USER}>`, [250]);
+        await command("rcpt_to", `RCPT TO:<${toEmail}>`, [250, 251]);
+        await command("data_command", "DATA", [354]);
+
+        smtpStage = "message_acceptance";
+        socket.write(`${message}\r\n.\r\n`);
+        const dataResponse = await expectSmtpResponse(readResponse, [250]);
+
+        // The server has already accepted the message; a failed QUIT must not
+        // turn successful acceptance into a failure or trigger a duplicate send.
+        try { if (!socket.destroyed) socket.write("QUIT\r\n"); } catch { /* best effort */ }
+        console.log(`[stocknbook-auth] ${logLabel} email accepted:`, { smtpCode: dataResponse.code });
+        return { accepted: [toEmail], response: dataResponse.message };
     } catch (error) {
+        const diagnosticCode = String(error?.code || "UNKNOWN");
         console.error(`[stocknbook-auth] ${logLabel} Gmail SMTP error:`, {
-            code: error?.code,
-            ...(logLabel === "booking verification" ? {} : {message: error?.message}),
+            code: /^[A-Z0-9_]{1,80}$/.test(diagnosticCode) ? diagnosticCode : "UNKNOWN",
+            smtpStage,
+            ...(Number.isInteger(error?.smtpCode) ? { smtpCode: error.smtpCode } : {}),
+            ...(error?.smtpEnhancedCode ? { smtpEnhancedCode: error.smtpEnhancedCode } : {}),
         });
 
         if (error?.code === "GMAIL_AUTH_FAILED") {
             const authError = new Error(
-                // ===== ENV SECURITY CHANGE: Gmail authentication error message BEGIN =====
                 "Gmail rejected the sender credentials. Set AUTH_SMTP_PASS to a current Google App Password generated for the AUTH_SMTP_USER account."
-                // ===== ENV SECURITY CHANGE: Gmail authentication error message END =====
             );
             authError.code = "GMAIL_AUTH_FAILED";
             throw authError;
         }
-
         if (isSmtpNetworkError(error)) {
             const networkError = new Error(
                 "The invitation email service is temporarily unreachable. The invitation itself is still valid; use the backup invite link or try Resend later."
             );
             networkError.code = "GMAIL_NETWORK_FAILED";
-            networkError.cause = error;
             throw networkError;
         }
-
-        throw error;
+        // Do not propagate provider or socket text into other callers' logs/UI.
+        if (error?.code === "GMAIL_SMTP_ERROR") throw error;
+        throw Object.assign(new Error("The email service could not complete the SMTP request."), {
+            code: "GMAIL_SMTP_ERROR",
+        });
     } finally {
-        if (!socket.destroyed) {
-            socket.end();
-        }
+        if (socket && !socket.destroyed) socket.end();
     }
 }
 
@@ -2599,7 +2705,7 @@ function buildPaymentSubmissionAcknowledgmentEmail(toEmail, details) {
         "Content-Transfer-Encoding: 8bit",
         "",
         html,
-    ].join("\r\n").replace(/^\./gm, "..");
+    ].join("\r\n");
 }
 
 async function sendPaymentSubmissionAcknowledgmentEmail(toEmail, details) {
@@ -3990,6 +4096,11 @@ module.exports.handler = async (event) => {
 
         if (["self_account_get", "self_account_name", "self_account_password", "self_account_email_request", "self_account_email_confirm"].includes(action))
             return await selfAccountAction(connection, event, action, body, headers);
+
+        if (action === "verify_sensitive_export_password")
+            return await verifySensitiveExportPassword(connection, event, body, headers);
+        if (action === "record_sensitive_download")
+            return await recordSensitiveDownload(connection, event, body, headers);
 
         let authenticatedAccount = null;
         if (action === "login" || action === "platform_admin_login") {
@@ -6081,6 +6192,11 @@ module.exports.handler = async (event) => {
                     { expiresIn: "7d" }
                 );
 
+                await recordSuccessfulBusinessLogin(connection, {
+                    role: "owner", userId: store.user_id, name: store.owner_name, email: store.email,
+                    storeId: store.id, storeName: store.store_name, branchId: null, branchName: null,
+                });
+
                 return {
                     statusCode: 200,
                     headers,
@@ -6185,6 +6301,12 @@ module.exports.handler = async (event) => {
                     JWT_SECRET,
                     { expiresIn: "7d" }
                 );
+
+                await recordSuccessfulBusinessLogin(connection, {
+                    role: "manager", userId: manager.id, name: manager.manager_name, email: manager.manager_email,
+                    storeId: manager.store_id, storeName: manager.store_name,
+                    branchId: manager.branch_id, branchName: manager.branch_name,
+                });
 
                 return {
                     statusCode: 200,
@@ -9132,7 +9254,7 @@ module.exports.handler = async (event) => {
             body: JSON.stringify({ error: "Invalid action" }),
         };
     } catch (err) {
-        const securityAction = String(action).startsWith("self_account_") || /^(login|platform_admin_login|request_password_reset|verify_password_reset_otp|reset_password|send_signup_otp|verify_signup_otp|update_store_profile|send_manager_invite_otp|verify_manager_invite_otp|send_staff_invite_otp|verify_staff_invite_otp|send_payment_otp|verify_payment_otp|submit_subscription_payment|request_manager_email_change|confirm_manager_email_change)$/.test(String(action));
+        const securityAction = ["verify_sensitive_export_password", "record_sensitive_download"].includes(action) || String(action).startsWith("self_account_") || /^(login|platform_admin_login|request_password_reset|verify_password_reset_otp|reset_password|send_signup_otp|verify_signup_otp|update_store_profile|send_manager_invite_otp|verify_manager_invite_otp|send_staff_invite_otp|verify_staff_invite_otp|send_payment_otp|verify_payment_otp|submit_subscription_payment|request_manager_email_change|confirm_manager_email_change)$/.test(String(action));
         if (!securityAction) {
             // Expected rejections (4xx), such as an expired or revoked session for a deactivated
             // account, are still answered with the same status and message. They are not server
@@ -9167,6 +9289,13 @@ module.exports.handler = async (event) => {
 module.exports.authenticateAccount = authenticateAccount;
 module.exports.releaseAuthLocks = releaseAuthLocks;
 // Reuse the existing TLS SMTP transport for customer booking verification.
-module.exports.sendBookingVerification = async (email, code) => sendGmailHtmlEmail(
-    email, buildOtpEmail(sanitizeEmailHeader(email), code, true), 'booking verification'
-);
+module.exports.sendBookingVerification = async (email, code) => {
+    // Use the same explicit development-only delivery mode as the other OTP flows.
+    // Never fall back to printing a real email OTP after an SMTP failure.
+    if (LOCAL_OTP_CONSOLE_ONLY) {
+        return deliverOtpToLocalTerminal("Customer booking", email, code, OTP_EXPIRY_SECONDS);
+    }
+    return sendGmailHtmlEmail(
+        email, buildOtpEmail(sanitizeEmailHeader(email), code, true), 'booking verification'
+    );
+};

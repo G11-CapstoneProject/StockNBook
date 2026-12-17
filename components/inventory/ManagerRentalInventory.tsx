@@ -1,5 +1,7 @@
 "use client";
 
+import { confirmWorkspaceAction, wholeQuantityError } from "@/hooks/useCurrentUser";
+
 import { confirmSensitiveDownload, markSensitiveDownloadStarted } from "@/hooks/useCurrentUser";
 
 import * as React from "react";
@@ -758,11 +760,15 @@ function EquipmentDialog({mode,item,close,onNavigate,onSave,saving,categories,eq
     const [conditionStatus,setConditionStatus]=React.useState<"In Repair"|"For Inspection">("In Repair");
     const [estimatedCompletionDate,setEstimatedCompletionDate]=React.useState("");
     const [error,setError]=React.useState("");
+    const [attempted,setAttempted]=React.useState(false);
     const [pending,setPending]=React.useState<RentalMutation|null>(null);
     const [submitting,setSubmitting]=React.useState(false);
     const submittingRef=React.useRef(false);
     const qty=Number(quantity);
     const limited=maintenanceMode==="start"?(item?availableNow(item):0):(item?.maintenanceUnits??0);
+    const quantityError=wholeQuantityError(quantity,mode==="maintenance"?limited:2147483647,mode==="maintenance",attempted);
+    const priceError=(value:string,required=true)=> (!value && !attempted) || !required ? "" : validRentalMoney(value)?"":"Enter a valid nonnegative amount with up to two decimals.";
+    const inlineError=(message:string)=>message?<p role="alert" className="text-sm text-red-600">{message}</p>:null;
     const purchaseTotal=qty*Number(unitCost||0);
     const costForWarning = mode === "add" ? unitCost : averageUnitCost;
     const belowRentalCost = (mode === "add" && qty > 0 || mode === "edit") &&
@@ -787,6 +793,8 @@ function EquipmentDialog({mode,item,close,onNavigate,onSave,saving,categories,eq
     };
     const prepare=(event:React.FormEvent)=>{
         event.preventDefault();setError("");if(saving||submitting||pending)return;
+        setAttempted(true);
+        if(mode!=="review"&&wholeQuantityError(quantity,mode==="maintenance"?limited:2147483647,mode==="maintenance"))return;
         if (!rentalPriceAcknowledged) { setError("Please acknowledge the rental pricing warning before saving."); return; }
         let mutation:RentalMutation;
         if(mode==="add"||mode==="edit"){
@@ -889,31 +897,32 @@ function EquipmentDialog({mode,item,close,onNavigate,onSave,saving,categories,eq
                         <h2 className="text-[18px] font-bold text-[#1A1220]">Edit Rental Product</h2>
                         <button type="button" onClick={close} disabled={submitting} aria-label="Close" className="text-[#9B8AAA] hover:text-[#1A1220]">✕</button>
                     </div>
-                    <form onSubmit={prepare} className="space-y-3">
+                    <form noValidate onSubmit={prepare} className="space-y-3">
                         <div className="rounded-xl bg-[#F7F1FF] px-3 py-2 text-xs font-medium text-[#4E2C66]">Product No.: {item.equipmentNumber || "—"} · {item.name}</div>
                         <h3 className="pt-2 text-sm font-bold text-[#1A1220]">Product Information</h3>
                         <div className="space-y-1"><label className={rentalLabelClass}>Rental Product Name</label>
-                            <input required maxLength={150} value={name} onChange={e=>setName(e.target.value)} className={rentalFieldClass} placeholder="Enter rental product name"/></div>
+                            <input required maxLength={150} value={name} onChange={e=>setName(e.target.value)} className={rentalFieldClass} placeholder="Enter rental product name"/>{inlineError(attempted&&!name.trim()?"Rental product name is required.":"")}</div>
                         <div className="space-y-1"><label className={rentalLabelClass}>Category</label>
                             <select required value={category} onChange={e=>setCategory(e.target.value)} className={rentalFieldClass}>
                                 <option value="">Select category</option>{categories.map(value=><option key={value} value={value}>{value}</option>)}
                             </select>
+                            {inlineError(attempted&&!category?"Select a category.":"")}
                             {categories.length===0&&<p className="text-[11px] text-[#9B8AAA]">Create a rental category in Manage Categories first.</p>}
                         </div>
                         <h3 className="border-t border-[#E6DDF0] pt-5 text-sm font-bold text-[#1A1220]">Inventory &amp; Pricing</h3>
                         <div className="grid grid-cols-2 gap-2">
                             <div className="space-y-1"><label className={rentalLabelClass}>Stock (Units)</label>
-                                <input type="number" min="0" max="2147483647" step="1" required value={quantity}
-                                       onChange={e=>setQuantity(e.target.value)} className={rentalFieldClass}/></div>
+                                <input type="text" inputMode="numeric" min="0" max="2147483647" step="1" required value={quantity}
+                                       onChange={e=>setQuantity(e.target.value)} aria-invalid={!!quantityError} className={`${rentalFieldClass} ${quantityError?"border-red-500":""}`}/>{inlineError(quantityError)}</div>
                             <div className="space-y-1"><label className={rentalLabelClass}>Average Unit Cost</label>
-                                <input type="number" min="0" max="100000000" step="0.01" required value={averageUnitCost}
-                                       onChange={e=>setAverageUnitCost(e.target.value)} className={rentalFieldClass} placeholder="0.00"/></div>
+                                <input type="text" inputMode="decimal" min="0" max="100000000" step="0.01" required value={averageUnitCost}
+                                       onChange={e=>setAverageUnitCost(e.target.value)} aria-invalid={!!priceError(averageUnitCost)} className={`${rentalFieldClass} ${priceError(averageUnitCost)?"border-red-500":""}`} placeholder="0.00"/>{inlineError(priceError(averageUnitCost))}</div>
                         </div>
                         <p className="text-[11px] text-[#9B8AAA]">Change Stock only to correct a verified physical count. Record newly received equipment through Restock. Changes are saved only when you click Update Product.</p>
                         <div className="space-y-1"><label className={rentalLabelClass}>Rental Rate (₱ / item)</label>
-                            <input type="number" min="0" max="100000000" step="0.01" required value={rentalRate}
+                            <input type="text" inputMode="decimal" min="0" max="100000000" step="0.01" required value={rentalRate}
                                    onChange={e=>setRentalRate(e.target.value)}
-                                   className={rentalFieldClass} placeholder="Enter rental rate"/>
+                                   aria-invalid={!!priceError(rentalRate)} className={`${rentalFieldClass} ${priceError(rentalRate)?"border-red-500":""}`} placeholder="Enter rental rate"/>{inlineError(priceError(rentalRate))}
                         </div>
                         {error&&<p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
                         <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2">
@@ -955,7 +964,7 @@ function EquipmentDialog({mode,item,close,onNavigate,onSave,saving,categories,eq
                 <h2 className="text-[18px] font-bold text-[#1A1220]">{title}</h2>
                 <button type="button" onClick={close} disabled={submitting} aria-label="Close" className="text-[#9B8AAA] hover:text-[#1A1220]"><X size={20}/></button>
             </div>
-            <form onSubmit={prepare} className="min-h-0 space-y-5 overflow-y-auto p-5 sm:p-6">
+            <form noValidate onSubmit={prepare} className="min-h-0 space-y-5 overflow-y-auto p-5 sm:p-6">
                 {item&&<div className="rounded-xl bg-[#F7F1FF] px-3 py-2 text-xs font-semibold text-[#4E2C66]">Product No.: {item.equipmentNumber} · {item.name}</div>}
                 {mode==="review"&&item&&<>
                     <h3 className="text-sm font-bold text-[#1A1220]">Rental Equipment Summary</h3>
@@ -979,32 +988,33 @@ function EquipmentDialog({mode,item,close,onNavigate,onSave,saving,categories,eq
                 {(mode==="add"||mode==="edit")&&<>
                     <h3 className="text-sm font-bold text-[#1A1220]">Product Information</h3>
                     <div className="space-y-1"><label className={rentalLabelClass}>Rental Product Name</label>
-                        <input required maxLength={150} value={name} onChange={e=>setName(e.target.value)} className={rentalFieldClass} placeholder="Enter rental product name"/></div>
+                        <input required maxLength={150} value={name} onChange={e=>setName(e.target.value)} className={rentalFieldClass} placeholder="Enter rental product name"/>{inlineError(attempted&&!name.trim()?"Rental product name is required.":"")}</div>
                     <div className="space-y-1"><label className={rentalLabelClass}>Category</label>
                         <select required value={category} onChange={e=>setCategory(e.target.value)} className={rentalFieldClass}>
                             <option value="">Select category</option>{categories.map(value=><option key={value} value={value}>{value}</option>)}
                         </select>
+                        {inlineError(attempted&&!category?"Select a category.":"")}
                         {categories.length===0&&<p className="text-xs text-[#9B8AAA]">Create a rental category in Manage Categories first.</p>}
                     </div>
                     <h3 className="border-t border-[#E6DDF0] pt-5 text-sm font-bold text-[#1A1220]">Inventory &amp; Pricing</h3>
                     <div className="grid gap-3 sm:grid-cols-2">
                         <div className="space-y-1"><label className={rentalLabelClass}>Stock (Units)</label>
-                            <input type="number" min="0" step="1" required readOnly={mode==="edit"} value={mode==="edit"?item?.totalUnits??0:quantity}
+                            <input type="text" inputMode="numeric" min="0" step="1" required readOnly={mode==="edit"} value={mode==="edit"?item?.totalUnits??0:quantity}
                                    title={mode==="edit"?"Record only equipment that was physically received through Restock":undefined}
-                                   onChange={e=>setQuantity(e.target.value)} className={rentalFieldClass}/>
+                                   onChange={e=>setQuantity(e.target.value)} aria-invalid={!!quantityError} className={`${rentalFieldClass} ${quantityError?"border-red-500":""}`}/>{inlineError(quantityError)}
                             {mode==="edit"&&<div className="space-y-2"><p className="text-xs text-[#9B8AAA]">Stock is read-only here. Record physically received equipment through Restock; verified count errors use a separate audited correction.</p>
                                 <button type="button" onClick={()=>onNavigate("correct")} className="rounded-lg border border-[#D9CDF0] bg-[#F5F0FF] px-3 py-2 text-xs font-semibold text-[#5330B6] hover:bg-[#ECE3FF]">Correct Stock Count</button>
                             </div>}
                         </div>
                         {mode==="add"&&<div className="space-y-1"><label className={rentalLabelClass}>Cost Price (₱ / unit)</label>
-                            <input type="number" min="0" step="0.01" required={qty>0} disabled={qty===0} value={unitCost} onChange={e=>setUnitCost(e.target.value)} className={rentalFieldClass} placeholder="0.00"/></div>}
+                            <input type="text" inputMode="decimal" min="0" step="0.01" required={qty>0} disabled={qty===0} value={unitCost} onChange={e=>setUnitCost(e.target.value)} aria-invalid={!!priceError(unitCost,qty>0)} className={`${rentalFieldClass} ${priceError(unitCost,qty>0)?"border-red-500":""}`} placeholder="0.00"/>{inlineError(priceError(unitCost,qty>0))}</div>}
                         {mode==="edit"&&<div className="space-y-1"><label className={rentalLabelClass}>Average Unit Cost</label>
-                            <input type="number" min="0" max="100000000" step="0.01" required value={averageUnitCost}
-                                   onChange={e=>setAverageUnitCost(e.target.value)} className={rentalFieldClass} placeholder="0.00"/></div>}
+                            <input type="text" inputMode="decimal" min="0" max="100000000" step="0.01" required value={averageUnitCost}
+                                   onChange={e=>setAverageUnitCost(e.target.value)} aria-invalid={!!priceError(averageUnitCost)} className={`${rentalFieldClass} ${priceError(averageUnitCost)?"border-red-500":""}`} placeholder="0.00"/>{inlineError(priceError(averageUnitCost))}</div>}
                         <div className="space-y-1 sm:col-span-2"><label className={rentalLabelClass}>Rental Rate (₱ / item)</label>
-                            <input type="number" min="0" max="100000000" step="0.01" required value={rentalRate}
+                            <input type="text" inputMode="decimal" min="0" max="100000000" step="0.01" required value={rentalRate}
                                    onChange={e=>setRentalRate(e.target.value)}
-                                   className={rentalFieldClass} placeholder="Enter rental rate"/>
+                                   aria-invalid={!!priceError(rentalRate)} className={`${rentalFieldClass} ${priceError(rentalRate)?"border-red-500":""}`} placeholder="Enter rental rate"/>{inlineError(priceError(rentalRate))}
                         </div>
                     </div>
                     {belowRentalCost && <div className="space-y-2 rounded-xl border border-[#F0D4A1] bg-[#FFF8E8] p-3" role="group" aria-label="Rental pricing warning">
@@ -1019,7 +1029,7 @@ function EquipmentDialog({mode,item,close,onNavigate,onSave,saving,categories,eq
                     <p className="text-xs text-[#806A8C]">Use only after a verified physical recount. This is NOT a restock or rental return. Existing confirmed reservations, rented-out units and held equipment remain protected.</p>
                     <p className="text-xs text-[#5A476A]">Current total units: <strong>{item.totalUnits}</strong> · Physically ready: <strong>{availableNow(item)}</strong> · Available today: <strong>{item.bookableToday}</strong></p>
                     <label className="block space-y-1"><span className={rentalLabelClass}>Corrected Total Units</span>
-                        <input required type="number" min="0" max="2147483647" step="1" className={rentalFieldClass} value={quantity} onChange={e=>setQuantity(e.target.value)}/>
+                        <input required type="text" inputMode="numeric" min="0" max="2147483647" step="1" aria-invalid={!!quantityError} className={`${rentalFieldClass} ${quantityError?"border-red-500":""}`} value={quantity} onChange={e=>setQuantity(e.target.value)}/>{inlineError(quantityError)}
                     </label>
                     <label className="block space-y-1"><span className={rentalLabelClass}>Reason / Physical Count Evidence</span>
                         <textarea required minLength={10} maxLength={500} rows={3} className={rentalFieldClass} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Explain the verified recount and why the previous quantity was incorrect"/>
@@ -1037,7 +1047,7 @@ function EquipmentDialog({mode,item,close,onNavigate,onSave,saving,categories,eq
                         </select></div>
                     <p className="text-xs text-[#86778F]">Maximum eligible units: {limited}. Checked-out and missing equipment cannot enter maintenance.</p>
                     <div className="space-y-1"><label className={rentalLabelClass}>Quantity</label>
-                        <input type="number" min="1" max={limited} required step="1" className={rentalFieldClass} value={quantity} onChange={e=>setQuantity(e.target.value)}/></div>
+                        <input type="text" inputMode="numeric" min="1" max={limited} required step="1" aria-invalid={!!quantityError} className={`${rentalFieldClass} ${quantityError?"border-red-500":""}`} value={quantity} onChange={e=>setQuantity(e.target.value)}/>{inlineError(quantityError)}</div>
                     <div className="space-y-1"><label className={rentalLabelClass}>Inspection / Repair Notes</label>
                         <textarea required className={`${rentalFieldClass} min-h-24`} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Reason and inspection details"/></div>
                     {maintenanceMode==="start"&&<div className="grid gap-3 sm:grid-cols-2">
@@ -1089,11 +1099,11 @@ function RentalReceiveStockDialog({item,saving,close,onSave}:{
         event.preventDefault();
         if(submittingRef.current||saving)return;
         setError("");
-        if(quantity.trim()===""||!Number.isSafeInteger(Number(quantity))||Number(quantity)<=0||Number(quantity)>2147483647){
+        if(wholeQuantityError(quantity,2147483647,true)){
             setError("Enter a positive whole quantity to add.");return;
         }
         submittingRef.current=true;setSubmitting(true);
-        try{await onSave({action:"receive_equipment",equipmentId:item.id,quantity:Number(quantity)});}
+        try{if (!await confirmWorkspaceAction("Confirm restock", `Are you sure you want to add ${qty.toLocaleString("en-PH")} units of ${item.name}?`)) return; await onSave({action:"receive_equipment",equipmentId:item.id,quantity:Number(quantity)});}
         catch(cause){setError(cause instanceof Error?cause.message:"Unable to receive stock.");}
         finally{submittingRef.current=false;setSubmitting(false);}
     };
@@ -1131,9 +1141,8 @@ function RentalReceiveStockDialog({item,saving,close,onSave}:{
                                 </div>
                                 <div className="grid gap-3 sm:grid-cols-2">
                                     <div className="space-y-1"><label className={rentalLabelClass}>Quantity to Add</label>
-                                        <input type="number" min="0" step="1" value={quantity}
-                                               onChange={e => setQuantity(e.target.value)}
-                                               placeholder="0" className={rentalFieldClass}/></div>
+                                        <input type="text" inputMode="numeric" value={quantity} onChange={e=>setQuantity(e.target.value)} placeholder="0" aria-invalid={!!wholeQuantityError(quantity,2147483647,true,false)} className={`${rentalFieldClass} ${wholeQuantityError(quantity,2147483647,true,false)?"border-red-500":""}`}/>
+                                        {wholeQuantityError(quantity,2147483647,true,false)&&<p role="alert" className="text-sm text-red-600">{wholeQuantityError(quantity,2147483647,true,false)}</p>}</div>
                                 </div>
                                 <p className="text-xs text-[#806A8C]">Available after receiving: {needsReconciliation ? "Reconciliation required" : `${formatUnits(availableBefore + qty)} pcs`}</p>
                             </div>
@@ -1146,7 +1155,7 @@ function RentalReceiveStockDialog({item,saving,close,onSave}:{
                     <div className="flex justify-end gap-2 border-t border-[#E3D8EA] bg-white px-6 py-4">
                         <button type="button" onClick={close} disabled={busy}
                                 className="rounded-xl border border-[#E3D8EA] px-5 py-2.5 text-sm font-semibold text-[#2B174C]">Cancel</button>
-                        <button type="submit" disabled={busy || qty <= 0}
+                        <button type="submit" disabled={busy || !!wholeQuantityError(quantity,2147483647,true)}
                                 className="rounded-xl bg-[#2B174C] px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
                             {busy ? "Saving..." : "Confirm Stock In"}
                         </button>

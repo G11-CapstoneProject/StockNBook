@@ -195,7 +195,13 @@ export default function AuthModal({
     const [newPassword, setNewPassword] = useState("");
     const [newConfirmPassword, setNewConfirmPassword] = useState("");
     const [recoveryError, setRecoveryError] = useState("");
-    const [otpResendTimer, setOtpResendTimer] = useState(0);
+    const otpSendInFlight = useRef(false);
+    const [otpResendTimer, setOtpResendTimerState] = useState(0);
+    const otpResendTimerDeadline = useRef(0);
+    const setOtpResendTimer = (seconds: number) => {
+        otpResendTimerDeadline.current = Date.now() + Math.max(0, seconds) * 1000;
+        setOtpResendTimerState(seconds);
+    };
     const [otpBlocked, setOtpBlocked] = useState(false);
 
     const [signupStep, setSignupStep] = useState(1);
@@ -226,7 +232,12 @@ export default function AuthModal({
 
     const [otpDialogOpen, setOtpDialogOpen] = useState(false);
     const [otp, setOtp] = useState("");
-    const [otpTimer, setOtpTimer] = useState(0);
+    const [otpTimer, setOtpTimerState] = useState(0);
+    const otpTimerDeadline = useRef(0);
+    const setOtpTimer = (seconds: number) => {
+        otpTimerDeadline.current = Date.now() + Math.max(0, seconds) * 1000;
+        setOtpTimerState(seconds);
+    };
     const [otpLoading, setOtpLoading] = useState(false);
     const [otpVerificationSuccess, setOtpVerificationSuccess] = useState(false);
     const [otpVerificationError, setOtpVerificationError] = useState("");
@@ -301,7 +312,7 @@ export default function AuthModal({
 
     useEffect(() => {
         if (otpResendTimer <= 0) return;
-        const timeout = window.setTimeout(() => setOtpResendTimer(value => Math.max(0, value - 1)), 1000);
+        const timeout = window.setTimeout(() => setOtpResendTimerState(Math.max(0, Math.ceil((otpResendTimerDeadline.current - Date.now()) / 1000))), 1000);
         return () => window.clearTimeout(timeout);
     }, [otpDialogOpen, otpResendTimer]);
 
@@ -309,7 +320,7 @@ export default function AuthModal({
         if (otpTimer <= 0) return;
 
         const timeout = window.setTimeout(() => {
-            setOtpTimer((current) => Math.max(0, current - 1));
+            setOtpTimerState(Math.max(0, Math.ceil((otpTimerDeadline.current - Date.now()) / 1000)));
         }, 1000);
 
         return () => window.clearTimeout(timeout);
@@ -458,6 +469,8 @@ export default function AuthModal({
                 password,
             };
 
+            if (otpSendInFlight.current) return;
+            otpSendInFlight.current = true;
             setLoading(true);
 
             try {
@@ -495,12 +508,13 @@ export default function AuthModal({
                 setOtpVerificationError("");
                 setOtp("");
                 setOtpTimer(Number(data.expires_in || 180));
-                setOtpResendTimer(Number(data.resend_in || 60));
+                setOtpResendTimer(Number(data.resend_in || 180));
                 setOtpBlocked(false);
                 setOtpDialogOpen(true);
             } catch {
                 setSignupError("Something went wrong while sending OTP.");
             } finally {
+                otpSendInFlight.current = false;
                 setLoading(false);
             }
 
@@ -602,9 +616,10 @@ export default function AuthModal({
     };
     const requestRecovery = async (event?: React.FormEvent) => {
         event?.preventDefault();
-        if (otpLoading || loading || otpResendTimer > 0) return;
+        if (otpSendInFlight.current || otpLoading || loading || otpTimer > 0 || otpResendTimer > 0) return;
         const submittedEmail = recoveryEmail.trim();
         if (!/^\S+@\S+\.\S+$/.test(submittedEmail) || submittedEmail.length > 255) { setRecoveryError("Enter a valid email address."); return; }
+        otpSendInFlight.current = true;
         setLoading(true); setOtpLoading(true); setRecoveryError(""); setOtpVerificationError("");
         try {
             const response = await fetch("/api/auth", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -629,11 +644,11 @@ export default function AuthModal({
             }
             setRecoveryEmail(submittedEmail);
             setRecoveryStage("otp"); setOtp(""); setOtpBlocked(false); setOtpVerificationSuccess(false);
-            setOtpTimer(Number(data.expires_in || 180)); setOtpResendTimer(Number(data.resend_in || 60)); setOtpDialogOpen(true);
+            setOtpTimer(Number(data.expires_in || 180)); setOtpResendTimer(Number(data.resend_in || 180)); setOtpDialogOpen(true);
         } catch (err) {
             const message = err instanceof Error ? err.message : "Unable to request a verification code.";
             setRecoveryError(message); setOtpVerificationError(message);
-        } finally { setLoading(false); setOtpLoading(false); }
+        } finally { otpSendInFlight.current = false; setLoading(false); setOtpLoading(false); }
     };
     const submitPasswordReset = async (event: React.FormEvent) => {
         event.preventDefault();
@@ -720,7 +735,7 @@ export default function AuthModal({
     };
 
     const handleResendOtp = async () => {
-        if (otpResendTimer > 0 || otpLoading) return;
+        if (otpSendInFlight.current || otpTimer > 0 || otpResendTimer > 0 || otpLoading) return;
         if (recoveryStage === "otp") { await requestRecovery(); return; }
 
         if (!pendingSignup) {
@@ -729,6 +744,7 @@ export default function AuthModal({
             return;
         }
 
+        otpSendInFlight.current = true;
         setOtpLoading(true);
 
         try {
@@ -755,11 +771,12 @@ export default function AuthModal({
             setOtpVerificationError("");
             setOtp("");
             setOtpTimer(Number(data.expires_in || 180));
-            setOtpResendTimer(Number(data.resend_in || 60));
+            setOtpResendTimer(Number(data.resend_in || 180));
             setOtpBlocked(false);
         } catch {
             alert("Something went wrong while resending OTP.");
         } finally {
+            otpSendInFlight.current = false;
             setOtpLoading(false);
         }
     };
@@ -2198,7 +2215,7 @@ function SignupOtpDialog({
     const attemptedOtp = useRef("");
     const isExpired = timer <= 0 || blocked;
     const otpDigits = Array.from({ length: 6 }, (_, index) => otp[index] || "");
-    const formattedTimer = `${String(Math.floor(resendTimer / 60)).padStart(2, "0")}:${String(resendTimer % 60).padStart(2, "0")}`;
+
 
     useEffect(() => {
         const focus = window.setTimeout(() => inputRefs.current[0]?.focus(), 40);
@@ -2286,14 +2303,13 @@ function SignupOtpDialog({
                 {verified ? (
                     <div role="status" aria-live="polite" className="snb-otp-confirmed-label mt-5 flex items-center justify-center gap-2 font-semibold text-[#318653]"><Check className="h-6 w-6" /> Verified and secure</div>
                 ) : (
-                    <div role="status" aria-live="polite" className={`mx-auto mt-5 inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold tabular-nums ${isExpired ? "bg-red-50 text-red-600" : "bg-[#F1E9FF] text-[#6F45B8]"}`}><Clock3 className="h-4 w-4" />{resendTimer > 0 ? `Resend available in ${formattedTimer}` : "Resend available"}</div>
+                    <div role="status" aria-live="polite" className={`mx-auto mt-5 inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold tabular-nums ${isExpired ? "bg-red-50 text-red-600" : "bg-[#F1E9FF] text-[#6F45B8]"}`}><Clock3 className="h-4 w-4" />{timer > 0 && !isExpired ? `Code expires in ${String(Math.floor(timer / 60)).padStart(2, "0")}:${String(timer % 60).padStart(2, "0")}` : "Code expired"}</div>
                 )}
 
-                {!verified && !isExpired && <p className="mt-2 text-center text-xs tabular-nums text-[#7A6E88]">Code expires in {`${String(Math.floor(timer / 60)).padStart(2, "0")}:${String(timer % 60).padStart(2, "0")}`}</p>}
                 {loading && !verified && <p role="status" className="mt-3 text-sm font-medium text-[#6F45B8]">Checking your code...</p>}
                 {isExpired && !verified && !error && <p className="mt-3 text-center text-xs text-red-600">This code is no longer usable. Request another when available.</p>}
                 <div className="mt-6 flex items-center gap-3"><div className="h-px flex-1 bg-[#EBE4F0]" /><span className="text-xs text-[#7A6E88]">Didn&apos;t receive the code?</span><div className="h-px flex-1 bg-[#EBE4F0]" /></div>
-                <button type="button" disabled={loading || verified || resendTimer > 0} onClick={onResend} aria-label="Resend verification code" className="mx-auto mt-3 inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-bold text-[#6F35C5] transition hover:bg-[#F5EFFF] disabled:cursor-not-allowed disabled:text-[#B9AFCA] disabled:hover:bg-transparent"><RefreshCw className={loading && !verified ? "h-4 w-4 animate-spin" : "h-4 w-4"} />Resend</button>
+                <button type="button" disabled={loading || verified || timer > 0 || resendTimer > 0} onClick={onResend} aria-label="Resend verification code" className="mx-auto mt-3 inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-bold text-[#6F35C5] transition hover:bg-[#F5EFFF] disabled:cursor-not-allowed disabled:text-[#B9AFCA] disabled:hover:bg-transparent"><RefreshCw className={loading && !verified ? "h-4 w-4 animate-spin" : "h-4 w-4"} />Resend</button>
                 <div className="mt-5 flex items-center justify-center gap-2 rounded-xl bg-[#FAF8FC] px-4 py-3 text-xs text-[#7A6E88]"><ShieldCheck className="h-4 w-4 shrink-0 text-[#6F45B8]" /><span>For your security, never share this code with anyone.</span></div>
                 <style jsx>{`
                     .snb-otp-filled { box-shadow: 0 0 0 2px rgba(201,149,26,.12), 0 0 12px rgba(201,149,26,.14); animation: snbOtpPop .22s ease-out; }

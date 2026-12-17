@@ -1,5 +1,7 @@
 "use client";
 
+import { confirmWorkspaceAction, wholeQuantityError } from "@/hooks/useCurrentUser";
+
 import * as React from "react";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { SuccessToast, labelClass, fieldClass } from "./_shared";
@@ -293,6 +295,8 @@ export default function StaffRentalInventory({branchName,section="inventory",que
     // Staff Restock: same Receive Stock dialog as the Manager (quantity only).
     const [restockItem,setRestockItem]=React.useState<StaffRentalEquipment|null>(null);
     const [restockQuantity,setRestockQuantity]=React.useState("");
+    const restockInFlight=React.useRef(false);
+    const [restockConfirming,setRestockConfirming]=React.useState(false);
     const [restockError,setRestockError]=React.useState("");
     const [stockQuantity,setStockQuantity]=React.useState("");
     const [stockNotes,setStockNotes]=React.useState("");
@@ -609,19 +613,21 @@ export default function StaffRentalInventory({branchName,section="inventory",que
     };
     const submitRestock=async(event:React.FormEvent)=>{
         event.preventDefault();
-        if(!restockItem||rental.saving)return;
+        if(!restockItem||rental.saving||restockInFlight.current)return;
         if(!canOperate){setRestockError("Full Inventory access is required to restock.");return;}
-        if(restockQuantity.trim()===""||!Number.isSafeInteger(Number(restockQuantity))||Number(restockQuantity)<=0||Number(restockQuantity)>2147483647){
+        if(wholeQuantityError(restockQuantity,2147483647,true)){
             setRestockError("Enter a positive whole quantity to add.");return;
         }
         const quantity=Number(restockQuantity);
-        setRestockError("");setNotice("");
+        setRestockError("");setNotice("");restockInFlight.current=true;setRestockConfirming(true);
         try{
+            if(!await confirmWorkspaceAction("Confirm restock",`Are you sure you want to add ${quantity.toLocaleString("en-PH")} units?`)) return;
             await rental.actStock({action:"staff_restock_equipment",equipmentId:restockItem.id,quantity});
             setNotice(`“${restockItem.name}” received +${quantity.toLocaleString("en-PH")} units in inventory.`);
             setRestockItem(null);
             if(appliedDates)void checkDates(appliedDates.from,appliedDates.to);
         }catch(error){setRestockError(error instanceof Error?error.message:"Unable to receive stock.");}
+        finally{restockInFlight.current=false;setRestockConfirming(false);}
     };
     const performStock=async()=>{
         if(!canOperate){setSubmitError("Full Inventory access is required for equipment condition tasks.");return;}
@@ -1110,7 +1116,7 @@ export default function StaffRentalInventory({branchName,section="inventory",que
             const availableBefore=Math.max(0,restockItem.totalUnits-restockItem.rentedOutUnits-restockItem.maintenanceUnits-restockItem.missingUnits);
             const needsReconciliation=restockItem.rentedOutUnits+restockItem.maintenanceUnits+restockItem.missingUnits>restockItem.totalUnits;
             const qty=Number(restockQuantity)||0;
-            const busy=rental.saving;
+            const busy=rental.saving||restockConfirming;
             const formatUnits=(value:number)=>value.toLocaleString("en-PH");
             return <div role="dialog" aria-modal="true" aria-label="Receive Stock"
                         className="fixed inset-0 z-[130] flex items-center justify-center bg-black/50 px-3 py-5">
@@ -1145,9 +1151,8 @@ export default function StaffRentalInventory({branchName,section="inventory",que
                                     </div>
                                     <div className="grid gap-3 sm:grid-cols-2">
                                         <div className="space-y-1"><label className={labelClass}>Quantity to Add</label>
-                                            <input type="number" min="0" step="1" value={restockQuantity}
-                                                   onChange={e => setRestockQuantity(e.target.value)}
-                                                   placeholder="0" className={fieldClass}/></div>
+                                            <input type="text" inputMode="numeric" value={restockQuantity} onChange={e=>setRestockQuantity(e.target.value)} placeholder="0" aria-invalid={!!wholeQuantityError(restockQuantity,2147483647,true,false)} className={`${fieldClass} ${wholeQuantityError(restockQuantity,2147483647,true,false)?"border-red-500":""}`}/>
+                                            {wholeQuantityError(restockQuantity,2147483647,true,false)&&<p role="alert" className="text-sm text-red-600">{wholeQuantityError(restockQuantity,2147483647,true,false)}</p>}</div>
                                     </div>
                                     <p className="text-xs text-[#806A8C]">Available after receiving: {needsReconciliation ? "Reconciliation required" : `${formatUnits(availableBefore + qty)} pcs`}</p>
                                 </div>
@@ -1160,7 +1165,7 @@ export default function StaffRentalInventory({branchName,section="inventory",que
                         <div className="flex justify-end gap-2 border-t border-[#E3D8EA] bg-white px-6 py-4">
                             <button type="button" onClick={()=>setRestockItem(null)} disabled={busy}
                                     className="rounded-xl border border-[#E3D8EA] px-5 py-2.5 text-sm font-semibold text-[#2B174C]">Cancel</button>
-                            <button type="submit" disabled={busy || qty <= 0}
+                            <button type="submit" disabled={busy || !!wholeQuantityError(restockQuantity,2147483647,true)}
                                     className="rounded-xl bg-[#2B174C] px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
                                 {busy ? "Saving..." : "Confirm Stock In"}
                             </button>

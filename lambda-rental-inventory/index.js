@@ -802,7 +802,7 @@ function fail(code, message) { const error = new Error(message); error.statusCod
 function id(value, label = "ID") { const n = Number(value); if (!Number.isSafeInteger(n) || n < 1) fail(400, `${label} must be a positive integer.`); return n; }
 function whole(value, label, positive = false) {
     const n = Number(value);
-    if (!Number.isSafeInteger(n) || n < (positive ? 1 : 0) || n > 2147483647) fail(400, `${label} must be a ${positive ? "positive" : "nonnegative"} whole number.`);
+    if ((typeof value !== "number" && (typeof value !== "string" || !/^\d+$/.test(value))) || !Number.isSafeInteger(n) || n < (positive ? 1 : 0) || n > 2147483647) fail(400, `${label} must be a ${positive ? "positive" : "nonnegative"} whole number.`);
     return n;
 }
 function cents(value, label) {

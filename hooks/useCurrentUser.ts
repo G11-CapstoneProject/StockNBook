@@ -2,6 +2,7 @@
 
 import { createElement, useCallback, useEffect, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
+import { AppShellSkeleton, ModulePageSkeleton } from "@/components/loading/ModuleSkeletons";
 
 export type CurrentUser = {
     session_identity?: string;
@@ -364,7 +365,11 @@ export function SessionBoundary({children}: {children: ReactNode}) {
         return () => { alive = false; window.clearInterval(timer); window.removeEventListener("storage", changed); window.removeEventListener("focus", check); window.removeEventListener("pageshow", check); document.removeEventListener("visibilitychange", visible); };
     }, [path, publicPage]);
     if (publicPage || readyPath === path) return createElement("div", {style:{display:"contents"}}, children);
-    return createElement("div", {role:"status", className:"p-6 text-sm"}, failed ? "Unable to verify your session. Please refresh to try again." : "Verifying your session…");
+    if (failed) return createElement("div", {role:"alert", className:"min-h-screen bg-[#FDFAF4] p-6 text-sm text-[#2B174C]"}, "Unable to verify your session. Please refresh to try again.");
+    const route = path.split("/")[1];
+    const variants = {inventory:"inventory",bookings:"bookings",packages:"packages",pos:"pos",analytics:"analytics",reports:"reports",branches:"branches",manager:"team","branch-managers":"team",subscription:"subscription",settings:"settings"} as const;
+    const variant = path.startsWith("/dashboard/forecasting") ? "forecasting" : variants[route as keyof typeof variants];
+    return createElement(AppShellSkeleton, {label:"Loading workspace", children: variant ? createElement(ModulePageSkeleton, {variant}) : undefined});
 }
 
 
@@ -550,4 +555,54 @@ export async function markSensitiveDownloadStarted(proof: string, filename?: str
         // failed to download when only the follow-up audit update failed.
         window.alert("The download was initiated, but its audit confirmation could not be recorded. The password authorization remains in Audit Logs.");
     }
+}
+
+
+// Reuse the native dialog shell and styling of sensitive-download confirmation.
+// No action is performed here; callers validate first, then await the user's choice.
+let actionConfirmationOpen = false;
+export function confirmWorkspaceAction(title: string, message: string, danger = false): Promise<boolean> {
+    if (typeof document === "undefined" || actionConfirmationOpen || typeof HTMLDialogElement === "undefined" || typeof HTMLDialogElement.prototype.showModal !== "function") return Promise.resolve(false);
+    actionConfirmationOpen = true;
+    return new Promise<boolean>(resolve => {
+        const dialog = document.createElement("dialog");
+        dialog.className = "m-auto w-[calc(100%-2rem)] max-w-[420px] rounded-2xl border border-[#E3D8EA] bg-white p-0 text-[#21132E] shadow-2xl backdrop:bg-[#21132E]/60";
+        dialog.setAttribute("aria-labelledby", "snb-action-confirm-title");
+        dialog.setAttribute("aria-describedby", "snb-action-confirm-description");
+        dialog.innerHTML = `<div class="space-y-4 p-6"><h2 id="snb-action-confirm-title" class="text-lg font-bold text-[#2B174C]"></h2><p id="snb-action-confirm-description" class="text-sm leading-6 text-[#75657E]"></p><div class="flex justify-end gap-2"><button type="button" data-no autofocus class="rounded-xl border border-[#D9C9EB] px-5 py-2.5 text-sm font-semibold text-[#2B174C]">No</button><button type="button" data-yes class="rounded-xl bg-[#2B174C] px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">Yes</button></div></div>`;
+        dialog.querySelector("h2")!.textContent = title;
+        dialog.querySelector("p")!.textContent = message;
+        const yes = dialog.querySelector<HTMLButtonElement>("[data-yes]")!;
+        const no = dialog.querySelector<HTMLButtonElement>("[data-no]")!;
+        if (danger) { yes.classList.remove("bg-[#2B174C]"); yes.classList.add("bg-[#A33E20]"); }
+        let finished = false;
+        const finish = (accepted: boolean) => {
+            if (finished) return;
+            finished = true; yes.disabled = true; no.disabled = true;
+            dialog.remove(); actionConfirmationOpen = false; resolve(accepted);
+        };
+        yes.addEventListener("click", () => finish(true));
+        no.addEventListener("click", () => finish(false));
+        dialog.addEventListener("cancel", e => {e.preventDefault(); finish(false);});
+        dialog.addEventListener("close", () => finish(false));
+        document.body.appendChild(dialog);
+        try { dialog.showModal(); no.focus(); } catch { finish(false); }
+    });
+}
+
+// Preserve the original text until it has passed the whole-number check.
+export function wholeQuantityError(value: unknown, max = 2147483647, positive = false, required = true): string {
+    const raw = String(value ?? "");
+    if (!raw) return required ? "Quantity is required." : "";
+    if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw))) return "Please enter a valid whole number.";
+    if (positive && Number(raw) === 0) return "Quantity must be greater than zero.";
+    if (Number(raw) > max) return `Quantity must not exceed ${max.toLocaleString("en-PH")}.`;
+    return "";
+}
+
+export function moneyFieldError(value: unknown, required = true, max = 100000000): string {
+    const raw = String(value ?? "");
+    if (!raw) return required ? "Amount is required." : "";
+    if (!/^\d+(?:\.\d{1,2})?$/.test(raw) || !Number.isFinite(Number(raw))) return "Enter a valid nonnegative amount (up to 2 decimal places).";
+    return Number(raw)>max ? "Amount exceeds the permitted maximum." : "";
 }

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { LinesSkeleton } from "@/components/loading/ModuleSkeletons";
 
 export type Statement = {
-    booking:{id?:number;reference:string;name:string;bookingType:string;packageName:string;status:string;eventDate?:string;storeName?:string;branchName?:string;agreedPrice:number|null;downPayment:number;dpDeadline?:string|null;bookingPayments:number;bookingRefunded?:number;balance:number};
+    booking:{id?:number;reference:string;name:string;bookingType:string;packageName:string;status:string;eventDate?:string;paymentDates?:{date:string|null;type:string;amount:number}[];settledDate?:string|null;settlementStatus?:string;storeName?:string;branchName?:string;agreedPrice:number|null;downPayment:number;dpDeadline?:string|null;bookingPayments:number;bookingRefunded?:number;balance:number};
     packageBase:number;salesSubtotal?:number;rentalSubtotal:number;deliveryFee:number;setupFee:number;
     depositRequired:number;depositCollected:number;depositApplied:number;depositRefunded:number;depositHeld:number;
     claimBalance:number;agreedCharges:number;
@@ -15,6 +15,28 @@ export type Statement = {
     salesItems?:{name:string;variantName?:string;quantity:number;unitPrice:number;amount:number}[];
     claims:{id:number;sourceType:string;sourceId:number;equipmentName?:string;quantity:number;reason:string;amount:number;amountPaid:number;depositApplied:number;status:string}[];
 };
+export function bookingReceiptDateLabel(value: string | null | undefined): string {
+    if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return "Date unavailable";
+    const d = new Date(value + "T00:00:00Z");
+    if (Number.isNaN(d.getTime()) || d.toISOString().slice(0,10)!==value) return "Date unavailable";
+    return d.toLocaleDateString("en-PH",{timeZone:"UTC",month:"short",day:"numeric",year:"numeric"});
+}
+export function bookingReceiptDates(booking: Pick<Statement["booking"],"eventDate"|"paymentDates"|"settledDate"|"settlementStatus"|"status">) {
+    const settled = booking.settledDate ? bookingReceiptDateLabel(booking.settledDate) : booking.status.toLowerCase()==="completed" || String(booking.settlementStatus||"").toLowerCase()==="settled" ? "Date unavailable" : booking.settlementStatus ? "Not Yet Settled" : "Date unavailable";
+    return [["Event Date",bookingReceiptDateLabel(booking.eventDate)],["Settled Date",settled]] as const;
+}
+export function bookingPaymentHistory(booking: Pick<Statement["booking"],"paymentDates">): {type:string;date:string;amount:string}[] {
+    if (!Array.isArray(booking.paymentDates)) return [{type:"Payment history unavailable",date:"Date unavailable",amount:"—"}];
+    if (!booking.paymentDates.length) return [{type:"Not Yet Paid",date:"—",amount:"—"}];
+    return booking.paymentDates.map(p=>({type:String(p.type||"payment").replace(/_/g," ").replace(/\b\w/g,c=>c.toUpperCase()), date:bookingReceiptDateLabel(p.date), amount:money(p.amount)}));
+}
+export function BookingPaymentHistory({booking}: {booking: Pick<Statement["booking"],"paymentDates">}) {
+    return <section aria-label="Payment history" className="space-y-2 rounded-xl border border-[#E6DDF0] p-3">
+        <h6 className="text-[11px] font-bold uppercase tracking-wider text-[#2B174C]">Payment history</h6>
+        <table className="w-full table-fixed text-left text-xs"><thead><tr className="border-b text-[#806A8C]"><th className="w-[40%] pb-2">Payment type</th><th className="pb-2">Payment date</th><th className="pb-2 text-right">Amount</th></tr></thead>
+            <tbody>{bookingPaymentHistory(booking).map((payment,i)=><tr key={i} className="border-b last:border-0"><td className="break-words py-2 pr-1">{payment.type}</td><td className="break-words py-2 pr-1">{payment.date}</td><td className="break-words py-2 text-right font-semibold">{payment.amount}</td></tr>)}</tbody></table>
+    </section>;
+}
 const money=(n:number)=>`₱${Number(n||0).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2})}`;
 // Cancellation details shown on the receipt of a cancelled / rejected booking.
 const refundMethodLabel=(methods:string|null|undefined)=>String(methods||'').split(',').map(m=>m.trim()).filter(Boolean)
@@ -186,8 +208,8 @@ function downloadBookingReceiptPdf(statement:Statement,bookingId:number,identity
             text('RECEIPT CONTINUED',left,y,9,true,'0.33 0.19 0.60');y-=22;
             if(inItems)tableHeading();
         }else{
-            text('ITEMIZED RECEIPT',left,y,10,true,'0.23 0.13 0.38');y-=24;
-            tableHeading();
+            // Dates are drawn by the paginated section below before the item table.
+            text('TRANSACTION DATES',left,y,10,true,'0.23 0.13 0.38');y-=24;
         }
     };
     const ensure=(height:number)=>{if(y-height<66)newPage(true);};
@@ -213,7 +235,27 @@ function downloadBookingReceiptPdf(statement:Statement,bookingId:number,identity
         rightText(value,right-4,y,bold?9.5:9);
         y-=19;
     };
+    inItems=false;
     newPage();
+    for (const [label,value] of bookingReceiptDates(v.booking)) {
+        ensure(28); text(label,left,y,9,true); y-=14;
+        for (const line of wrap(value,88)) {ensure(16); text(line,left,y,9); y-=14;}
+        y-=5;
+    }
+    const paymentHeading = (continued = false) => {
+        text(continued ? 'PAYMENT HISTORY (CONTINUED)' : 'PAYMENT HISTORY',left,y,10,true); y-=20;
+        rect(left,y-6,right-left,21,'0.96 0.94 0.99');
+        text('PAYMENT TYPE',left+5,y,8,true); text('PAYMENT DATE',left+200,y,8,true); rightText('AMOUNT',right-4,y,8); y-=23;
+    };
+    ensure(85); paymentHeading();
+    for (const payment of bookingPaymentHistory(v.booking)) {
+        const lines=wrap(payment.type,32); const height=Math.max(19,lines.length*13+6);
+        if(y-height<66){newPage(true);paymentHeading(true);}
+        lines.forEach((line,i)=>text(line,left+5,y-i*13,9,true));
+        text(payment.date,left+200,y,9); rightText(payment.amount,right-4,y,9); y-=height;
+    }
+    y-=8;
+    ensure(60); text('ITEMIZED RECEIPT',left,y,10,true); y-=24; inItems=true; tableHeading();
     if(v.packageBase>0)itemRow(`Package base${v.booking.packageName?' - '+v.booking.packageName:''}`,'1',pesoPdf(v.packageBase),pesoPdf(v.packageBase));
     if((v.salesItems||[]).length){
         itemSection('Consumable items');
@@ -361,6 +403,13 @@ function downloadBookingReceiptPdf(statement:Statement,bookingId:number,identity
     window.setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
 
+/** The Customer Portal supplies only the already-authorized booking statement. */
+export function downloadVerifiedBookingReceipt(statement: Statement): void {
+    const names = {storeName:receiptText(statement.booking.storeName),branchName:receiptText(statement.booking.branchName)};
+    if (!names.storeName || !names.branchName || !statement.booking.reference) throw new Error('Booking receipt information is unavailable.');
+    downloadBookingReceiptPdf(statement,statement.booking.id || 0,names);
+}
+
 /** Download the exact portrait Billing receipt from the booking header's export action. */
 export async function downloadBookingReceipt(bookingId:number,branchId:number):Promise<void>{
     const token=sessionStorage.getItem("stocknbook_session_present");
@@ -506,10 +555,11 @@ export default function BookingFinancialPanel({bookingId,branchId,verifiedStatem
             <div className="grid gap-x-4 gap-y-3 border-b border-dashed border-[#D7CBE3] px-4 py-4 sm:grid-cols-2 sm:px-6">
                 <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wide text-[#8B7C95]">Booking reference</p><p className="mt-1 break-all text-[12px] font-semibold text-[#241537]">{v.booking.reference||(bookingId!==undefined?`#${bookingId}`:'—')}</p></div>
                 <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wide text-[#8B7C95]">Customer</p><p className="mt-1 break-words text-[12px] font-semibold text-[#241537]">{v.booking.name||'—'}</p></div>
-                <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wide text-[#8B7C95]">Event date</p><p className="mt-1 font-semibold text-[#241537]">{v.booking.eventDate||'—'}</p></div>
+                {bookingReceiptDates(v.booking).map(([label,value])=><div key={label} className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wide text-[#8B7C95]">{label}</p><p className="mt-1 break-words font-semibold text-[#241537]">{value}</p></div>)}
                 <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wide text-[#8B7C95]">Booking status</p><p className="mt-1 font-semibold text-[#241537]">{v.booking.status||'—'}</p></div>
             </div>
             <div className="space-y-5 px-4 py-5 sm:px-6">
+                <BookingPaymentHistory booking={v.booking}/>
                 {v.cancellation && <section aria-label="Cancellation" className="space-y-2 rounded-xl border border-[#F2C4C4] bg-[#FFF6F5] p-3">
                     <h6 className="text-[11px] font-bold uppercase tracking-wider text-[#A33E20]">
                         {v.cancellation.status==='Rejected'?'Booking request rejected':'Booking cancelled'}

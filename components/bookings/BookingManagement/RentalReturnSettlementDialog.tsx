@@ -1,5 +1,7 @@
 "use client";
 
+import { confirmWorkspaceAction } from "@/hooks/useCurrentUser";
+
 // Manager "Settle Rental Return" popup. Opens from "Settle Deposit / Charges" on a Pending Settlement booking.
 // Put this file next to _shared.tsx. It reads Staff's return records and the booking's money, then saves
 // everything in ONE transaction through the Bookings Lambda (action: settle_booking_security_deposit).
@@ -177,6 +179,7 @@ export default function RentalReturnSettlementDialog({ booking, onClose, onSaved
         if (!canSave || !ledger) return;
         setError(""); setSaving(true);
         try {
+            if(!await confirmWorkspaceAction("Confirm settlement", "Are you sure you want to record these settlement amounts? Verify any payments and refunds before continuing."))return;
             const token = sessionStorage.getItem("stocknbook_session_present");
             if (!token) throw new Error("Your session expired. Please sign in again.");
             requestKey.current = requestKey.current || `RETURN-${booking.id}-${crypto.randomUUID()}`;

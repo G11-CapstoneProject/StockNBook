@@ -1,5 +1,7 @@
 "use client";
 
+import { confirmWorkspaceAction } from "@/hooks/useCurrentUser";
+
 import { useEffect, useMemo, useState } from "react";
 import PlatformAdminSidebar from "../dashboard/PlatformAdminSidebar";
 import { Archive, Check, Pencil, Plus, RotateCcw, Users2 } from "lucide-react";
@@ -172,10 +174,13 @@ export default function PlansPage() {
     }
 
     async function savePlan() {
+        if (saving) return;
+        if (!form.name.trim() || !Number.isFinite(form.price) || form.price < 0 || [form.max_inventory,form.max_bookings,form.max_staff,form.max_branches].some(n=>n!==null&&(!Number.isSafeInteger(n)||n<1))) {setError("Enter a valid plan name, price, and whole-number limits.");return;}
         setSaving(true);
         setError("");
 
         try {
+            if (!await confirmWorkspaceAction(editing?"Update plan":"Create plan", `Are you sure you want to ${editing?"update":"create"} ${form.name.trim()}?`)) return;
             const maxBranches = form.max_branches;
 
             await request(editing ? "update_plan" : "create_plan", {
@@ -197,15 +202,10 @@ export default function PlansPage() {
     async function toggleArchive(plan: Plan) {
         const action = plan.is_archived ? "restore_plan" : "archive_plan";
 
-        if (
-            !window.confirm(
-                `${plan.is_archived ? "Restore" : "Archive"} ${plan.name}?`
-            )
-        ) {
-            return;
-        }
-
+        if(saving)return;
+        setSaving(true);
         try {
+            if(!await confirmWorkspaceAction(plan.is_archived?"Restore plan":"Archive plan",`${plan.is_archived ? "Restore" : "Archive"} ${plan.name}?`,!plan.is_archived))return;
             await request(action, { plan_id: plan.id });
             await loadPlans();
         } catch (e) {
@@ -214,7 +214,7 @@ export default function PlansPage() {
                     ? e.message
                     : "Unable to update plan."
             );
-        }
+        } finally {setSaving(false);}
     }
 
     return (

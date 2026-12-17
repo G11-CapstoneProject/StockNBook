@@ -1,5 +1,7 @@
 "use client";
 
+import { confirmWorkspaceAction } from "@/hooks/useCurrentUser";
+
 import RoleSidebar from "@/components/sidebar/RoleSidebar";
 import RequirePermission from "@/components/permissions/RequirePermission";
 import { KpiCardSkeleton, TableSkeleton, SkeletonBlock } from "@/components/loading/ModuleSkeletons";
@@ -169,6 +171,9 @@ export default function BranchManagersPage() {
     const [addEmail, setAddEmail] = useState("");
     const [addBranchId, setAddBranchId] = useState(0);
     const [addError, setAddError] = useState("");
+    const [addAttempted,setAddAttempted]=useState(false);
+    const addNameError=addName.trim().length<2||addName.trim().length>120?"Enter a valid manager name.":"";
+    const addEmailError=addEmail.trim().length>255||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addEmail.trim())?"Enter a valid manager email address.":"";
     const [addingManager, setAddingManager] = useState(false);
     const addInFlight = useRef(false);
     const availableBranches = branchOptions.filter(branch =>
@@ -334,6 +339,7 @@ export default function BranchManagersPage() {
         setResendingManagerId(manager.id);
 
         try {
+            if (!await confirmWorkspaceAction("Resend invitation", `Are you sure you want to resend the invitation to ${manager.email}?`)) return;
             const response = await fetch("/api/branch-managers", {
                 method: "POST",
                 headers: {
@@ -460,7 +466,7 @@ export default function BranchManagersPage() {
     };
 
     const openAddManager = () => {
-        setAddName("");
+        setAddAttempted(false); setAddName("");
         setAddEmail("");
         setAddBranchId(0);
         setAddError("");
@@ -474,14 +480,15 @@ export default function BranchManagersPage() {
 
     const addManager = async () => {
         if (addInFlight.current) return;
+        setAddAttempted(true);
         const name = addName.trim();
         const email = addEmail.trim().toLowerCase();
         if (name.length < 2 || name.length > 120) {
-            setAddError("Enter a valid manager name.");
+            setAddError("");
             return;
         }
         if (email.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-            setAddError("Enter a valid manager email address.");
+            setAddError("");
             return;
         }
         if (branchesLoading || !availableBranches.some(branch => branch.id === addBranchId)) {
@@ -492,6 +499,7 @@ export default function BranchManagersPage() {
         setAddingManager(true);
         setAddError("");
         try {
+            if (!await confirmWorkspaceAction("Add manager", `Are you sure you want to add ${name} and send an invitation?`)) return;
             const result = await postManagerAction("add_manager_to_branch", {
                 branch_id: addBranchId,
                 manager_name: name,
@@ -815,7 +823,7 @@ export default function BranchManagersPage() {
 
                     {showAddManager && <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/45 p-4" onMouseDown={e => { if (e.target === e.currentTarget) closeAddManager(); }}>
                         <form role="dialog" aria-modal="true" aria-labelledby="add-manager-title"
-                              onSubmit={e => { e.preventDefault(); void addManager(); }}
+                              noValidate onSubmit={e => { e.preventDefault(); void addManager(); }}
                               className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-[20px] border border-[#E6DDF0] bg-white p-6 shadow-2xl">
                             <div className="flex items-start justify-between gap-4">
                                 <div className="flex items-center gap-3">
@@ -831,11 +839,13 @@ export default function BranchManagersPage() {
                             <div className="mt-5 space-y-4">
                                 <div>
                                     <label htmlFor="add-manager-name" className="mb-1.5 block text-sm font-medium text-[#1A1220]">Full name</label>
-                                    <input id="add-manager-name" autoComplete="name" required maxLength={120} value={addName} onChange={e => setAddName(e.target.value)} disabled={addingManager} placeholder="Ana Cruz" className="h-[44px] w-full rounded-xl border border-[#E6DDF0] bg-[#FFFEFC] px-3.5 text-sm text-[#1A1220] outline-none shadow-sm placeholder:text-[#9B8AAA] focus:border-[#2B174C] focus:ring-4 focus:ring-[#2B174C]/10 disabled:opacity-60" />
+                                    <input id="add-manager-name" autoComplete="name" required maxLength={120} aria-invalid={addAttempted&&!!addNameError} value={addName} onChange={e => setAddName(e.target.value)} disabled={addingManager} placeholder="Ana Cruz" className={`h-[44px] w-full rounded-xl border border-[#E6DDF0] bg-[#FFFEFC] px-3.5 text-sm text-[#1A1220] outline-none shadow-sm placeholder:text-[#9B8AAA] focus:border-[#2B174C] focus:ring-4 focus:ring-[#2B174C]/10 disabled:opacity-60 ${addAttempted&&addNameError?"border-red-500":""}`} />
+                                    {addAttempted&&addNameError&&<p role="alert" className="mt-1 text-sm text-red-600">{addNameError}</p>}
                                 </div>
                                 <div>
                                     <label htmlFor="add-manager-email" className="mb-1.5 block text-sm font-medium text-[#1A1220]">Email address</label>
-                                    <input id="add-manager-email" type="email" autoComplete="email" required maxLength={255} value={addEmail} onChange={e => setAddEmail(e.target.value)} disabled={addingManager} placeholder="manager@email.com" className="h-[44px] w-full rounded-xl border border-[#E6DDF0] bg-[#FFFEFC] px-3.5 text-sm text-[#1A1220] outline-none shadow-sm placeholder:text-[#9B8AAA] focus:border-[#2B174C] focus:ring-4 focus:ring-[#2B174C]/10 disabled:opacity-60" />
+                                    <input id="add-manager-email" type="email" autoComplete="email" required maxLength={255} aria-invalid={addAttempted&&!!addEmailError} value={addEmail} onChange={e => setAddEmail(e.target.value)} disabled={addingManager} placeholder="manager@email.com" className={`h-[44px] w-full rounded-xl border border-[#E6DDF0] bg-[#FFFEFC] px-3.5 text-sm text-[#1A1220] outline-none shadow-sm placeholder:text-[#9B8AAA] focus:border-[#2B174C] focus:ring-4 focus:ring-[#2B174C]/10 disabled:opacity-60 ${addAttempted&&addEmailError?"border-red-500":""}`} />
+                                    {addAttempted&&addEmailError&&<p role="alert" className="mt-1 text-sm text-red-600">{addEmailError}</p>}
                                 </div>
                                 <div>
                                     <label htmlFor="add-manager-branch" className="mb-1.5 block text-sm font-medium text-[#1A1220]">Assigned branch</label>

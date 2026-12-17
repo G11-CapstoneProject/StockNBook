@@ -1,5 +1,7 @@
 "use client";
 
+import { moneyFieldError } from "@/hooks/useCurrentUser";
+
 import { confirmSensitiveDownload, markSensitiveDownloadStarted } from "@/hooks/useCurrentUser";
 
 import { useEffect, useRef, useState } from "react";
@@ -361,8 +363,13 @@ function CurrentOrderPanel({ pos }: { pos: UsePOSReturn }) {
         else if (checkoutConfirmation === null && dialog?.open) dialog.close();
     }, [checkoutConfirmation]);
 
+    const [paymentAttempted,setPaymentAttempted]=useState(false);
+    const paymentTextError = moneyFieldError(String(pos.payment||""),true,Number.MAX_SAFE_INTEGER/100) || (Number(pos.payment)<pos.total?"Amount received must cover the grand total.":isDigitalPayment&&Math.round(Number(pos.payment)*100)!==Math.round(pos.total*100)?"Enter the exact grand total for digital payment.":"");
+    const showPaymentError=(paymentAttempted||!!pos.payment)&&!!paymentTextError;
     const handlePlaceOrderClick = async (confirmed = false) => {
         if (checkoutInProgress.current || pos.cartItems.length === 0) return;
+        setPaymentAttempted(true);
+        if(paymentTextError)return;
         if (confirmed && checkoutConfirmation !== checkoutSignature) {
             setCheckoutConfirmation(null);
             alert("The order or payment changed. Review the current order and confirm checkout again.");
@@ -377,30 +384,6 @@ function CurrentOrderPanel({ pos }: { pos: UsePOSReturn }) {
             alert(
                 `Expired item "${expiredCartItem.name}" cannot be sold. Remove it from the current order first.`
             );
-            return;
-        }
-
-        const paymentText = String(pos.payment || "").trim();
-        const paidAmount =
-            Number(paymentText.replace(/,/g, ""));
-
-        if (paymentText === "") {
-            alert("Please enter customer payment.");
-            return;
-        }
-
-        if (!Number.isFinite(paidAmount) || paidAmount < 0) {
-            alert("Please enter a valid customer payment.");
-            return;
-        }
-
-        if (paidAmount < pos.total) {
-            alert("Amount Received must be equal to or greater than Grand Total.");
-            return;
-        }
-
-        if (isDigitalPayment && Math.round(paidAmount * 100) !== Math.round(pos.total * 100)) {
-            alert("GCash and Bank Transfer must be verified for the exact Grand Total; no change is given.");
             return;
         }
 
@@ -610,13 +593,14 @@ function CurrentOrderPanel({ pos }: { pos: UsePOSReturn }) {
                             </label>
 
                             <input
-                                value={pos.payment}
+                                value={pos.payment} aria-invalid={showPaymentError}
                                 onChange={(e) => pos.setPayment(e.target.value)}
                                 title={isDigitalPayment ? "Enter the amount actually verified in GCash or the bank account" : undefined}
                                 inputMode="decimal"
                                 placeholder="0.00"
-                                className="min-h-[42px] w-full rounded-xl border border-[#E3D8EA] bg-white px-4 py-2.5 text-sm text-[#1A1220] placeholder:text-[#9B8AAA] shadow-sm focus:border-[#2B174C] focus:outline-none"
+                                className={`min-h-[42px] w-full rounded-xl border border-[#E3D8EA] bg-white px-4 py-2.5 text-sm text-[#1A1220] placeholder:text-[#9B8AAA] shadow-sm focus:border-[#2B174C] focus:outline-none ${showPaymentError?"border-red-500":""}`}
                             />
+                            {showPaymentError&&<p role="alert" className="mt-1 text-sm text-red-600">{paymentTextError}</p>}
                         </div>
                     </div>
 
@@ -670,7 +654,7 @@ function CurrentOrderPanel({ pos }: { pos: UsePOSReturn }) {
                                 (isDigitalPayment
                                     ? pos.cartItems.length === 0 || Math.round(Number(pos.payment || 0) * 100) !== Math.round(pos.total * 100)
                                     : !pos.canPlaceOrder) ||
-                                hasExpiredCartItem || checkingOut || checkoutConfirmation !== null
+                                hasExpiredCartItem || checkingOut || checkoutConfirmation !== null || !!paymentTextError
                             }
                             title={
                                 hasExpiredCartItem

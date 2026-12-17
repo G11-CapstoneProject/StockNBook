@@ -96,6 +96,9 @@ export default function ManagerStaffManagementPage() {
 
     const [staffName, setStaffName] = useState("");
     const [staffEmail, setStaffEmail] = useState("");
+    const [inviteAttempted,setInviteAttempted]=useState(false);
+    const inviteNameError=inviteAttempted&&!staffName.trim()?"Full name is required.":"";
+    const inviteEmailError=inviteAttempted?(!staffEmail.trim()?"Email address is required.":!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(staffEmail.trim())?"Enter a valid email address.":""):"";
     const [permissions, setPermissions] = useState<StaffPermissions>(defaultPermissions);
 
     const [loading, setLoading] = useState(false);
@@ -266,15 +269,14 @@ export default function ManagerStaffManagementPage() {
     const clearForm = () => {
         setStaffName("");
         setStaffEmail("");
+        setInviteAttempted(false);
         setPermissions(defaultPermissions);
     };
 
     const handleSendInvite = async () => {
         if (loading || savingEdit || updatingStaffStatusId !== null || resendInFlight.current) return;
-        if (!staffName.trim() || !staffEmail.trim()) {
-            notify("warning", "Missing staff details", "Please enter staff name and email.");
-            return;
-        }
+        setInviteAttempted(true);
+        if (!staffName.trim() || !staffEmail.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(staffEmail.trim())) return;
 
         const token = sessionStorage.getItem("stocknbook_session_present");
         if (!token) {
@@ -282,10 +284,6 @@ export default function ManagerStaffManagementPage() {
             return;
         }
 
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(staffEmail.trim())) {
-            notify("warning", "Invalid staff email", "Please enter a valid email address.");
-            return;
-        }
         const confirmed = await confirmAction({
             title: "Send staff invitation?",
             message: `Invite ${staffName.trim()} (${staffEmail.trim()}) to ${branchName} with the selected staff permissions?`,
@@ -990,12 +988,14 @@ export default function ManagerStaffManagementPage() {
                                             placeholder="Pedro Ramos"
                                             value={staffName}
                                             onChange={setStaffName}
+                                            error={inviteNameError}
                                         />
                                         <FormInput
                                             label="Email address"
                                             placeholder="pedro@example.com"
                                             value={staffEmail}
                                             onChange={setStaffEmail}
+                                            error={inviteEmailError}
                                             type="email"
                                         />
                                     </div>
@@ -1313,12 +1313,14 @@ function FormInput({
                        value,
                        onChange,
                        type = "text",
+                       error = "",
                    }: {
     label: string;
     placeholder: string;
     value: string;
     onChange: (value: string) => void;
     type?: string;
+    error?: string;
 }) {
     return (
         <div>
@@ -1328,8 +1330,10 @@ function FormInput({
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
                 placeholder={placeholder}
-                className="h-[44px] w-full rounded-xl border border-[#E6DDF0] bg-[#FFFDF8] px-3 text-sm text-[#1A1220] outline-none placeholder:text-[#9B8AAA] transition focus:border-[#2B174C] focus:ring-4 focus:ring-[#2B174C]/10"
+                aria-invalid={!!error}
+                className={`h-[44px] w-full rounded-xl border ${error?"border-red-500":"border-[#E6DDF0]"} bg-[#FFFDF8] px-3 text-sm text-[#1A1220] outline-none placeholder:text-[#9B8AAA] transition focus:border-[#2B174C] focus:ring-4 focus:ring-[#2B174C]/10`}
             />
+            {error&&<p role="alert" className="mt-1 text-sm text-red-600">{error}</p>}
         </div>
     );
 }

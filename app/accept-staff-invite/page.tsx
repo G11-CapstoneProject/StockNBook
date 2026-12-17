@@ -278,8 +278,19 @@ function AcceptStaffInviteContent() {
     const [staffName, setStaffName] = useState("");
     const [phone, setPhone] = useState("");
     const [otp, setOtp] = useState("");
-    const [otpTimer, setOtpTimer] = useState(0);
-    const [resendTimer, setResendTimer] = useState(0);
+    const otpSendInFlight = useRef(false);
+    const [otpTimer, setOtpTimerState] = useState(0);
+    const otpTimerDeadline = useRef(0);
+    const setOtpTimer = (seconds: number) => {
+        otpTimerDeadline.current = Date.now() + Math.max(0, seconds) * 1000;
+        setOtpTimerState(seconds);
+    };
+    const [resendTimer, setResendTimerState] = useState(0);
+    const resendTimerDeadline = useRef(0);
+    const setResendTimer = (seconds: number) => {
+        resendTimerDeadline.current = Date.now() + Math.max(0, seconds) * 1000;
+        setResendTimerState(seconds);
+    };
     const [otpBlocked, setOtpBlocked] = useState(false);
     const [password, setPassword] = useState("");
     const [confirmPassword, setConfirmPassword] = useState("");
@@ -351,7 +362,7 @@ function AcceptStaffInviteContent() {
         if (currentStep !== 2 || otpTimer <= 0) return;
 
         const timer = window.setInterval(() => {
-            setOtpTimer((value) => Math.max(0, value - 1));
+            setOtpTimerState(Math.max(0, Math.ceil((otpTimerDeadline.current - Date.now()) / 1000)));
         }, 1000);
 
         return () => window.clearInterval(timer);
@@ -359,7 +370,7 @@ function AcceptStaffInviteContent() {
 
     useEffect(() => {
         if (resendTimer <= 0) return;
-        const timer = window.setTimeout(() => setResendTimer(value => Math.max(0, value - 1)), 1000);
+        const timer = window.setTimeout(() => setResendTimerState(Math.max(0, Math.ceil((resendTimerDeadline.current - Date.now()) / 1000))), 1000);
         return () => window.clearTimeout(timer);
     }, [resendTimer]);
 
@@ -382,7 +393,8 @@ function AcceptStaffInviteContent() {
     };
 
     const sendVerificationCode = async () => {
-        if (submitting || resendTimer > 0) return;
+        if (otpSendInFlight.current || submitting || otpTimer > 0 || resendTimer > 0) return;
+        otpSendInFlight.current = true;
         setError("");
         setSubmitting(true);
 
@@ -396,7 +408,7 @@ function AcceptStaffInviteContent() {
             lastOtpAttempt.current = "";
             setOtpVerifiedAnimation(false);
             setOtpTimer(Number(data.expires_in || 180));
-            setResendTimer(Number(data.resend_in || 60));
+            setResendTimer(Number(data.resend_in || 180));
             setOtpBlocked(false);
             setCurrentStep(2);
             window.setTimeout(() => otpRefs.current[0]?.focus(), 50);
@@ -409,6 +421,7 @@ function AcceptStaffInviteContent() {
                     : "Unable to send the verification code."
             );
         } finally {
+            otpSendInFlight.current = false;
             setSubmitting(false);
         }
     };
@@ -817,7 +830,7 @@ function AcceptStaffInviteContent() {
                                     {otpVerifiedAnimation ? "Your email verification was successful." : <>Enter the 6-digit code sent to {maskEmail(details.staff_email)}.</>}
                                 </p>
                             </div>
-                            <button type="button" disabled={submitting || otpVerifiedAnimation || resendTimer > 0} onClick={() => void sendVerificationCode()}
+                            <button type="button" disabled={submitting || otpVerifiedAnimation || otpTimer > 0 || resendTimer > 0} onClick={() => void sendVerificationCode()}
                                     aria-label="Resend verification code" className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#2D1B4E] px-4 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">
                                 <Mail className="h-4 w-4" /> Resend
                             </button>
@@ -847,10 +860,9 @@ function AcceptStaffInviteContent() {
                         {otpVerifiedAnimation ? (
                             <p role="status" aria-live="polite" className="snb-invite-otp-confirmed mt-4 flex items-center gap-2 text-sm font-semibold text-[#318653]"><CheckCircle2 className="h-6 w-6" /> Verified and secure</p>
                         ) : (
-                            <p role="status" aria-live="polite" className="mt-4 inline-flex items-center gap-2 rounded-full bg-[#F0E8FA] px-3 py-1.5 text-sm font-medium tabular-nums text-[#3D2560]"><Clock3 className="h-4 w-4" />{resendTimer > 0 ? `Resend available in ${formatTimer(resendTimer)}` : "Resend available"}</p>
+                            <p role="status" aria-live="polite" className="mt-4 inline-flex items-center gap-2 rounded-full bg-[#F0E8FA] px-3 py-1.5 text-sm font-medium tabular-nums text-[#3D2560]"><Clock3 className="h-4 w-4" />{otpTimer > 0 && !otpBlocked ? `Code expires in ${formatTimer(otpTimer)}` : "Code expired"}</p>
                         )}
 
-                        {!otpVerifiedAnimation && !otpBlocked && otpTimer > 0 && <p className="mt-2 text-center text-xs tabular-nums text-[#7A6E88]">Code expires in {`${String(Math.floor(otpTimer / 60)).padStart(2, "0")}:${String(otpTimer % 60).padStart(2, "0")}`}</p>}
                         {submitting && !otpVerifiedAnimation && <p role="status" className="mt-3 text-sm font-medium text-[#6F45B8]">Checking your code...</p>}
                         {(otpTimer === 0 || otpBlocked) && !otpVerifiedAnimation && !error && <p className="mt-2 max-w-md text-center text-xs text-red-600">This code is no longer usable. Request another when available.</p>}
                         <style jsx>{`

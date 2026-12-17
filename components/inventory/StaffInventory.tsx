@@ -1,5 +1,7 @@
 "use client";
 
+import { confirmWorkspaceAction, wholeQuantityError } from "@/hooks/useCurrentUser";
+
 import * as React from "react";
 import {
     AlertTriangle, CalendarDays, ChevronDown, ClipboardList,
@@ -323,6 +325,7 @@ export default function StaffInventory() {
     const [restockExpirations, setRestockExpirations] = React.useState<Record<string, string>>({});
     // Kept across a network retry so one physical restock cannot be recorded twice.
     const restockRequestKey = React.useRef("");
+    const restockInFlight = React.useRef(false);
     const [shortageReports, setShortageReports] = React.useState<ShortageReport[]>([]);
     const [conditionReports, setConditionReports] = React.useState<ConditionReport[]>([]);
     const [conditionReportingSupported, setConditionReportingSupported] = React.useState(false);
@@ -579,12 +582,12 @@ export default function StaffInventory() {
     const restockNeedsReconciliation = restockLines.some(line => line.stock !== line.sellable);
     const submitRestock = async (event: React.FormEvent) => {
         event.preventDefault();
-        if (!restockTarget || saving) return;
+        if (!restockTarget || saving || restockInFlight.current) return;
         if (!canRestock) {setActionError("Full Inventory access is required to restock.");return;}
         const receivedDate = dateInManila();
-        const selected = restockLines.map(line => ({...line, raw: (restockQuantities[line.key] || "").trim()}))
-            .filter(line => line.raw !== "" && Number(line.raw) > 0);
-        if (selected.length === 0 || selected.some(line => !/^\d+$/.test(line.raw) || Number(line.raw) > 1000000)) {
+        const entered = restockLines.map(line => ({...line, raw: (restockQuantities[line.key] || "")}));
+        const selected = entered.filter(line => Number(line.raw) > 0);
+        if (selected.length === 0 || entered.some(line => wholeQuantityError(line.raw,1000000,false,restockLines.length===1))) {
             setActionError("Enter a positive whole quantity for at least one product or variant.");return;
         }
         if (selected.some(line => restockExpirations[line.key] && restockExpirations[line.key] < receivedDate)) {
@@ -592,8 +595,9 @@ export default function StaffInventory() {
         }
         if (!restockRequestKey.current) restockRequestKey.current = crypto.randomUUID();
         const total = selected.reduce((sum, line) => sum + Number(line.raw), 0);
-        setSaving(true);setActionError("");setActionNotice("");
+        restockInFlight.current=true;setSaving(true);setActionError("");setActionNotice("");
         try {
+            if (!await confirmWorkspaceAction("Confirm restock", `Are you sure you want to add ${total.toLocaleString("en-PH")} units?`)) return;
             const result = await sendInventoryAction({action:"receive_stock", requestKey:restockRequestKey.current,
                 product_id:restockTarget.id, receivedDate,
                 // Quantity only: no cost or pricing fields are sent (the server ignores them for Staff).
@@ -605,7 +609,7 @@ export default function StaffInventory() {
             setRestockTarget(null);restockRequestKey.current = "";
             await refreshAll();setActivityKey(k=>k+1);
         } catch (error) {setActionError(error instanceof Error ? error.message : "Unable to receive stock.");}
-        finally {setSaving(false);}
+        finally {restockInFlight.current=false;setSaving(false);}
     };
     const refresh = async () => {
         if (isRefreshing) return;
@@ -880,9 +884,10 @@ export default function StaffInventory() {
                                     </div>
                                     <div className="grid gap-3 sm:grid-cols-2">
                                         <div className="space-y-1"><label className={labelClass}>Quantity to Add</label>
-                                            <input type="number" min="0" step="1" value={restockQuantities[line.key] || ""}
+                                            <input type="text" inputMode="numeric" value={restockQuantities[line.key] || ""}
                                                    onChange={e=>{setRestockQuantities(old=>({...old,[line.key]:e.target.value}));restockRequestKey.current="";}}
-                                                   placeholder="0" className={fieldClass}/></div>
+                                                   placeholder="0" aria-invalid={!!wholeQuantityError(restockQuantities[line.key],1000000,restockLines.length===1,false)} className={`${fieldClass} ${wholeQuantityError(restockQuantities[line.key],1000000,restockLines.length===1,false)?"border-red-500":""}`}/>
+                                            {wholeQuantityError(restockQuantities[line.key],1000000,restockLines.length===1,false)&&<p role="alert" className="text-sm text-red-600">{wholeQuantityError(restockQuantities[line.key],1000000,restockLines.length===1,false)}</p>}</div>
                                         <div className="space-y-1"><label className={labelClass}>Expiration Date (Optional)</label>
                                             <input type="date" value={restockExpirations[line.key] || ""}
                                                    onChange={e=>{setRestockExpirations(old=>({...old,[line.key]:e.target.value}));restockRequestKey.current="";}}
@@ -900,7 +905,7 @@ export default function StaffInventory() {
                     <div className="flex justify-end gap-2 border-t border-[#E3D8EA] bg-white px-6 py-4">
                         <button type="button" onClick={()=>{setRestockTarget(null);setActionError("");}} disabled={saving}
                                 className="rounded-xl border border-[#E3D8EA] px-5 py-2.5 text-sm font-semibold text-[#2B174C]">Cancel</button>
-                        <button type="submit" disabled={saving || restockTotal <= 0 || !canRestock}
+                        <button type="submit" disabled={saving || restockTotal <= 0 || !canRestock || restockLines.some(line=>!!wholeQuantityError(restockQuantities[line.key],1000000,false,restockLines.length===1)) || restockLines.some(line=>Number(restockQuantities[line.key])>0 && !!restockExpirations[line.key] && restockExpirations[line.key]<dateInManila())}
                                 className="rounded-xl bg-[#2B174C] px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
                             {saving ? "Saving..." : "Confirm Stock In"}
                         </button>

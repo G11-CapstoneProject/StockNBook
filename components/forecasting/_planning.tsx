@@ -1,5 +1,7 @@
 "use client";
 
+import { confirmWorkspaceAction } from "@/hooks/useCurrentUser";
+
 /*
  * Forecasting building blocks and planning tabs.
  *   - UI pieces shared by the Forecasting page: Card, Kpi, Tabs, Segmented, Badge, Table, LineChart ...
@@ -801,11 +803,17 @@ function EventForm({ initial, types, onSaved, onCancel }: { initial: Partial<Sto
     const [notes, setNotes] = useState(initial.notes || "");
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
+    const [attempted,setAttempted]=useState(false);
+    const nameError=!name.trim()?"Event name is required.":"";
+    const startError=!start?"Start date is required.":"";
+    const endError=!end?"End date is required.":start && end<start?"The end date must be on or after the start date.":"";
     const save = async () => {
-        if (!name.trim() || !start || !end) { setError("Enter a name, a start date and an end date."); return; }
-        if (end < start) { setError("The end date must be on or after the start date."); return; }
+        if(saving)return;
+        setAttempted(true);
+        if(nameError||startError||endError)return;
         setSaving(true); setError("");
         try {
+            if (!await confirmWorkspaceAction(initial.id?"Update event":"Add event",`Are you sure you want to ${initial.id?"update":"add"} this event?`)) return;
             await forecastRequest({ action: "save_store_event", ...(initial.id ? { id: initial.id } : {}), name: name.trim(), type, start_date: start, end_date: end, notes });
             onSaved();
         } catch (e) { setError(e instanceof Error ? e.message : "The event could not be saved."); }
@@ -813,13 +821,13 @@ function EventForm({ initial, types, onSaved, onCancel }: { initial: Partial<Sto
     };
     const label: CSSProperties = { display: "grid", gap: 4, fontSize: 12, fontWeight: 600, color: C.text };
     return (
-        <form onSubmit={(e) => { e.preventDefault(); void save(); }} style={{ ...stack(10), border: `1px solid ${C.line}`, borderRadius: 12, background: C.soft, padding: 14 }}>
+        <form noValidate onSubmit={(e) => { e.preventDefault(); void save(); }} style={{ ...stack(10), border: `1px solid ${C.line}`, borderRadius: 12, background: C.soft, padding: 14 }}>
             <p style={{ margin: 0, fontSize: 14, fontWeight: 700, color: C.ink }}>{initial.id ? "Edit event" : "Add an event"}</p>
             <div style={grid(170, 10)}>
-                <label style={label}>Name<input style={inputStyle} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Town Fiesta" required /></label>
+                <label style={label}>Name<input style={inputStyle} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Town Fiesta" required aria-invalid={attempted&&!!nameError}/>{attempted&&nameError&&<span className="text-sm text-red-600">{nameError}</span>}</label>
                 <label style={label}>Type<select style={inputStyle} value={type} onChange={(e) => setType(e.target.value)}>{types.map((t) => <option key={t} value={t}>{TYPE_LABEL[t] || t}</option>)}</select></label>
-                <label style={label}>Starts<input style={inputStyle} type="date" value={start} onChange={(e) => setStart(e.target.value)} required /></label>
-                <label style={label}>Ends<input style={inputStyle} type="date" value={end} min={start || undefined} onChange={(e) => setEnd(e.target.value)} required /></label>
+                <label style={label}>Starts<input style={inputStyle} type="date" value={start} onChange={(e) => setStart(e.target.value)} required aria-invalid={attempted&&!!startError}/>{attempted&&startError&&<span className="text-sm text-red-600">{startError}</span>}</label>
+                <label style={label}>Ends<input style={inputStyle} type="date" value={end} min={start || undefined} onChange={(e) => setEnd(e.target.value)} required aria-invalid={attempted&&!!endError}/>{attempted&&endError&&<span className="text-sm text-red-600">{endError}</span>}</label>
             </div>
             <label style={label}>Notes (optional)<input style={inputStyle} value={notes} maxLength={500} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. campaign rallies every weekend" /></label>
             <p style={{ margin: 0, fontSize: 12, color: C.muted }}>Use the same name every year so the forecast can learn from the last one. For an election, start on the first day of the campaign.</p>
@@ -908,9 +916,9 @@ export function EventsPanel({ branchId, canViewInventory, onOpenStockPlan }: { b
     const [openId, setOpenId] = useState<number | null>(null);
     const reloadAll = () => { setEditing(null); list.reload(); forecast.reload(); };
     const remove = async (e: StoreEvent) => {
-        if (!window.confirm(`Delete "${e.name}" (${dateText(e.startDate)})? This cannot be undone.`)) return;
+        if(busy)return;
         setBusy(true); setActionError("");
-        try { await forecastRequest({ action: "delete_store_event", id: e.id }); reloadAll(); }
+        try { if (!await confirmWorkspaceAction("Delete event", `Delete "${e.name}" (${dateText(e.startDate)})? This cannot be undone.`,true)) return; await forecastRequest({ action: "delete_store_event", id: e.id }); reloadAll(); }
         catch (err) { setActionError(err instanceof Error ? err.message : "The event could not be deleted."); }
         finally { setBusy(false); }
     };

@@ -1447,6 +1447,13 @@ async function getProductById(connection, storeId, activeBranchId, productId) {
 // Caller holds the parent product row lock (new product creation is branch-locked).
 // The never-decreasing counter prevents reuse even after a variant is archived.
 function validateProductInventoryInputs(body, stock, alertLevel, originalPrice, salesPrice, variants) {
+    const rawQuantityValid=v=>v===undefined||((typeof v==="number"||typeof v==="string"&&/^\d+$/.test(v))&&Number.isSafeInteger(Number(v))&&Number(v)>=0&&Number(v)<=2147483647);
+    const rawPriceValid=v=>v===undefined||((typeof v==="number"||typeof v==="string"&&/^\d+(?:\.\d{1,2})?$/.test(v))&&Number.isFinite(Number(v))&&Number(v)>=0&&Number(v)<=100000000&&Math.abs(Math.round(Number(v)*100)-Number(v)*100)<0.00001);
+    const rawVariants=body.variants||body.product_variants||body.productVariants||body.variant_details||[];
+    for(const raw of variants.length?rawVariants:[body]) {
+        if(!rawQuantityValid(firstDefined(raw.stock,raw.quantity,raw.qty))||!rawQuantityValid(firstDefined(raw.alertLevel,raw.alert_level,raw.alert))) throw new Error("Stock and reorder point must be nonnegative whole numbers.");
+        if(!rawPriceValid(firstDefined(raw.originalPrice,raw.original_price,raw.costPrice,raw.cost_price,raw.original))||!rawPriceValid(firstDefined(raw.salesPrice,raw.sales_price,raw.price,raw.sales))) throw new Error("Prices must be valid nonnegative amounts with up to two decimal places.");
+    }
     const validQuantity=n=>Number.isSafeInteger(n)&&n>=0&&n<=2147483647;
     const validAmount=n=>Number.isFinite(n)&&n>=0&&n<=100000000;
     if (!validQuantity(stock)||!validQuantity(alertLevel)||!validAmount(originalPrice)||!validAmount(salesPrice)) {
@@ -3585,7 +3592,7 @@ exports.handler = async (event) => {
                 try { expirationDate = normalizeOptionalDate(raw.expirationDate); }
                 catch (error) { return badRequest(headers, error.message); }
                 if ((variantId !== null && (!Number.isInteger(variantId) || variantId <= 0)) ||
-                    !Number.isSafeInteger(quantity) || quantity <= 0 || quantity > 1000000 ||
+                    (typeof raw.quantity !== "number" && (typeof raw.quantity !== "string" || !/^\d+$/.test(raw.quantity))) || !Number.isSafeInteger(quantity) || quantity <= 0 || quantity > 1000000 ||
                     (unitCostProvided && (!Number.isFinite(unitPurchaseCost) || unitPurchaseCost < 0 || unitPurchaseCost > 100000000 ||
                         Math.round(unitPurchaseCost * 100) !== unitPurchaseCost * 100 &&
                         Math.abs(Math.round(unitPurchaseCost * 100) - unitPurchaseCost * 100) > 0.00001))) {

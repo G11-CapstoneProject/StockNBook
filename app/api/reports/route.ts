@@ -802,6 +802,12 @@ function downloadAuditPresentation(row: Record<string, unknown>, includeLoginRec
         const accountId = asText(row.employee_id);
         referenceNumber = employeeCode || asText(row.employee_code) || (accountId ? `Account ID: ${accountId}` : "-");
     }
+    if (includeLoginRecords && asText(row.module).toLowerCase() === "authentication" &&
+        ["successful login", "successful logout"].includes(asText(row.action).toLowerCase())) {
+        let savedCode = "";
+        try { const data = JSON.parse(details); savedCode = asText(data?.employee_code); } catch { /* historical record */ }
+        referenceNumber = savedCode || asText(row.employee_code) || "Not assigned";
+    }
     return { referenceNumber, details };
 }
 
@@ -845,7 +851,7 @@ async function loadEmployeeActions(
             ${includeLoginRecords ? "LEFT JOIN users audit_user ON audit_user.id = ea.user_id AND audit_user.store_id = ea.store_id" : ""}
 
         WHERE ea.store_id = ?
-            ${includeLoginRecords ? "" : "AND NOT (LOWER(TRIM(ea.module)) = 'authentication' AND LOWER(TRIM(ea.action)) = 'successful login') AND COALESCE(ea.entity_type, '') <> 'sensitive_export'"}
+            ${includeLoginRecords ? "" : "AND NOT (LOWER(TRIM(ea.module)) = 'authentication' AND LOWER(TRIM(ea.action)) IN ('successful login','successful logout')) AND COALESCE(ea.entity_type, '') <> 'sensitive_export'"}
           AND ea.created_at >= CONCAT(?, ' 00:00:00')
           AND ea.created_at < DATE_ADD(CONCAT(?, ' 00:00:00'), INTERVAL 1 DAY)
     `;
@@ -1034,7 +1040,7 @@ async function loadAuditLogs(
         // their own events and existing permitted staff actions in their branch.
         const isManagerAction = employeeRole === "manager" || employeeRole.endsWith(" manager");
         const isStaffAction = employeeRole === "staff" || employeeRole.endsWith(" staff");
-        const isLogin = record.module.trim().toLowerCase() === "authentication" && record.action.trim().toLowerCase() === "successful login";
+        const isLogin = record.module.trim().toLowerCase() === "authentication" && ["successful login", "successful logout"].includes(record.action.trim().toLowerCase());
         const isDownload = ["download authorized", "download initiated"].includes(record.action.trim().toLowerCase());
         if (role === "owner" && !isManagerAction && !isStaffAction && !((isLogin || isDownload) && employeeRole === "owner")) return false;
         if (role === "manager" && !isStaffAction && !((isLogin || isDownload) && isManagerAction && record.employeeId === managerId)) return false;

@@ -1,3 +1,4 @@
+import { confirmWorkspaceAction, moneyFieldError } from "@/hooks/useCurrentUser";
 import { CalendarDays, ChevronDown, Download, Package2, RefreshCw, Search, Truck, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
@@ -1524,11 +1525,12 @@ export function PackageFormModal({
                     <div className="grid grid-cols-1 gap-3 rounded-2xl border border-[#E6DDF0] bg-white p-4 md:grid-cols-[minmax(0,1.6fr)_minmax(180px,.7fr)_minmax(180px,.7fr)]">
                         <Field label="Package Name">
                             <input
-                                value={name}
+                                aria-invalid={!!error&&!name.trim()} value={name}
                                 onChange={(event) => setName(event.target.value)}
                                 placeholder="e.g. Birthday Basic Package"
-                                className={fieldClass}
+                                className={`${fieldClass} ${error&&!name.trim()?"border-red-500":""}`}
                             />
+                            {error&&!name.trim()&&<p className="text-sm text-red-600">Package name is required.</p>}
                         </Field>
 
                         <Field label="Duration">
@@ -1724,7 +1726,7 @@ export function PackageFormModal({
                             }
                         >
                             <input
-                                type="number"
+                                type="text" inputMode="decimal" aria-invalid={!!moneyFieldError(discountValue,false,isPercentageType?100:originalValue)}
                                 min="0"
                                 max={
                                     isPercentageType
@@ -1742,6 +1744,7 @@ export function PackageFormModal({
                                 }
                                 className={fieldClass}
                             />
+                            {moneyFieldError(discountValue,false,isPercentageType?100:originalValue)&&<p role="alert" className="text-sm text-red-600">{moneyFieldError(discountValue,false,isPercentageType?100:originalValue)}</p>}
                         </Field>
 
                         <Field
@@ -1752,7 +1755,7 @@ export function PackageFormModal({
                             }
                         >
                             <input
-                                type="number"
+                                type="text" inputMode="decimal" aria-invalid={!!moneyFieldError(downPaymentAmount,false,isPercentageType?100:packagePrice)}
                                 min="0"
                                 max={isPercentageType ? 100 : packagePrice}
                                 value={downPaymentAmount}
@@ -1766,6 +1769,7 @@ export function PackageFormModal({
                                 }
                                 className={fieldClass}
                             />
+                            {moneyFieldError(downPaymentAmount,false,isPercentageType?100:packagePrice)&&<p role="alert" className="text-sm text-red-600">{moneyFieldError(downPaymentAmount,false,isPercentageType?100:packagePrice)}</p>}
                         </Field>
 
                         <Field label="Status">
@@ -2192,6 +2196,7 @@ export function usePackageForm(
             return;
         }
 
+        if (moneyFieldError(discountValue,false) || moneyFieldError(downPaymentAmount,false)) {setError("Enter a valid discount and down payment with up to two decimal places.");return;}
         if (discountNumber < 0) {
             setError("Discount cannot be negative.");
             return;
@@ -2232,8 +2237,9 @@ export function usePackageForm(
 
         try {
             // Managers confirm only after the existing form validation passes.
-            if (editingId && options?.confirmUpdate &&
-                !(await options.confirmUpdate(name.trim()))) return;
+            if (editingId && options?.confirmUpdate) {
+                if (!(await options.confirmUpdate(name.trim()))) return;
+            } else if (!await confirmWorkspaceAction(editingId?"Update package":"Add package", `Are you sure you want to ${editingId?"update":"add"} ${name.trim()}?`)) return;
 
             setSubmitting(true);
             setError("");
@@ -2295,7 +2301,7 @@ export function usePackageForm(
         onError: (message: string) => void;
     }) {
         // The Manager has its own styled confirmation. Preserve other callers.
-        if (!options?.confirmed && !confirm("Delete this package? This action cannot be undone.")) return;
+        if (!options?.confirmed && !await confirmWorkspaceAction("Delete package","Delete this package? This action cannot be undone.",true)) return;
         const reportError = options?.onError ?? ((message: string) => alert(message));
 
         if (!branchId) {

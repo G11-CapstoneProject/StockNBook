@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState, useId, type FormEvent, type InputHTMLAttributes } from "react";
+import { confirmWorkspaceAction } from "@/hooks/useCurrentUser";
+
+import { useEffect, useState, useId, useRef, type FormEvent, type InputHTMLAttributes } from "react";
 import { UserRound, ShieldCheck, Mail, Eye, EyeOff, Lock, Pencil, ChevronRight, CheckCircle2, AlertCircle } from "lucide-react";
 import { SkeletonBlock } from "@/components/loading/ModuleSkeletons";
 
@@ -61,6 +63,9 @@ function signOut() {
     localStorage.removeItem("token");
     window.location.replace("/");
 }
+function validNewPassword(password:string) {
+    return Array.from(password).length >= 8 && /[A-Z]/.test(password) && /[a-z]/.test(password) && /[0-9]/.test(password) && /[\x21-\x2F\x3A-\x40\x5B-\x60\x7B-\x7E]/.test(password) && new TextEncoder().encode(password).length <= 72;
+}
 export default function MyAccount({ onNameChanged }: { onNameChanged: () => Promise<unknown> }) {
     const [editing,setEditing] = useState<"name"|"email"|"password"|null>(null);
     const [profile,setProfile] = useState<Profile|null>(null);
@@ -74,6 +79,7 @@ export default function MyAccount({ onNameChanged }: { onNameChanged: () => Prom
     const [password,setPassword] = useState("");
     const [confirm,setConfirm] = useState("");
     const [busy,setBusy] = useState("");
+    const emailInFlight = useRef(false);
     const [feedback,setFeedback] = useState<{section:string; text:string; error:boolean}|null>(null);
     const [loading,setLoading] = useState(true);
     const [reload,setReload] = useState(0);
@@ -91,9 +97,11 @@ export default function MyAccount({ onNameChanged }: { onNameChanged: () => Prom
         return () => { active = false; };
     },[reload]);
     async function run(section:string, task:()=>Promise<void>) {
+        if(busy || (section === "email" && emailInFlight.current))return;
+        if(section === "email") emailInFlight.current = true;
         setBusy(section); setFeedback(null);
         try { await task(); } catch(err) { if(section==="email") { const failure=err as {code?:string;retry_after_seconds?:number}; if(failure.code==="OTP_INVALID" || failure.code==="OTP_ATTEMPTS_EXHAUSTED") setOtpDeadline(0); if(Number(failure.retry_after_seconds)>0) setResendDeadline(Date.now()+Number(failure.retry_after_seconds)*1000); } setFeedback({section,text:err instanceof Error ? err.message : "Something went wrong.",error:true}); }
-        finally { setBusy(""); }
+        finally { if(section === "email") emailInFlight.current = false; setBusy(""); }
     }
     function closeEditor() {
         setEditing(null); setName(profile?.full_name || ""); setPhone(formatMobile(profile?.phone || "")); setEmail(""); setEmailPassword(""); setOtp(""); setSent(false); setCurrent(""); setPassword(""); setConfirm(""); setFeedback(null);
@@ -104,19 +112,22 @@ export default function MyAccount({ onNameChanged }: { onNameChanged: () => Prom
     }
     // Owner, Manager and Staff can edit their own name and mobile number. The
     // server only ever changes the signed-in account and records it in Audit Logs.
-    function submitName(e:FormEvent) { e.preventDefault(); void run("name",async()=>{
+    function submitName(e:FormEvent) { e.preventDefault(); if(!name.trim()||phoneInvalid||phoneMissing)return; void run("name",async()=>{
+        if(!await confirmWorkspaceAction("Save personal details","Are you sure you want to save these changes?"))return;
         const data = await account("self_account_name",{full_name:name,phone}); setProfile(data); setName(data.full_name); setPhone(formatMobile(data.phone || ""));
         setEditing(null); setFeedback({section:"name",text:data.message,error:false});
         try { await onNameChanged(); } catch { /* Saved; normal current-user refresh can retry. */ }
     }); }
-    function submitEmail(e:FormEvent) { e.preventDefault(); void run("email",async()=>{
+    function submitEmail(e:FormEvent) { e.preventDefault(); if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())||!emailPassword||(sent&&(otpRemaining===0||!/^\d{6}$/.test(otp)))||(!sent&&resendRemaining>0))return; void run("email",async()=>{
+        if(sent&&!await confirmWorkspaceAction("Change sign-in email","Are you sure you want to change your sign-in email address?"))return;
         const data = await account(sent ? "self_account_email_confirm" : "self_account_email_request", {new_email:email,current_password:emailPassword,...(sent ? {otp} : {})});
         if(data.sign_in_required) { signOut(); return; }
         // The password was already checked before the code was sent, so it is
         // kept for the confirm step instead of asking the person to type it again.
-        setNow(Date.now()); setOtpDeadline(Date.now()+Number(data.expires_in || 180)*1000); setResendDeadline(Date.now()+Number(data.resend_in || 60)*1000); setSent(true); setFeedback({section:"email",text:data.message,error:false});
+        setNow(Date.now()); setOtpDeadline(Date.now()+Number(data.expires_in || 180)*1000); setResendDeadline(Date.now()+Number(data.resend_in || 180)*1000); setSent(true); setFeedback({section:"email",text:data.message,error:false});
     }); }
-    function submitPassword(e:FormEvent) { e.preventDefault(); void run("password",async()=>{
+    function submitPassword(e:FormEvent) { e.preventDefault(); if(!current||password!==confirm||!validNewPassword(password))return; void run("password",async()=>{
+        if(!await confirmWorkspaceAction("Change password","Are you sure you want to change your password? You will be signed out."))return;
         const data = await account("self_account_password",{current_password:current,new_password:password,confirm_password:confirm});
         if(data.sign_in_required) signOut();
     }); }
@@ -161,10 +172,9 @@ export default function MyAccount({ onNameChanged }: { onNameChanged: () => Prom
                 {sent ? <p className="flex items-center gap-2 text-sm font-medium text-[#25643E]"><CheckCircle2 size={16} aria-hidden="true"/> Password confirmed</p>
                     : <PasswordField label="Current Password" value={emailPassword} onChange={e=>setEmailPassword(e.target.value)} required autoComplete="current-password"/>}
                 {sent && <label className="block w-full max-w-xl text-sm font-medium">Verification Code<input className={field+" mt-2"} autoFocus value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,"").slice(0,6))} disabled={otpRemaining===0 || !!busy} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required/></label>}
-                {sent && <div role="status" className="text-sm tabular-nums text-[#6F45B8]">{resendRemaining>0 ? `Resend available in ${formatTimer(resendRemaining)}` : "Resend available"}{otpRemaining>0 ? <p className="mt-2 text-xs text-[#7A6E88]">Code expires in {formatTimer(otpRemaining)}</p> : <p className="mt-2 text-xs text-red-600">This code is no longer usable. Request another when available.</p>}</div>}
-                {!sent && resendRemaining>0 && <p role="status" className="text-sm text-[#6F45B8]">Resend available in {formatTimer(resendRemaining)}</p>}
+                {sent && <div role="status" className="text-sm tabular-nums text-[#6F45B8]">{otpRemaining>0 ? <p className="mt-2 text-xs text-[#7A6E88]">Code expires in {formatTimer(otpRemaining)}</p> : <p className="mt-2 text-xs text-red-600">Code expired. Request another when available.</p>}</div>}
                 {message("email")}
-                <div className="flex flex-wrap gap-3"><button className={button} disabled={!!busy || (sent ? otpRemaining===0 : resendRemaining>0)}>{busy==="email"?"Processing...":sent?"Verify and Change Email":"Send Verification Code"}</button>{sent && <button type="button" disabled={!!busy || resendRemaining>0} className="text-sm font-semibold text-[#4E2C66] underline disabled:opacity-50" onClick={()=>{setSent(false);setOtp("");setEmailPassword("");setFeedback(null);}}>Resend</button>}<button type="button" className={secondary} disabled={!!busy} onClick={closeEditor}>Cancel</button></div>
+                <div className="flex flex-wrap gap-3"><button className={button} disabled={!!busy || (sent ? otpRemaining===0 : resendRemaining>0)}>{busy==="email"?"Processing...":sent?"Verify and Change Email":"Send Verification Code"}</button>{sent && <button type="button" disabled={!!busy || otpRemaining>0 || resendRemaining>0} className="text-sm font-semibold text-[#4E2C66] underline disabled:opacity-50" onClick={()=>{setSent(false);setOtp("");setEmailPassword("");setFeedback(null);}}>Resend</button>}<button type="button" className={secondary} disabled={!!busy} onClick={closeEditor}>Cancel</button></div>
             </form>}
         </section>
         <section className={panel}>
@@ -176,10 +186,11 @@ export default function MyAccount({ onNameChanged }: { onNameChanged: () => Prom
                 <p className="text-sm leading-snug text-[#7A6A84]">Changing your password signs you out. Use at least 8 characters with uppercase, lowercase, a number and a special character.</p>
                 <PasswordField label="Current Password" autoFocus value={current} onChange={e=>setCurrent(e.target.value)} required autoComplete="current-password"/>
                 <PasswordField label="New Password" value={password} onChange={e=>setPassword(e.target.value)} required minLength={8} autoComplete="new-password"/>
+                {password&& (!validNewPassword(password))&&<p className="text-sm text-red-600">Use at least 8 characters, uppercase, lowercase, a number and a special character (maximum 72 UTF-8 bytes).</p>}
                 <PasswordField label="Confirm New Password" value={confirm} onChange={e=>setConfirm(e.target.value)} required autoComplete="new-password"/>
-                {message("password")}
-                <div className="flex flex-wrap gap-2"><button className={button} disabled={!!busy || password!==confirm}>{busy==="password"?"Changing...":"Change Password"}</button><button type="button" className={secondary} disabled={!!busy} onClick={closeEditor}>Cancel</button></div>
                 {confirm && password!==confirm && <p className="text-sm text-[#B42318]">Passwords do not match.</p>}
+                {message("password")}
+                <div className="flex flex-wrap gap-2"><button className={button} disabled={!!busy || password!==confirm || !current || !validNewPassword(password)}>{busy==="password"?"Changing...":"Change Password"}</button><button type="button" className={secondary} disabled={!!busy} onClick={closeEditor}>Cancel</button></div>
             </form>}
         </section>
     </div>;

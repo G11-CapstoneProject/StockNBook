@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
+import { wholeQuantityError, moneyFieldError } from "@/hooks/useCurrentUser";
 
 import * as XLSX from "xlsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -916,6 +917,7 @@ export function useInventoryController() {
 
     const [name, setName] = useState("");
     const [category, setCategory] = useState("");
+    const [productValidationAttempted,setProductValidationAttempted]=useState(false);
     const [stock, setStock] = useState("");
     const [alertLevel, setAlertLevel] = useState("");
     const [originalPrice, setOriginalPrice] = useState("");
@@ -1224,6 +1226,7 @@ export function useInventoryController() {
     }, [categories, category]);
 
     function clearProductForm() {
+        setProductValidationAttempted(false);
         setName("");
         setCategory("");
         setStock("");
@@ -1629,6 +1632,9 @@ export function useInventoryController() {
     function handleSubmitProduct(e: FormSubmitEvent) {
         e.preventDefault();
         if (productSaveInProgress.current || showConfirmProductSaveDialog) return;
+        setProductValidationAttempted(true);
+        const invalidPricing=(row:{stock:string;alertLevel:string;originalPrice:string;salesPrice:string})=>!!(wholeQuantityError(row.stock)||wholeQuantityError(row.alertLevel)||moneyFieldError(row.originalPrice)||moneyFieldError(row.salesPrice));
+        if (!name.trim() || !category.trim() || !(isBranchUser ? assignedBranchId : productBranchId) || (hasVariants ? !variants.length || variants.some(invalidPricing) : invalidPricing({stock,alertLevel,originalPrice,salesPrice}))) return;
         if (!belowCostAcknowledged) {
             alert("Please acknowledge that the selling price is lower than the cost price before saving.");
             return;
@@ -1912,6 +1918,7 @@ export function useInventoryController() {
     }
 
     function handleEditProduct(p: Product) {
+        setProductValidationAttempted(false);
         setEditingId(p.id);
         setName(p.name);
         setCategory(p.category);
@@ -2179,7 +2186,7 @@ export function useInventoryController() {
         setOriginalPrice,
         salesPrice,
         setSalesPrice,
-        belowCostRows, belowCostAcknowledged, acknowledgeBelowCost, productSaving,
+        belowCostRows, belowCostAcknowledged, acknowledgeBelowCost, productSaving, productValidationAttempted,
 
         hasVariants,
         setHasVariants,

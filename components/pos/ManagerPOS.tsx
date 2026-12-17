@@ -1,5 +1,7 @@
 "use client";
 
+import { confirmWorkspaceAction, moneyFieldError } from "@/hooks/useCurrentUser";
+
 import { confirmSensitiveDownload, markSensitiveDownloadStarted } from "@/hooks/useCurrentUser";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -1125,8 +1127,15 @@ function CurrentOrderPanel({ pos }: { pos: UsePOSReturn }) {
         "grid min-w-[360px] grid-cols-[minmax(0,1fr)_62px_76px_82px_24px]";
 
 
+    const [paymentAttempted,setPaymentAttempted]=useState(false);
+    const paymentTextError = moneyFieldError(String(pos.payment||""),true,Number.MAX_SAFE_INTEGER/100) || (Number(pos.payment)<pos.total?"Amount received must cover the grand total.":isDigitalPayment&&Math.round(Number(pos.payment)*100)!==Math.round(pos.total*100)?"Enter the exact grand total for digital payment.":"");
+    const showPaymentError=(paymentAttempted||!!pos.payment)&&!!paymentTextError;
+    const [checkoutPending,setCheckoutPending]=useState(false);
+    const checkoutLock=useRef(false);
     const handlePlaceOrderClick = async () => {
-        if (pos.cartItems.length === 0) return;
+        if (checkoutLock.current || pos.cartItems.length === 0) return;
+        setPaymentAttempted(true);
+        if(paymentTextError)return;
 
         const expiredCartItem = pos.cartItems.find((item) =>
             isPOSItemExpired(item.expirationDate)
@@ -1139,42 +1148,21 @@ function CurrentOrderPanel({ pos }: { pos: UsePOSReturn }) {
             return;
         }
 
-        const paymentText = String(pos.payment || "").trim();
-        const paidAmount =
-            Number(paymentText.replace(/,/g, ""));
+        checkoutLock.current=true;setCheckoutPending(true);
+        try {
+            if(!await confirmWorkspaceAction("Confirm checkout",`Are you sure you want to place this order for ${peso(pos.total)}? Payment will be recorded and inventory updated.`))return;
+            const placedOrder = await Promise.resolve(pos.handlePlaceOrder());
 
-        if (paymentText === "") {
-            alert("Please enter customer payment.");
-            return;
-        }
+            if (!placedOrder) {
+                return;
+            }
 
-        if (!Number.isFinite(paidAmount) || paidAmount < 0) {
-            alert("Please enter a valid customer payment.");
-            return;
-        }
-
-        if (paidAmount < pos.total) {
-            alert("Amount Received must be equal to or greater than Grand Total.");
-            return;
-        }
-
-        if (isDigitalPayment && Math.round(paidAmount * 100) !== Math.round(pos.total * 100)) {
-            alert("GCash and Bank Transfer must be verified for the exact Grand Total; no change is given.");
-            return;
-        }
-
-        const placedOrder = await Promise.resolve(pos.handlePlaceOrder());
-
-        if (!placedOrder) {
-            return;
-        }
-
-        setSuccessToast({
-            title: "Order placed successfully",
-            message:
-                "Payment recorded and inventory updated.",
-        });
-
+            setSuccessToast({
+                title: "Order placed successfully",
+                message:
+                    "Payment recorded and inventory updated.",
+            });
+        } finally {checkoutLock.current=false;setCheckoutPending(false);}
     };
 
     return (
@@ -1404,13 +1392,14 @@ function CurrentOrderPanel({ pos }: { pos: UsePOSReturn }) {
                             </label>
 
                             <input
-                                value={pos.payment}
+                                value={pos.payment} aria-invalid={showPaymentError}
                                 onChange={(e) => pos.setPayment(e.target.value)}
                                 title={isDigitalPayment ? "Enter the amount actually verified in GCash or the bank account" : undefined}
                                 inputMode="decimal"
                                 placeholder="0.00"
-                                className="w-full rounded-xl border border-[#E3D8EA] bg-white px-4 py-2.5 text-sm text-[#1A1220] placeholder:text-[#9B8AAA] shadow-sm focus:border-[#2B174C] focus:outline-none"
+                                className={`w-full rounded-xl border border-[#E3D8EA] bg-white px-4 py-2.5 text-sm text-[#1A1220] placeholder:text-[#9B8AAA] shadow-sm focus:border-[#2B174C] focus:outline-none ${showPaymentError?"border-red-500":""}`}
                             />
+                            {showPaymentError&&<p role="alert" className="mt-1 text-sm text-red-600">{paymentTextError}</p>}
                         </div>
 
                         <div className="flex items-center justify-between rounded-xl border border-[#D8F0DD] bg-[#EEF9F0] px-4 py-3">
@@ -1429,7 +1418,7 @@ function CurrentOrderPanel({ pos }: { pos: UsePOSReturn }) {
                                 (isDigitalPayment
                                     ? pos.cartItems.length === 0 || Math.round(Number(pos.payment || 0) * 100) !== Math.round(pos.total * 100)
                                     : !pos.canPlaceOrder) ||
-                                hasExpiredCartItem
+                                hasExpiredCartItem || checkoutPending || !!paymentTextError
                             }
                             title={
                                 hasExpiredCartItem

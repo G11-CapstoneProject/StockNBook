@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ChangeEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useRef, type ChangeEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { confirmWorkspaceAction } from "@/hooks/useCurrentUser";
 import PlatformAdminSidebar from "./PlatformAdminSidebar";
 import {
     Activity,
@@ -175,6 +176,8 @@ export default function PlatformAdminDashboardPage() {
     const [gcashSettings, setGcashSettings] = useState<GCashPaymentSettings>(defaultGcashPaymentSettings);
     const [gcashSettingsForm, setGcashSettingsForm] = useState<GCashPaymentSettings>(defaultGcashPaymentSettings);
     const [isGcashSettingsOpen, setIsGcashSettingsOpen] = useState(false);
+    const [gcashSaving,setGcashSaving]=useState(false);
+    const gcashSaveLock=useRef(false);
 
     // Provide your actual API Route here
     const API_ENDPOINT = "/api/subscription-admin";
@@ -441,37 +444,43 @@ export default function PlatformAdminDashboardPage() {
     }
 
     async function saveGcashSettings() {
-        const savedSettings: GCashPaymentSettings = {
-            accountName: gcashSettingsForm.accountName.trim() || defaultGcashPaymentSettings.accountName,
-            gcashNumber: gcashSettingsForm.gcashNumber.trim() || defaultGcashPaymentSettings.gcashNumber,
-            instruction: gcashSettingsForm.instruction.trim() || defaultGcashPaymentSettings.instruction,
-            qrImage: gcashSettingsForm.qrImage,
-        };
+        if(gcashSaveLock.current)return;
+        gcashSaveLock.current=true;setGcashSaving(true);
+        try {
+            const savedSettings: GCashPaymentSettings = {
+                accountName: gcashSettingsForm.accountName.trim() || defaultGcashPaymentSettings.accountName,
+                gcashNumber: gcashSettingsForm.gcashNumber.trim() || defaultGcashPaymentSettings.gcashNumber,
+                instruction: gcashSettingsForm.instruction.trim() || defaultGcashPaymentSettings.instruction,
+                qrImage: gcashSettingsForm.qrImage,
+            };
 
-        const token = sessionStorage.getItem("stocknbook_session_present") || localStorage.getItem("stocknbook_session_present") || "";
-        const response = await fetch(API_ENDPOINT, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-            body: JSON.stringify({
-                action: "update_platform_settings",
-                settings: {
-                    gcash_account_name: savedSettings.accountName,
-                    gcash_number: savedSettings.gcashNumber,
-                    gcash_instruction: savedSettings.instruction,
-                    gcash_qr_image: savedSettings.qrImage,
-                },
-            }),
-        });
+            if(!await confirmWorkspaceAction("Save payment settings?","Are you sure you want to update the GCash payment settings?"))return;
+            const token = sessionStorage.getItem("stocknbook_session_present") || localStorage.getItem("stocknbook_session_present") || "";
+            const response = await fetch(API_ENDPOINT, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                body: JSON.stringify({
+                    action: "update_platform_settings",
+                    settings: {
+                        gcash_account_name: savedSettings.accountName,
+                        gcash_number: savedSettings.gcashNumber,
+                        gcash_instruction: savedSettings.instruction,
+                        gcash_qr_image: savedSettings.qrImage,
+                    },
+                }),
+            });
 
-        if (!response.ok) {
-            const error = await response.json().catch(() => ({}));
-            window.alert(error.message || "Unable to save GCash settings.");
-            return;
-        }
+            if (!response.ok) {
+                const error = await response.json().catch(() => ({}));
+                window.alert(error.message || "Unable to save GCash settings.");
+                return;
+            }
 
-        setGcashSettings(savedSettings);
-        setGcashSettingsForm(savedSettings);
-        setIsGcashSettingsOpen(false);
+            setGcashSettings(savedSettings);
+            setGcashSettingsForm(savedSettings);
+            setIsGcashSettingsOpen(false);
+        } catch { window.alert("Unable to save GCash settings."); }
+        finally { gcashSaveLock.current=false;setGcashSaving(false); }
     }
 
     if (!authChecked) {
@@ -818,7 +827,7 @@ export default function PlatformAdminDashboardPage() {
                             <button type="button" onClick={closeGcashSettings} className="rounded-xl border border-[#E6DDF0] px-4 py-2 text-xs font-semibold text-[#7A6A84] hover:bg-[#FAF8FF]">
                                 Cancel
                             </button>
-                            <button type="button" onClick={saveGcashSettings} className="rounded-xl bg-[#2B174C] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#1B0D31]">
+                            <button type="button" onClick={saveGcashSettings} disabled={gcashSaving} className="rounded-xl bg-[#2B174C] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#1B0D31]">
                                 Save Changes
                             </button>
                         </div>

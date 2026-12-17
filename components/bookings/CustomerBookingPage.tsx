@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
-import { createPortal, flushSync } from "react-dom";
+import { createPortal } from "react-dom";
 import { PackageCoverPhoto } from "@/components/packages/_shared";
-import BookingFinancialPanel, { type Statement } from "@/components/bookings/BookingManagement/BookingFinancialPanel";
+import { BookingPaymentHistory, bookingReceiptDates, downloadVerifiedBookingReceipt, type Statement } from "@/components/bookings/BookingManagement/BookingFinancialPanel";
 import { useParams, useSearchParams, useRouter } from "next/navigation";
 import {
     CalendarDays,
@@ -483,7 +483,7 @@ function useBookingVerification() {
             if (!pending.current) return;
             if (!data.challenge) throw new Error('Unable to request verification.');
             const expires = Number(data.expires_in || 180);
-            const resend = Number(data.resend_in || 60);
+            const resend = Number(data.resend_in || 180);
             deadline.current = Date.now()+expires*1000; resendAt.current = Date.now()+resend*1000;
             setTimer(expires); setResendTimer(resend); setDialog({payload, challenge:data.challenge,
                 delivery:data.delivery === 'terminal' ? 'terminal' : 'email'});
@@ -571,7 +571,7 @@ function BookingOtpDialog({
     const attemptedOtp = useRef("");
     const isExpired = timer <= 0 || blocked;
     const otpDigits = Array.from({ length: 6 }, (_, index) => otp[index] || "");
-    const formattedTimer = `${String(Math.floor(resendTimer / 60)).padStart(2, "0")}:${String(resendTimer % 60).padStart(2, "0")}`;
+
 
     useEffect(() => {
         if (isExpired || loading || verified) return;
@@ -660,14 +660,13 @@ function BookingOtpDialog({
                 {verified ? (
                     <div role="status" aria-live="polite" className="snb-otp-confirmed-label mt-5 flex items-center justify-center gap-2 font-semibold text-[#318653]"><Check className="h-6 w-6" /> Verified and secure</div>
                 ) : sending ? null : (
-                    <div role="status" aria-live="polite" className={`mx-auto mt-5 inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold tabular-nums ${isExpired ? "bg-red-50 text-red-600" : "bg-[#F1E9FF] text-[#6F45B8]"}`}><Clock3 className="h-4 w-4" />{resendTimer > 0 ? `Resend available in ${formattedTimer}` : "Resend available"}</div>
+                    <div role="status" aria-live="polite" className={`mx-auto mt-5 inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold tabular-nums ${isExpired ? "bg-red-50 text-red-600" : "bg-[#F1E9FF] text-[#6F45B8]"}`}><Clock3 className="h-4 w-4" />{timer > 0 && !blocked ? `Code expires in ${String(Math.floor(timer / 60)).padStart(2, "0")}:${String(timer % 60).padStart(2, "0")}` : "Code expired"}</div>
                 )}
-                {!verified && !sending && !blocked && timer > 0 && <p className="mt-2 text-xs text-[#7A6E88]">Code expires in {String(Math.floor(timer / 60)).padStart(2, "0")}:{String(timer % 60).padStart(2, "0")}</p>}
 
                 {loading && !verified && <p role="status" className="mt-3 text-sm font-medium text-[#6F45B8]">{sending ? "Sending your code..." : "Checking your code..."}</p>}
                 {isExpired && !loading && !verified && !error && <p className="mt-3 text-center text-xs text-red-600">This code is no longer usable. Request another when available.</p>}
                 <div className="mt-6 flex items-center gap-3"><div className="h-px flex-1 bg-[#EBE4F0]" /><span className="text-xs text-[#7A6E88]">Didn&apos;t receive the code?</span><div className="h-px flex-1 bg-[#EBE4F0]" /></div>
-                <button type="button" disabled={loading || verified || resendTimer > 0} onClick={onResend} aria-label="Resend verification code" className="mx-auto mt-3 inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-bold text-[#6F35C5] transition hover:bg-[#F5EFFF] disabled:cursor-not-allowed disabled:text-[#B9AFCA] disabled:hover:bg-transparent"><RefreshCw className={loading && !verified ? "h-4 w-4 animate-spin" : "h-4 w-4"} />Resend</button>
+                <button type="button" disabled={loading || verified || timer > 0 || resendTimer > 0} onClick={onResend} aria-label="Resend verification code" className="mx-auto mt-3 inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-bold text-[#6F35C5] transition hover:bg-[#F5EFFF] disabled:cursor-not-allowed disabled:text-[#B9AFCA] disabled:hover:bg-transparent"><RefreshCw className={loading && !verified ? "h-4 w-4 animate-spin" : "h-4 w-4"} />Resend</button>
                 <div className="mt-5 flex items-center justify-center gap-2 rounded-xl bg-[#FAF8FC] px-4 py-3 text-xs text-[#7A6E88]"><ShieldCheck className="h-4 w-4 shrink-0 text-[#6F45B8]" /><span>For your security, never share this code with anyone.</span></div>
                 <style jsx>{`
                     .snb-auth-otp-enter { animation: snbBookingOtpIn .35s ease-out both; }
@@ -706,7 +705,6 @@ function StatusDrawer({ onClose, storeId, branchId, initialReference }: { onClos
     const [verifiedStatement,setVerifiedStatement] = useState<Statement|null>(null);
     const [statementError,setStatementError] = useState("");
     const [statementLoading,setStatementLoading] = useState(false);
-    const [printStatement,setPrintStatement] = useState(false);
     // Invalidate pending verification on booking/phone changes. Late responses
     // must never replace the statement for a different booking.
     const statementRequest = useRef(0);
@@ -716,7 +714,6 @@ function StatusDrawer({ onClose, storeId, branchId, initialReference }: { onClos
     const clearStatement = useCallback(()=>{
         statementRequest.current++;
         setVerifiedStatement(null);
-        setPrintStatement(false);
         setStatementError('');
         setStatementLoading(false);
     },[]);
@@ -745,22 +742,10 @@ function StatusDrawer({ onClose, storeId, branchId, initialReference }: { onClos
         }
     }
 
-    useEffect(()=>{
-        const finishPrint=()=>setPrintStatement(false);
-        window.addEventListener('afterprint',finishPrint);
-        return ()=>window.removeEventListener('afterprint',finishPrint);
-    },[]);
-
-    function printVerifiedStatement(){
-        if(!statement||printStatement)return;
-        // Commit a dedicated body-level print target before opening native print.
-        // Clean it up on afterprint (also works when the print dialog is non-blocking).
-        flushSync(()=>setPrintStatement(true));
-        try{window.print();}
-        catch{
-            setPrintStatement(false);
-            setStatementError('Unable to open print preview. Please try again.');
-        }
+    function downloadStatement(){
+        if(!statement)return;
+        try { downloadVerifiedBookingReceipt(statement); }
+        catch(err) { setStatementError(err instanceof Error ? err.message : 'Unable to download receipt.'); }
     }
 
     // Cancellation state
@@ -1164,47 +1149,9 @@ function StatusDrawer({ onClose, storeId, branchId, initialReference }: { onClos
                                     </div>)}
                                 </div>}
                                 <div className="flex justify-between"><span>Outstanding approved equipment claims</span><strong>₱{Number(statement.claimBalance).toFixed(2)}</strong></div>
-                                <button type="button" onClick={printVerifiedStatement} className="rounded-lg border border-[#D8CBE7] px-3 py-2">Print statement</button>
-                                {printStatement&&createPortal(
-                                    <div id="customer-booking-print" className="hidden print:block">
-                                        <style>{`
-                                            @page { size: A4 portrait; margin: 12mm; }
-                                            @media print {
-                                                html:has(#customer-booking-print), body:has(> #customer-booking-print) {
-                                                    display: block !important;
-                                                    height: auto !important;
-                                                    min-height: 0 !important;
-                                                    overflow: visible !important;
-                                                    margin: 0 !important;
-                                                    padding: 0 !important;
-                                                    background: white !important;
-                                                }
-                                                body:has(> #customer-booking-print) > :not(#customer-booking-print) {
-                                                    display: none !important;
-                                                }
-                                                #customer-booking-print {
-                                                    display: block !important;
-                                                    width: 100% !important;
-                                                    color: #2B174C;
-                                                    font-family: "DM Sans", Arial, sans-serif;
-                                                    print-color-adjust: exact;
-                                                    -webkit-print-color-adjust: exact;
-                                                }
-                                                #customer-booking-print .overflow-hidden { overflow: visible !important; }
-                                                #customer-booking-print .shadow-sm { box-shadow: none !important; }
-                                                #customer-booking-print > section > div { max-width: none !important; }
-                                                #customer-booking-print header,
-                                                #customer-booking-print [class*="grid-cols-"],
-                                                #customer-booking-print .flex.items-start.justify-between {
-                                                    break-inside: avoid;
-                                                }
-                                                #customer-booking-print h6 { break-after: avoid; }
-                                            }
-                                        `}</style>
-                                        <BookingFinancialPanel verifiedStatement={statement}/>
-                                    </div>,
-                                    document.body
-                                )}
+                                <div className="grid gap-2 border-t pt-2 sm:grid-cols-2">{bookingReceiptDates(statement.booking).map(([label,value])=><div key={label}><p className="text-[#806A8C]">{label}</p><strong>{value}</strong></div>)}</div>
+                                <BookingPaymentHistory booking={statement.booking}/>
+                                <button type="button" onClick={downloadStatement} className="rounded-lg border border-[#D8CBE7] px-3 py-2">Download Receipt</button>
                             </div>}
                         </div>
 

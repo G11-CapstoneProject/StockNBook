@@ -1,5 +1,7 @@
 "use client";
 
+import { confirmWorkspaceAction, wholeQuantityError } from "@/hooks/useCurrentUser";
+
 import { confirmSensitiveDownload, markSensitiveDownloadStarted } from "@/hooks/useCurrentUser";
 
 import * as React from "react";
@@ -1917,9 +1919,8 @@ function ReceiveStockDialog({ product, onClose, onSaved }: {
         event.preventDefault();
         if (savingRef.current || loading) return;
         setError("");
-        const selected = lines.filter(line => line.quantity.trim() !== "" && Number(line.quantity) > 0);
-        if (!selected.length || lines.some(line => line.quantity.trim() !== "" &&
-            (!Number.isInteger(Number(line.quantity)) || Number(line.quantity) < 0))) {
+        const selected = lines.filter(line => Number(line.quantity) > 0);
+        if (!selected.length || lines.some(line => wholeQuantityError(line.quantity, 1000000, false, lines.length === 1))) {
             setError("Enter a positive whole quantity for at least one product or variant."); return;
         }
         if (selected.some(line => line.expirationDate && line.expirationDate < receivedDate)) {
@@ -1928,6 +1929,7 @@ function ReceiveStockDialog({ product, onClose, onSaved }: {
         savingRef.current = true;
         setSaving(true);
         try {
+            if (!await confirmWorkspaceAction("Confirm restock", `Are you sure you want to add ${totalQuantity.toLocaleString("en-PH")} units to this product?`)) return;
             const token = sessionStorage.getItem("stocknbook_session_present");
             if (!token) throw new Error("Session expired. Please sign in again.");
             const response = await fetch("/api/products", {
@@ -2002,9 +2004,10 @@ function ReceiveStockDialog({ product, onClose, onSaved }: {
                                             </div>
                                             <div className="grid gap-3 sm:grid-cols-2">
                                                 <div className="space-y-1"><label className={labelClass}>Quantity to Add</label>
-                                                    <input type="number" min="0" step="1" value={line.quantity}
+                                                    <input type="text" inputMode="numeric" value={line.quantity}
                                                            onChange={e => updateLine(i, "quantity", e.target.value)}
-                                                           placeholder="0" className={fieldClass}/></div>
+                                                           placeholder="0" aria-invalid={!!wholeQuantityError(line.quantity,1000000,lines.length===1,false)} className={`${fieldClass} ${wholeQuantityError(line.quantity,1000000,lines.length===1,false)?"border-red-500":""}`}/>
+                                                    {wholeQuantityError(line.quantity,1000000,lines.length===1,false)&&<p className="text-sm text-red-600" role="alert">{wholeQuantityError(line.quantity,1000000,lines.length===1,false)}</p>}</div>
                                                 <div className="space-y-1"><label className={labelClass}>Expiration Date (Optional)</label>
                                                     <input type="date" value={line.expirationDate}
                                                            onChange={e => updateLine(i, "expirationDate", e.target.value)}
@@ -2024,7 +2027,7 @@ function ReceiveStockDialog({ product, onClose, onSaved }: {
                     <div className="flex justify-end gap-2 border-t border-[#E3D8EA] bg-white px-6 py-4">
                         <button type="button" onClick={onClose} disabled={saving}
                                 className="rounded-xl border border-[#E3D8EA] px-5 py-2.5 text-sm font-semibold text-[#2B174C]">Cancel</button>
-                        <button type="submit" disabled={loading || saving || totalQuantity <= 0}
+                        <button type="submit" disabled={loading || saving || totalQuantity <= 0 || lines.some(line=>!!wholeQuantityError(line.quantity,1000000,false,lines.length===1)) || lines.some(line=>Number(line.quantity)>0 && !!line.expirationDate && line.expirationDate<receivedDate)}
                                 className="rounded-xl bg-[#2B174C] px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
                             {saving ? "Saving..." : "Confirm Stock In"}
                         </button>

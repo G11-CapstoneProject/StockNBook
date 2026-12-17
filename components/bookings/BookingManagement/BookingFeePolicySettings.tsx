@@ -1,4 +1,6 @@
 "use client";
+
+import { confirmWorkspaceAction } from "@/hooks/useCurrentUser";
 import {useState,useEffect} from "react";
 type DepositPolicy = 'required' | 'optional' | 'none';
 type Policy={deliveryFee:number;setupFee:number;refundableDeposit:number;depositPolicy:DepositPolicy;deliveryIncludedPackage:boolean;setupIncludedPackage:boolean};
@@ -22,10 +24,13 @@ export default function BookingFeePolicySettings({branches}:{branches:{id:number
         }catch{if(!cancelled)setMessage('Could not load branch policy.');}})();return()=>{cancelled=true;};
     },[branch]);
     async function save(){
+        if(saving||!branch)return;
+        if([policy.deliveryFee,policy.setupFee,policy.refundableDeposit].some(n=>!Number.isFinite(n)||n<0||Math.abs(Math.round(n*100)-n*100)>0.00001)){setMessage("Enter valid nonnegative fee and deposit amounts with up to two decimal places.");return;}
         if(policy.depositPolicy==='required' && (!Number.isFinite(policy.refundableDeposit)||policy.refundableDeposit<=0)){
             setMessage('Enter a positive rental-deposit minimum before enabling Required.');return;
         }
         setSaving(true);setMessage('');try{
+            if(!await confirmWorkspaceAction("Save booking fee policy","Are you sure you want to save these fees for future bookings?"))return;
             const r=await fetch('/api/bookings',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${sessionStorage.getItem("stocknbook_session_present")}`},
                 body:JSON.stringify({action:'set_booking_fee_policy',branchId:branch,...policy})});
             const d=await r.json();if(!r.ok)throw Error(d.error||'Could not save.');setPolicy(d.policy);setMessage('Saved for future bookings. Existing quotations remain unchanged.');

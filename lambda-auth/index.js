@@ -834,7 +834,7 @@ const AUTH_INVALID = "Invalid email or password.";
 const ACCOUNT_DEACTIVATED_MESSAGE = "Your account has been deactivated. Please contact your administrator to restore access.";
 const DUMMY_PASSWORD_HASH = "$2a$10$C6UzMDM.H6dfI/f/IKcEe.5A7Z2O1qsOPzs6swBN9Gh.LzZun5EMG";
 const OTP_MAX_ATTEMPTS = 5;
-const OTP_RESEND_SECONDS = 60;
+const OTP_RESEND_SECONDS = OTP_EXPIRY_SECONDS;
 const OTP_MAX_SENDS = 3;
 function securityEvent(event, fields = {}) {
     // Structured security events: no passwords, OTPs, JWTs, reset tokens or raw emails.
@@ -917,11 +917,11 @@ async function guardOtpSend(connection, scope) {
     await authLock(connection, scope.key);
     const [rows] = await connection.execute(
         `SELECT COUNT(*) AS total, COALESCE(SUM(attempt_count),0) AS failures,
-                COALESCE(TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(), DATE_ADD(MAX(created_at), INTERVAL 60 SECOND)),0) AS cooldown,
-                COALESCE(TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(), DATE_ADD(MIN(created_at), INTERVAL 15 MINUTE)),0) AS window_wait
+                COALESCE(CEIL(TIMESTAMPDIFF(MICROSECOND, UTC_TIMESTAMP(6), GREATEST(DATE_ADD(MAX(created_at), INTERVAL 180 SECOND), MAX(expires_at))) / 1000000),0) AS cooldown,
+                COALESCE(CEIL(TIMESTAMPDIFF(MICROSECOND, UTC_TIMESTAMP(6), DATE_ADD(MIN(created_at), INTERVAL 15 MINUTE))/1000000),0) AS window_wait
          FROM otp_codes WHERE ${scope.rateWhere} AND created_at > DATE_SUB(UTC_TIMESTAMP(), INTERVAL 15 MINUTE) AND created_at <= UTC_TIMESTAMP()`, scope.rateParams);
     const state = rows[0];
-    const wait = Number(state.total) >= OTP_MAX_SENDS || Number(state.failures) >= 15 ? Number(state.window_wait) : Number(state.cooldown);
+    const wait = Math.max(0, Number(state.cooldown) || 0, (Number(state.total) >= OTP_MAX_SENDS || Number(state.failures) >= 15) ? Number(state.window_wait) || 0 : 0);
     if (wait > 0) {
         securityEvent("otp_request_throttled", { purpose: scope.purpose, scope_id: crypto.createHash("sha256").update(scope.key).digest("hex") });
         throw securityError(429, `Please wait ${Math.max(1, wait)} seconds before requesting another code.`, "OTP_RESEND_LIMIT", Math.max(1, wait));
@@ -1074,8 +1074,8 @@ async function verifySensitiveExportPassword(connection, event, body, headers) {
     // An authorization is not proof that the browser saved a file. Keep this
     // record even if rendering fails or the browser closes before dispatch.
     await connection.execute(`INSERT INTO employee_actions
-        (store_id, branch_id, user_id, user_name, user_role, module, action, entity_type, entity_id, reference_number, details)
-        VALUES (?, ?, ?, ?, ?, ?, 'Download authorized', 'sensitive_export', ?, ?, ?)`,
+                              (store_id, branch_id, user_id, user_name, user_role, module, action, entity_type, entity_id, reference_number, details)
+                              VALUES (?, ?, ?, ?, ?, ?, 'Download authorized', 'sensitive_export', ?, ?, ?)`,
         [account.store_id, branchId, id, String(account.full_name || role).slice(0, 150),
             role.charAt(0).toUpperCase() + role.slice(1), moduleName, id, exportId,
             JSON.stringify({ scope: body.scope, report: reportLabel,
@@ -1128,20 +1128,22 @@ async function recordSensitiveDownload(connection, event, body, headers) {
 
 // Audit successful business logins only after all role/activation checks pass.
 // Owners sign in at store scope (no branch claim); do not invent a branch.
-async function recordSuccessfulBusinessLogin(connection, account) {
-    const role = account.role === "owner" ? "Owner" : "Manager";
+async function recordSuccessfulBusinessLogin(connection, account, action = "Successful login") {
+    const role = account.role === "owner" ? "Owner" : account.role === "manager" ? "Manager" : "Staff";
+    const [identity] = await connection.execute("SELECT employee_code FROM users WHERE id = ? AND store_id = ? LIMIT 1", [account.userId, account.storeId]);
+    const employeeCode = String(identity[0]?.employee_code || "").trim() || null;
     const branchName = account.branchId == null ? "All branches (store-wide)" : account.branchName;
     const details = {
-        account_id: String(account.userId), email: account.email, role,
+        account_id: String(account.userId), employee_code: employeeCode, email: account.email, role,
         store_id: String(account.storeId), store_name: account.storeName,
         branch_id: account.branchId == null ? null : String(account.branchId), branch_name: branchName,
         message: `Account ID: ${account.userId} | Email: ${account.email} | Store: ${account.storeName} (ID ${account.storeId}) | Branch: ${branchName}${account.branchId == null ? "" : ` (ID ${account.branchId})`}`,
     };
     await connection.execute(`INSERT INTO employee_actions
-                              (store_id, branch_id, user_id, user_name, user_role, module, action, entity_type, entity_id, details)
-                              VALUES (?, ?, ?, ?, ?, 'Authentication', 'Successful login', 'user', ?, ?)`,
+                              (store_id, branch_id, user_id, user_name, user_role, module, action, entity_type, entity_id, reference_number, details)
+                              VALUES (?, ?, ?, ?, ?, 'Authentication', ?, 'user', ?, ?, ?)`,
         [account.storeId, account.branchId, account.userId, String(account.name || role).slice(0, 150), role,
-            account.userId, JSON.stringify(details)]);
+            action, account.userId, employeeCode, JSON.stringify(details)]);
 }
 
 // Recovery uses a purpose-bound code and a separate 256-bit single-use authorization.
@@ -1263,7 +1265,8 @@ async function selfAccountAction(connection, event, action, body, headers) {
             if (LOCAL_OTP_CONSOLE_ONLY) deliverOtpToLocalTerminal('Account email change',newEmail,otp,180);
             else await sendRecoveryMail(newEmail,'StockNBook email verification',`<p>Your verification code is <strong>${otp}</strong>. It expires in 3 minutes.</p>`);
         } catch { await connection.execute('UPDATE otp_codes SET invalidated_at = UTC_TIMESTAMP(), used_at = UTC_TIMESTAMP() WHERE id = ?',[insert.insertId]); throw securityError(502,'Unable to send verification code.','OTP_DELIVERY_FAILED'); }
-        return respond({message:'Verification code sent. Check your new email.',expires_in:180,resend_in:60});
+        await connection.execute("UPDATE otp_codes SET expires_at = DATE_ADD(UTC_TIMESTAMP(), INTERVAL 180 SECOND) WHERE id = ? AND used_at IS NULL AND invalidated_at IS NULL", [insert.insertId]);
+        return respond({message:'Verification code sent. Check your new email.',expires_in:180,resend_in:OTP_RESEND_SECONDS});
     }
     if (action === 'self_account_email_confirm') {
         const record = await checkOtp(connection,scope,String(body.otp || ''),false);
@@ -1323,7 +1326,8 @@ async function recoveryAction(connection, action, body, headers) {
             securityEvent("password_reset_delivery_failed", { account_id: String(user.id) });
             return respond(502, { error: "Unable to send the verification code. Please try again.", code: "RECOVERY_OTP_DELIVERY_FAILED", otp_sent: false });
         }
-        return respond(200, { message: "Verification code sent.", otp_sent: true, expires_in: 180, resend_in: 60 });
+        await connection.execute("UPDATE otp_codes SET expires_at = DATE_ADD(UTC_TIMESTAMP(), INTERVAL 180 SECOND) WHERE challenge_id = ? AND used_at IS NULL AND invalidated_at IS NULL", [challenge]);
+        return respond(200, { message: "Verification code sent.", otp_sent: true, expires_in: 180, resend_in: OTP_RESEND_SECONDS });
     }
     if (action === "verify_password_reset_otp") {
         await authLock(connection, `account:${email}`);
@@ -4086,8 +4090,22 @@ module.exports.handler = async (event) => {
             const role = String(claims.role).toLowerCase();
             const admin = role === "platform_admin";
             const id = admin ? claims.platform_admin_id : role === "owner" ? claims.user_id : role === "manager" ? claims.manager_id : claims.staff_id;
-            const [result] = await connection.execute(`UPDATE ${admin ? "platform_admins" : "users"} SET auth_version = auth_version + 1 WHERE id = ? AND auth_version = ?`, [id, claims.auth_version]);
-            if (result.affectedRows !== 1) throw securityError(401, "Please sign in again.", "ACCOUNT_SESSION_INVALID");
+            await connection.beginTransaction();
+            try {
+                const [result] = await connection.execute(`UPDATE ${admin ? "platform_admins" : "users"} SET auth_version = auth_version + 1 WHERE id = ? AND auth_version = ?`, [id, claims.auth_version]);
+                if (result.affectedRows !== 1) throw securityError(401, "Please sign in again.", "ACCOUNT_SESSION_INVALID");
+                if (!admin && ["owner", "manager", "staff"].includes(role)) {
+                    const [rows] = await connection.execute(`SELECT u.id, u.full_name, u.email, u.store_id, u.branch_id, s.store_name, b.branch_name
+                        FROM users u JOIN stores s ON s.id = u.store_id
+                        LEFT JOIN branches b ON b.id = u.branch_id AND b.store_id = u.store_id
+                        WHERE u.id = ? AND u.store_id = ? LIMIT 1`, [id, claims.store_id]);
+                    if (!rows.length) throw securityError(401, "Please sign in again.", "ACCOUNT_SESSION_INVALID");
+                    const u = rows[0];
+                    await recordSuccessfulBusinessLogin(connection, {role, userId:u.id, name:u.full_name, email:u.email,
+                        storeId:u.store_id, storeName:u.store_name, branchId:role === "owner" ? null : u.branch_id, branchName:u.branch_name}, "Successful logout");
+                }
+                await connection.commit();
+            } catch (error) { await connection.rollback(); throw error; }
             return { statusCode: 200, headers, body: JSON.stringify({ success: true }) };
         }
 
@@ -4681,6 +4699,7 @@ module.exports.handler = async (event) => {
                 throw emailError;
             }
 
+            await connection.execute("UPDATE otp_codes SET expires_at = DATE_ADD(UTC_TIMESTAMP(), INTERVAL 180 SECOND) WHERE purpose = 'signup' AND email = ? AND otp_hash = ? AND used_at IS NULL AND invalidated_at IS NULL", [emailAddress, otpHash]);
             return {
                 statusCode: 200,
                 headers,
@@ -5507,6 +5526,7 @@ module.exports.handler = async (event) => {
                     }
                 }
 
+                await connection.execute("UPDATE otp_codes SET expires_at = DATE_ADD(UTC_TIMESTAMP(), INTERVAL 180 SECOND) WHERE purpose = 'manager_invite' AND invite_token_hash = ? AND email = ? AND otp_hash = ? AND used_at IS NULL AND invalidated_at IS NULL", [inviteTokenHash, manager.manager_email, otpHash]);
                 return {
                     statusCode: 200,
                     headers,
@@ -6385,6 +6405,11 @@ module.exports.handler = async (event) => {
                     { expiresIn: "7d" }
                 );
 
+                await recordSuccessfulBusinessLogin(connection, {
+                    role: "staff", userId: staff.id, name: staff.staff_name, email: staff.staff_email,
+                    storeId: staff.store_id, storeName: staff.store_name, branchId: staff.branch_id, branchName: staff.branch_name,
+                });
+
                 return {
                     statusCode: 200,
                     headers,
@@ -6535,6 +6560,7 @@ module.exports.handler = async (event) => {
                     }
                 }
 
+                await connection.execute("UPDATE otp_codes SET expires_at = DATE_ADD(UTC_TIMESTAMP(), INTERVAL 180 SECOND) WHERE purpose = 'staff_invite' AND invite_token_hash = ? AND email = ? AND otp_hash = ? AND used_at IS NULL AND invalidated_at IS NULL", [inviteTokenHash, staff.staff_email, otpHash]);
                 return {
                     statusCode: 200,
                     headers,
@@ -8303,6 +8329,7 @@ module.exports.handler = async (event) => {
 
             securityEvent("manager_email_change_requested", { account_id: String(managerId) });
 
+            await connection.execute("UPDATE otp_codes SET expires_at = DATE_ADD(UTC_TIMESTAMP(), INTERVAL 180 SECOND) WHERE purpose = 'manager_email_change' AND user_id = ? AND otp_hash = ? AND used_at IS NULL AND invalidated_at IS NULL", [managerId, otpHash]);
             return {
                 statusCode: 200,
                 headers,

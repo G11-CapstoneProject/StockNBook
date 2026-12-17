@@ -506,6 +506,7 @@ const BOOKING_CORE_FIELDS = `
     b.vat_amount, b.final_additional_charges, b.deposit_applied_amount, b.approved_refund_amount, b.settlement_status,
     b.settlement_notes, b.settlement_reviewed_at, b.approved_by, b.approved_at, b.custom_order,
     b.cancellation_reason,
+    DATE_FORMAT(b.completed_at,'%Y-%m-%d') AS settledDate,
     DATE_FORMAT(b.event_date,'%Y-%m-%d') AS eventDate,
     DATE_FORMAT(COALESCE(b.event_end_date,b.event_date),'%Y-%m-%d') AS eventEndDate,
     DATE_FORMAT(COALESCE(b.rental_start_date,b.event_date),'%Y-%m-%d') AS rentalStart,
@@ -650,6 +651,10 @@ async function getBookingStatement(db, bookingId, storeId) {
     if (!b) throw rentalError("Booking not found in assigned branch.");
     const items = await loadItems(db, bookingId, storeId);
     const m = await getBookingMoney(db, bookingId, storeId);
+    const [paymentDates] = await db.execute(
+        `SELECT DATE_FORMAT(paid_at,'%Y-%m-%d') AS paymentDate, payment_type AS paymentType, amount
+         FROM payments WHERE booking_id=? AND store_id=? AND status=? ORDER BY paid_at,id`,
+        [Number(bookingId), Number(storeId), PAYMENT.RECORDED]);
     // A cancelled/rejected booking still shows what was booked (its lines were cancelled with it).
     const viewItems = closedStatus(b.status)
         ? items.map((i) => (i.item_status === ITEM_STATUS.CANCELLED ? { ...i, item_status: "booked" } : i)) : items;
@@ -694,6 +699,8 @@ async function getBookingStatement(db, bookingId, storeId) {
     return {
         booking: {
             id: Number(b.id), reference: b.booking_reference, name: b.customer_name, eventDate: b.eventDate,
+            paymentDates: paymentDates.map(p=>({date:p.paymentDate || null,type:p.paymentType,amount:Number(p.amount)})),
+            settledDate: b.settledDate || null, settlementStatus: b.settlement_status,
             storeName: names[0]?.storeName || "", branchName: names[0]?.branchName || "",
             status: b.status, bookingType: b.booking_type, packageName: packageRow?.item_name_snapshot || "",
             agreedPrice: b.agreed_price == null ? null : Number(b.agreed_price),
@@ -1698,7 +1705,7 @@ async function bookingChallenge(db, body) {
     const generic = {message:localOtpConsole
             ? 'Local testing only: if eligible, the code is in the server terminal.'
             : 'If the information matches our records, a code will be sent.',
-        expires_in:180, resend_in:60, delivery:localOtpConsole ? 'terminal' : 'email'};
+        expires_in:180, resend_in:180, delivery:localOtpConsole ? 'terminal' : 'email'};
     const challenge = crypto.randomBytes(16).toString('hex');
     const ref = String(body.bookingReference || '').trim();
     const phone = String(body.phone || '').trim(), date = String(body.date || '').trim();
@@ -1786,9 +1793,9 @@ async function bookingChallenge(db, body) {
 
     try {
         const [[count]] = await db.execute(
-            `SELECT COUNT(*) AS n, MAX(created_at)>NOW()-INTERVAL 60 SECOND AS recent,
-                 TIMESTAMPDIFF(SECOND,NOW(),MAX(created_at)+INTERVAL 60 SECOND) AS cooldown,
-                 TIMESTAMPDIFF(SECOND,NOW(),MIN(created_at)+INTERVAL 15 MINUTE) AS window_wait
+            `SELECT COUNT(*) AS n, GREATEST(MAX(created_at)+INTERVAL 180 SECOND,MAX(expires_at))>NOW() AS recent,
+                    CEIL(TIMESTAMPDIFF(MICROSECOND,NOW(6),GREATEST(MAX(created_at)+INTERVAL 180 SECOND,MAX(expires_at)))/1000000) AS cooldown,
+                    CEIL(TIMESTAMPDIFF(MICROSECOND,NOW(6),MIN(created_at)+INTERVAL 15 MINUTE)/1000000) AS window_wait
              FROM otp_codes
              WHERE email=? AND purpose LIKE 'customer_booking_%' AND created_at>NOW()-INTERVAL 15 MINUTE`,
             [email]
@@ -1796,7 +1803,7 @@ async function bookingChallenge(db, body) {
         if (Number(count.n) >= 3 || count.recent) {
             // Do not disclose whether a lookup matched a real recipient.
             if (!creating && !bookingAccess) return response(200, {...generic, challenge});
-            const wait = Math.max(1, Number(count.n) >= 3 ? Number(count.window_wait) : Number(count.cooldown));
+            const wait = Math.max(1, Number(count.cooldown) || 0, Number(count.n) >= 3 ? Number(count.window_wait) || 0 : 0);
             return response(429, {error:`Please wait ${wait} seconds before requesting another code.`, code:'OTP_RESEND_LIMIT', retry_after_seconds:wait});
         }
 
@@ -1857,7 +1864,7 @@ async function bookingChallenge(db, body) {
                     Object.hasOwn(hints, failureCode) ? hints[failureCode] : 'Inspect the backend runtime and email service.');
                 if (creating || bookingAccess) {
                     // Failed sends already count toward the existing resend and 15-minute limits.
-                    const wait = Number(count.n) >= 2 ? Math.max(60, Number(count.window_wait) || 0) : 60;
+                    const wait = Number(count.n) >= 2 ? Math.max(180, Number(count.window_wait) || 0) : 180;
                     return response(503, {error:'Unable to send verification code. Please try again later.',
                         code:'OTP_DELIVERY_FAILED', retry_after_seconds:wait});
                 }

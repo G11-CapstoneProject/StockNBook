@@ -1,5 +1,7 @@
 "use client";
 
+import { confirmWorkspaceAction } from "@/hooks/useCurrentUser";
+
 import RoleSidebar from "@/components/sidebar/RoleSidebar";
 import { ModulePageSkeleton } from "@/components/loading/ModuleSkeletons";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -197,8 +199,19 @@ export default function SubscriptionPage() {
     const [otp, setOtp] = useState("");
     const [otpSent, setOtpSent] = useState(false);
     const [otpSending, setOtpSending] = useState(false);
-    const [otpSecondsRemaining, setOtpSecondsRemaining] = useState(0);
-    const [otpResendRemaining, setOtpResendRemaining] = useState(0);
+    const otpSendInFlight = useRef(false);
+    const [otpSecondsRemaining, setOtpSecondsRemainingState] = useState(0);
+    const otpSecondsRemainingDeadline = useRef(0);
+    const setOtpSecondsRemaining = (seconds: number) => {
+        otpSecondsRemainingDeadline.current = Date.now() + Math.max(0, seconds) * 1000;
+        setOtpSecondsRemainingState(seconds);
+    };
+    const [otpResendRemaining, setOtpResendRemainingState] = useState(0);
+    const otpResendRemainingDeadline = useRef(0);
+    const setOtpResendRemaining = (seconds: number) => {
+        otpResendRemainingDeadline.current = Date.now() + Math.max(0, seconds) * 1000;
+        setOtpResendRemainingState(seconds);
+    };
     const [otpBlocked, setOtpBlocked] = useState(false);
     const [otpEmailHint, setOtpEmailHint] = useState("");
     const [otpVerifyLoading, setOtpVerifyLoading] = useState(false);
@@ -276,7 +289,7 @@ export default function SubscriptionPage() {
         if (!otpSent || otpSecondsRemaining <= 0) return;
 
         const interval = window.setInterval(() => {
-            setOtpSecondsRemaining((seconds) => Math.max(0, seconds - 1));
+            setOtpSecondsRemainingState(Math.max(0, Math.ceil((otpSecondsRemainingDeadline.current - Date.now()) / 1000)));
         }, 1000);
 
         return () => window.clearInterval(interval);
@@ -284,7 +297,7 @@ export default function SubscriptionPage() {
 
     useEffect(() => {
         if (otpResendRemaining <= 0) return;
-        const timer = window.setTimeout(() => setOtpResendRemaining(value => Math.max(0, value - 1)), 1000);
+        const timer = window.setTimeout(() => setOtpResendRemainingState(Math.max(0, Math.ceil((otpResendRemainingDeadline.current - Date.now()) / 1000))), 1000);
         return () => window.clearTimeout(timer);
     }, [otpResendRemaining]);
 
@@ -308,8 +321,9 @@ export default function SubscriptionPage() {
     }
 
     async function sendPaymentOtp() {
-        if (!selectedPlan || otpSending || otpResendRemaining > 0) return;
+        if (otpSendInFlight.current || !selectedPlan || otpSending || otpSecondsRemaining > 0 || otpResendRemaining > 0) return;
 
+        otpSendInFlight.current = true;
         setOtpSending(true);
         setError("");
         setMessage("");
@@ -348,12 +362,13 @@ export default function SubscriptionPage() {
             setOtp("");
             setOtpEmailHint(body.email_hint || "your registered email");
             setOtpSecondsRemaining(Number(body.expires_in) || 180);
-            setOtpResendRemaining(Number(body.resend_in) || 60);
+            setOtpResendRemaining(Number(body.resend_in) || 180);
             setOtpBlocked(false);
             setMessage(body.message || "Verification code sent to your email.");
         } catch (err) {
             setError(err instanceof Error ? err.message : "Unable to send the verification code.");
         } finally {
+            otpSendInFlight.current = false;
             setOtpSending(false);
         }
     }
@@ -487,7 +502,7 @@ export default function SubscriptionPage() {
     }
 
     async function submitPayment() {
-        if (!selectedPlan) return;
+        if (!selectedPlan || submitting) return;
 
         const cleanOtp = otp.replace(/\D/g, "");
         if (!otpSent) {
@@ -516,6 +531,7 @@ export default function SubscriptionPage() {
         setMessage("");
 
         try {
+            if (!await confirmWorkspaceAction("Submit payment proof", `Are you sure you want to submit the payment proof for ${selectedPlan.name}? Your subscription changes only after approval.`)) return;
             const receiptBase64 = await encodeReceiptProof(receiptFile);
 
             const res = await fetch("/api/subscription-client", {
@@ -1001,7 +1017,7 @@ export default function SubscriptionPage() {
                                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EDE3FF] text-[#6D35D4]"><ShieldCheck className="h-5 w-5" /></div>
                                 <div><h3 className="text-sm font-bold text-[#2D1B4E]">Verify your account first</h3><p className="mt-1 text-xs leading-5 text-[#7A6E88]">We will send a 6-digit verification code to the email registered to your owner account.</p></div>
                             </div>
-                            <button type="button" disabled={otpSending || otpResendRemaining > 0} onClick={(event) => { event.preventDefault(); void sendPaymentOtp(); }} className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-[#2D1B4E] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#412563] disabled:cursor-not-allowed disabled:opacity-50"><ShieldCheck className="h-4 w-4" />{otpSending ? "Sending verification code..." : otpResendRemaining > 0 ? `Resend available in ${String(Math.floor(otpResendRemaining / 60)).padStart(2, "0")}:${String(otpResendRemaining % 60).padStart(2, "0")}` : "Send verification code"}</button>
+                            <button type="button" disabled={otpSending || otpSecondsRemaining > 0 || otpResendRemaining > 0} onClick={(event) => { event.preventDefault(); void sendPaymentOtp(); }} className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-[#2D1B4E] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#412563] disabled:cursor-not-allowed disabled:opacity-50"><ShieldCheck className="h-4 w-4" />{otpSending ? "Sending verification code..." : otpResendRemaining > 0 ? "Verification code requested" : "Send verification code"}</button>
                             {error && (
                                 <p role="alert" aria-live="assertive" className="mt-3 rounded-xl border border-[#EFBABA] bg-[#FFF3F3] px-3 py-2 text-xs font-medium leading-5 text-[#9B3030]">
                                     {error}
@@ -1064,16 +1080,15 @@ export default function SubscriptionPage() {
                         {otpVerified ? (
                             <div role="status" aria-live="polite" className="snb-otp-success-mark mt-5 flex items-center justify-center gap-2 font-semibold text-[#318653]"><Check className="h-6 w-6" /> Verified and secure</div>
                         ) : (
-                            <div role="status" aria-live="polite" className="mx-auto mt-5 inline-flex items-center gap-2 rounded-full bg-[#F1E9FF] px-4 py-2 text-sm font-semibold tabular-nums text-[#6F45B8]"><Clock3 className="h-4 w-4" />{otpResendRemaining > 0 ? `Resend available in ${String(Math.floor(otpResendRemaining / 60)).padStart(2, "0")}:${String(otpResendRemaining % 60).padStart(2, "0")}` : "Resend available"}</div>
+                            <div role="status" aria-live="polite" className="mx-auto mt-5 inline-flex items-center gap-2 rounded-full bg-[#F1E9FF] px-4 py-2 text-sm font-semibold tabular-nums text-[#6F45B8]"><Clock3 className="h-4 w-4" />{otpSecondsRemaining > 0 && !otpBlocked ? `Code expires in ${String(Math.floor(otpSecondsRemaining / 60)).padStart(2, "0")}:${String(otpSecondsRemaining % 60).padStart(2, "0")}` : "Code expired"}</div>
                         )}
 
-                        {!otpVerified && !otpBlocked && otpSecondsRemaining > 0 && <p className="mt-2 text-center text-xs tabular-nums text-[#7A6E88]">Code expires in {`${String(Math.floor(otpSecondsRemaining / 60)).padStart(2, "0")}:${String(otpSecondsRemaining % 60).padStart(2, "0")}`}</p>}
                         {otpVerifyLoading && !otpVerified && <p role="status" className="mt-3 text-sm font-medium text-[#6F45B8]">Checking your code...</p>}
                         {otpVerified && paymentSettingsLoading && <p role="status" className="mt-3 text-xs text-[#7A6E88]">Opening secure checkout...</p>}
                         {!otpVerified && (otpSecondsRemaining <= 0 || otpBlocked) && !error && <p className="mt-3 text-center text-xs text-red-600">This code is no longer usable. Request another when available.</p>}
                         {otpVerified && error && <button type="button" onClick={() => void continueToPayment()} disabled={paymentSettingsLoading} className="mt-3 text-sm font-semibold text-[#6F45B8] underline">Retry payment details</button>}
                         <div className="mt-6 flex items-center gap-3"><div className="h-px flex-1 bg-[#EBE4F0]" /><span className="text-xs text-[#7A6E88]">Didn&apos;t receive the code?</span><div className="h-px flex-1 bg-[#EBE4F0]" /></div>
-                        <button type="button" disabled={otpSending || otpVerifyLoading || otpVerified || otpResendRemaining > 0} onClick={() => void sendPaymentOtp()} aria-label="Resend verification code" className="mx-auto mt-3 inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-bold text-[#6F35C5] transition hover:bg-[#F5EFFF] disabled:cursor-not-allowed disabled:text-[#B9AFCA] disabled:hover:bg-transparent"><RefreshCw className={otpSending ? "h-4 w-4 animate-spin" : "h-4 w-4"} />Resend</button>
+                        <button type="button" disabled={otpSending || otpVerifyLoading || otpVerified || otpSecondsRemaining > 0 || otpResendRemaining > 0} onClick={() => void sendPaymentOtp()} aria-label="Resend verification code" className="mx-auto mt-3 inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-bold text-[#6F35C5] transition hover:bg-[#F5EFFF] disabled:cursor-not-allowed disabled:text-[#B9AFCA] disabled:hover:bg-transparent"><RefreshCw className={otpSending ? "h-4 w-4 animate-spin" : "h-4 w-4"} />Resend</button>
                         <div className="mt-5 flex items-center justify-center gap-2 rounded-xl bg-[#FAF8FC] px-4 py-3 text-xs text-[#7A6E88]"><ShieldCheck className="h-4 w-4 shrink-0 text-[#6F45B8]" /><span>For your security, never share this code with anyone.</span></div>
                         <style jsx>{`
                             .snb-otp-filled { box-shadow: 0 0 0 2px rgba(201,149,26,.12), 0 0 12px rgba(201,149,26,.14); animation: snbOtpPop .22s ease-out; }

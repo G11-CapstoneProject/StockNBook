@@ -1,3 +1,4 @@
+import { wholeQuantityError, moneyFieldError } from "@/hooks/useCurrentUser";
 import * as React from "react";
 import {
     AlertTriangle,
@@ -340,18 +341,21 @@ function PesoPriceInput({
                             value,
                             onChange,
                             compact = false,
+                            required = false,
                         }: {
     value: string | number;
     onChange: (value: string) => void;
     compact?: boolean;
+    required?: boolean;
 }) {
+    const error=moneyFieldError(value,required);
     return (
-        <div className="relative w-full">
+        <div><div className="relative w-full">
             <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-[#806A8C]">
                 ₱
             </span>
             <input
-                type="number"
+                type="text" inputMode="decimal" aria-invalid={!!error}
                 value={value}
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                     onChange(e.target.value)
@@ -359,13 +363,13 @@ function PesoPriceInput({
                 placeholder="0.00"
                 step="0.01"
                 min="0"
-                className={
+                className={(
                     compact
                         ? "h-10 w-full min-w-0 rounded-lg border border-[#E3D8EA] bg-white px-3 py-2 pl-8 text-sm text-[#1A1220] placeholder:text-[#9B8AAA] focus:border-[#2B174C] focus:outline-none focus:ring-1 focus:ring-[#2B174C]"
                         : "w-full rounded-xl border border-[#E3D8EA] bg-white p-3 pl-8 text-sm text-[#1A1220] placeholder:text-[#9B8AAA] focus:border-[#2B174C] focus:outline-none focus:ring-1 focus:ring-[#2B174C]"
-                }
+                ) + (error ? " border-red-500" : "")}
             />
-        </div>
+        </div>{error&&<p role="alert" className="mt-1 text-xs text-red-600">{error}</p>}</div>
     );
 }
 
@@ -3249,6 +3253,7 @@ function ProductForm({
                 <div className="space-y-1">
                     <label className={labelClass}>Branch</label>
                     <select
+                        aria-invalid={inv.productValidationAttempted&&!inv.productBranchId}
                         value={inv.productBranchId}
                         onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
                             inv.setProductBranchId(e.target.value)
@@ -3262,6 +3267,7 @@ function ProductForm({
                             </option>
                         ))}
                     </select>
+                    {inv.productValidationAttempted&&!inv.productBranchId&&<p className="text-sm text-red-600">Select a branch.</p>}
                 </div>
             )}
 
@@ -3274,17 +3280,20 @@ function ProductForm({
             <div className="space-y-1">
                 <label className={labelClass}>Product Name</label>
                 <input
+                    aria-invalid={inv.productValidationAttempted&&!inv.name.trim()}
                     value={inv.name}
                     onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                         inv.setName(e.target.value)
                     }
-                    className={fieldClass}
+                    className={`${fieldClass} ${inv.productValidationAttempted&&!inv.name.trim()?"border-red-500":""}`}
                 />
+                {inv.productValidationAttempted&&!inv.name.trim()&&<p className="text-sm text-red-600">Product name is required.</p>}
             </div>
 
             <div className="space-y-1">
                 <label className={labelClass}>Category</label>
                 <select
+                    aria-invalid={inv.productValidationAttempted&&!inv.category.trim()}
                     value={inv.category}
                     onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
                         inv.setCategory(e.target.value)
@@ -3298,6 +3307,7 @@ function ProductForm({
                         </option>
                     ))}
                 </select>
+                {inv.productValidationAttempted&&!inv.category.trim()&&<p className="text-sm text-red-600">Select a category.</p>}
             </div>
 
             <div className="flex items-center justify-between gap-4 rounded-xl border border-[#E6DDF0] bg-[#FFFCF7] p-4">
@@ -3316,6 +3326,7 @@ function ProductForm({
                 />
             </div>
 
+            {inv.productValidationAttempted&&inv.hasVariants&&!inv.variants.length&&<p className="text-sm text-red-600">Add at least one variant.</p>}
             {inv.hasVariants ? (
                 <VariantEditor
                     inv={inv as VariantEditorController}
@@ -3381,26 +3392,22 @@ function SimpleProductFields({ inv }: { inv: InventoryController }) {
             <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-1">
                     <label className={labelClass}>Stock</label>
-                    <input
-                        type="number"
-                        value={inv.stock}
-                        onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                            inv.setStock(e.target.value)
-                        }
-                        className={fieldClass}
-                    />
+                    <input type="text" inputMode="numeric" value={inv.stock}
+                           onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                               inv.setStock(e.target.value)
+                           }
+                           aria-invalid={!!wholeQuantityError(inv.stock,2147483647,false,inv.productValidationAttempted)} className={`${fieldClass} ${wholeQuantityError(inv.stock,2147483647,false,inv.productValidationAttempted)?"border-red-500":""}`}/>
+                    {wholeQuantityError(inv.stock,2147483647,false,inv.productValidationAttempted)&&<p role="alert" className="text-xs text-red-600">{wholeQuantityError(inv.stock,2147483647,false,inv.productValidationAttempted)}</p>}
                 </div>
 
                 <div className="space-y-1">
                     <label className={labelClass}>Alert Level</label>
-                    <input
-                        type="number"
-                        value={inv.alertLevel}
-                        onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                            inv.setAlertLevel(e.target.value)
-                        }
-                        className={fieldClass}
-                    />
+                    <input type="text" inputMode="numeric" value={inv.alertLevel}
+                           onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                               inv.setAlertLevel(e.target.value)
+                           }
+                           aria-invalid={!!wholeQuantityError(inv.alertLevel,2147483647,false,inv.productValidationAttempted)} className={`${fieldClass} ${wholeQuantityError(inv.alertLevel,2147483647,false,inv.productValidationAttempted)?"border-red-500":""}`}/>
+                    {wholeQuantityError(inv.alertLevel,2147483647,false,inv.productValidationAttempted)&&<p role="alert" className="text-xs text-red-600">{wholeQuantityError(inv.alertLevel,2147483647,false,inv.productValidationAttempted)}</p>}
                 </div>
             </div>
 
@@ -3408,7 +3415,7 @@ function SimpleProductFields({ inv }: { inv: InventoryController }) {
                 <div className="space-y-1">
                     <label className={labelClass}>Cost Price</label>
                     <PesoPriceInput
-                        value={inv.originalPrice}
+                        required={inv.productValidationAttempted} value={inv.originalPrice}
                         onChange={(value) => inv.setOriginalPrice(value)}
                     />
                 </div>
@@ -3416,7 +3423,7 @@ function SimpleProductFields({ inv }: { inv: InventoryController }) {
                 <div className="space-y-1">
                     <label className={labelClass}>Selling Price</label>
                     <PesoPriceInput
-                        value={inv.salesPrice}
+                        required={inv.productValidationAttempted} value={inv.salesPrice}
                         onChange={(value) => inv.setSalesPrice(value)}
                     />
                 </div>
@@ -3735,39 +3742,33 @@ function VariantEditor({
                             ))}
 
                             <td className="py-1.5 pr-1.5">
-                                <input
-                                    type="number"
-                                    className={compactVariantFieldClass}
-                                    value={variant.stock}
-                                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                                        inv.updateVariantField(
-                                            index,
-                                            "stock",
-                                            e.target.value
-                                        )
-                                    }
-                                />
+                                <input type="text" inputMode="numeric" value={variant.stock}
+                                       onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                                           inv.updateVariantField(
+                                               index,
+                                               "stock",
+                                               e.target.value
+                                           )
+                                       } aria-invalid={!!wholeQuantityError(variant.stock,2147483647,false,inv.productValidationAttempted)} className={`${compactVariantFieldClass} ${wholeQuantityError(variant.stock,2147483647,false,inv.productValidationAttempted)?"border-red-500":""}`}/>
+                                {wholeQuantityError(variant.stock,2147483647,false,inv.productValidationAttempted)&&<p role="alert" className="text-xs text-red-600">{wholeQuantityError(variant.stock,2147483647,false,inv.productValidationAttempted)}</p>}
                             </td>
 
                             <td className="py-1.5 pr-1.5">
-                                <input
-                                    type="number"
-                                    className={compactVariantFieldClass}
-                                    value={variant.alertLevel}
-                                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                                        inv.updateVariantField(
-                                            index,
-                                            "alertLevel",
-                                            e.target.value
-                                        )
-                                    }
-                                />
+                                <input type="text" inputMode="numeric" value={variant.alertLevel}
+                                       onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                                           inv.updateVariantField(
+                                               index,
+                                               "alertLevel",
+                                               e.target.value
+                                           )
+                                       } aria-invalid={!!wholeQuantityError(variant.alertLevel,2147483647,false,inv.productValidationAttempted)} className={`${compactVariantFieldClass} ${wholeQuantityError(variant.alertLevel,2147483647,false,inv.productValidationAttempted)?"border-red-500":""}`}/>
+                                {wholeQuantityError(variant.alertLevel,2147483647,false,inv.productValidationAttempted)&&<p role="alert" className="text-xs text-red-600">{wholeQuantityError(variant.alertLevel,2147483647,false,inv.productValidationAttempted)}</p>}
                             </td>
 
                             <td className="py-1.5 pr-1.5">
                                 <PesoPriceInput
                                     compact
-                                    value={variant.originalPrice}
+                                    required={inv.productValidationAttempted} value={variant.originalPrice}
                                     onChange={(value) =>
                                         inv.updateVariantField(
                                             index,
@@ -3781,7 +3782,7 @@ function VariantEditor({
                             <td className="py-1.5 pr-1.5">
                                 <PesoPriceInput
                                     compact
-                                    value={variant.salesPrice}
+                                    required={inv.productValidationAttempted} value={variant.salesPrice}
                                     onChange={(value) =>
                                         inv.updateVariantField(
                                             index,

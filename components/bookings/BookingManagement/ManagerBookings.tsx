@@ -1,5 +1,7 @@
 "use client";
 
+import { bookingReceiptDates, bookingPaymentHistory } from "./BookingFinancialPanel";
+
 import { confirmSensitiveDownload, markSensitiveDownloadStarted } from "@/hooks/useCurrentUser";
 
 import { getNextStatusConfig, getCustomerCustomRequest, getBookingSchedule } from './_shared';
@@ -105,7 +107,7 @@ type ManagerBookingExportContext = {
 // Canvas, as in Packages, preserves Unicode customer names and the peso symbol.
 type BookingFinancialStatement = {
     booking: {
-        id: number; reference: string; name: string; status: string; eventDate?: string;
+        id: number; reference: string; name: string; status: string; eventDate?: string; paymentDates?: {date:string|null;type:string;amount:number}[]; settledDate?:string|null; settlementStatus?:string;
         storeName?: string; branchName?: string; bookingType?: string; packageName?: string;
         agreedPrice: number | null; downPayment: number; dpDeadline?: string | null;
         bookingPayments: number; bookingRefunded?: number; balance: number;
@@ -615,7 +617,8 @@ function createBookingBillingPdf(v: BookingFinancialStatement, identity: Identit
     const sub="Sales Source: Booking" + (v.vat?" · VAT amount recorded":"");
     const doc=new BookingDocument({billing:true,title:"Booking Billing",identity,reference,subtitle:sub});
     const status=v.cancellation?"Closed":paymentStatus || (b.agreedPrice==null?"Awaiting agreement":num(b.balance)<=0.005?"Fully Paid":num(b.bookingPayments)>0?"Partially Paid":"Unpaid");
-    doc.cards("",[["Customer",b.name],["Event Date",b.eventDate],["Booking Status",b.status],["Payment Status",status]],true);
+    doc.cards("",[["Customer",b.name],["Booking Status",b.status],["Payment Status",status],...bookingReceiptDates(b).map(([label,value]):Field=>[label,value])],true);
+    doc.table("Payment history",[{name:"Payment type",width:200},{name:"Payment date",width:160},{name:"Amount",width:151,align:"right"}],bookingPaymentHistory(v.booking).map(p=>({cells:[p.type,p.date,p.amount]})));
     drawFinancial(doc,v,true);
     return doc.finish();
 }
@@ -623,6 +626,8 @@ function createBookingBillingPdf(v: BookingFinancialStatement, identity: Identit
 function createBookingTransactionPdf(info: TransactionInfo, v: BookingFinancialStatement, items: BookingExportItems, reports: BookingReturnReport[], identity: Identity): Blob {
     const doc=new BookingDocument({billing:false,title:"Booking Transaction",identity,reference:info.reference});
     doc.cards("Booking information",[["Customer",info.customer],["Booking status",info.status],["Payment status",info.paymentStatus],...info.booking]);
+    doc.cards("Transaction dates",bookingReceiptDates(v.booking).map(([label,value]):Field=>[label,value]));
+    doc.table("Payment history",[{name:"Payment type",width:200},{name:"Payment date",width:160},{name:"Amount",width:151,align:"right"}],bookingPaymentHistory(v.booking).map(p=>({cells:[p.type,p.date,p.amount]})));
     doc.cards("Customer information",info.contact);
     doc.cards("Schedule",info.schedule);
     doc.notes("Customer requests / notes",info.notes);

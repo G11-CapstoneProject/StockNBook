@@ -18,19 +18,46 @@ import {
 import { KpiCardSkeleton, TableSkeleton } from "@/components/loading/ModuleSkeletons";
 
 
-// Consistent Philippine mobile display; preserve existing landline contacts.
-function formatBranchContact(value: string): string {
-    const raw = String(value ?? "").trim();
-    const digits = raw.replace(/\D/g, "");
-    const local = digits.startsWith("63") ? `0${digits.slice(2)}` : digits.length === 10 && digits.startsWith("9") ? `0${digits}` : digits;
-    if (!/^09\d{0,9}$/.test(local)) return raw;
-    return [local.slice(0, 4), local.slice(4, 7), local.slice(7, 11)].filter(Boolean).join(" ");
+function normalizeBranchContact(value: string): string {
+    if (typeof value !== "string") return "";
+    const raw = value.trim();
+    // Check the whole input before removing separators. Never discard letters.
+    if (!/^\+?\d+(?:[ -]\d+)*$/.test(raw) &&
+        !/^(?:\+?63 ?\([2-8]\d?\)|\(0[2-8]\d?\))[ -]?\d+(?:[ -]\d+)*$/.test(raw)) return "";
+    const digits = raw.replace(/[ ()-]/g, "");
+    if (!raw.includes("(") && /^(?:0|\+?63)?9\d{9}$/.test(digits)) {
+        return "0" + digits.slice(-10);
+    }
+    // Local landlines, or landlines with a domestic or international area code.
+    if (/^[1-9]\d{6,7}$/.test(digits) && !raw.includes("(")) return raw;
+    if (/^(?:0|\+?63)[2-8]\d{8}$/.test(digits)) return raw;
+    return "";
 }
 
-function normalizeBranchContact(value: string): string {
-    const formatted = formatBranchContact(value);
-    const digits = formatted.replace(/\D/g, "");
-    return /^09\d{9}$/.test(digits) ? digits : String(value ?? "").trim();
+function formatBranchContact(value: string): string {
+    const partial = value.replace(/ /g, "");
+    if (/^09\d{0,8}$/.test(partial)) {
+        return [partial.slice(0, 4), partial.slice(4, 7), partial.slice(7)].filter(Boolean).join(" ");
+    }
+    const phone = normalizeBranchContact(value);
+    if (!/^09\d{9}$/.test(phone)) return value;
+    return [phone.slice(0, 4), phone.slice(4, 7), phone.slice(7)].join(" ");
+}
+
+function branchInputErrors(name: string, contact: string, address: string) {
+    function textError(value: string, field: string) {
+        if (!value.trim()) return "Enter the branch " + field + ".";
+        if (!/\p{L}/u.test(value)) return "Include at least one letter.";
+        if (/[\p{Cc}<>]/u.test(value)) return "Remove angle brackets and control characters.";
+        return "";
+    }
+
+    return {
+        name: textError(name, "name"),
+        contact: !contact.trim() ? "Enter the branch contact number."
+            : !normalizeBranchContact(contact) ? "Use a mobile number like 0912 345 6789 or a landline like (02) 8123 4567." : "",
+        address: textError(address, "address"),
+    };
 }
 
 type Permissions = {
@@ -230,7 +257,15 @@ export default function BranchesPage() {
         };
     }, [branches]);
 
+    const [showAddErrors, setShowAddErrors] = useState(false);
+    const [showEditErrors, setShowEditErrors] = useState(false);
+    const [conflict, setConflict] = useState<{ field: string; value: string; message: string } | null>(null);
+    const addErrors = branchInputErrors(addBranchName, addContactNumber, addAddress);
+    const editErrors = branchInputErrors(editBranchName, editContactNumber, editAddress);
+
     const resetAddForm = () => {
+        setShowAddErrors(false);
+        setConflict(null);
         setAddBranchName("");
         setAddContactNumber("");
         setAddAddress("");
@@ -253,14 +288,8 @@ export default function BranchesPage() {
 
     const handleCreateBranch = async () => {
         if (adding || saving || deleting) return;
-        if (
-            !addBranchName.trim() ||
-            !addContactNumber.trim() ||
-            !addAddress.trim()
-        ) {
-            notify("warning", "Missing branch details", "Please complete the branch name, contact number, and address.");
-            return;
-        }
+        setShowAddErrors(true);
+        if (Object.values(addErrors).some(Boolean)) return;
 
         const token = sessionStorage.getItem("stocknbook_session_present");
 
@@ -303,6 +332,12 @@ export default function BranchesPage() {
             const data = await response.json();
 
             if (!response.ok) {
+                if (data.code === "BRANCH_NAME_EXISTS" || data.code === "BRANCH_PHONE_EXISTS") {
+                    const isName = data.code === "BRANCH_NAME_EXISTS";
+                    setConflict({ field: isName ? "add-name" : "add-contact",
+                        value: isName ? addBranchName : addContactNumber, message: data.error });
+                    return;
+                }
                 notify("error", "Unable to create branch", data.error || data.message || "Please try again.");
                 return;
             }
@@ -319,6 +354,8 @@ export default function BranchesPage() {
     };
 
     const openEditModal = (branch: Branch) => {
+        setShowEditErrors(false);
+        setConflict(null);
         setEditingBranch(branch);
         setEditBranchName(branch.branch_name || "");
         setEditContactNumber(formatBranchContact(branch.contact_number || ""));
@@ -339,10 +376,8 @@ export default function BranchesPage() {
     const handleUpdateBranch = async () => {
         if (!editingBranch || adding || saving || deleting) return;
 
-        if (!editBranchName.trim()) {
-            notify("warning", "Branch name required", "Please enter the branch name.");
-            return;
-        }
+        setShowEditErrors(true);
+        if (Object.values(editErrors).some(Boolean)) return;
 
         const token = sessionStorage.getItem("stocknbook_session_present");
 
@@ -372,7 +407,7 @@ export default function BranchesPage() {
                     branch_id: editingBranch.id,
                     branch_name: editBranchName.trim(),
                     contact_number: normalizeBranchContact(editContactNumber),
-                    address: editAddress,
+                    address: editAddress.trim(),
                     status: editBranchStatus,
                     branch_status: editBranchStatus,
 
@@ -382,6 +417,12 @@ export default function BranchesPage() {
             const data = await res.json();
 
             if (!res.ok) {
+                if (data.code === "BRANCH_NAME_EXISTS" || data.code === "BRANCH_PHONE_EXISTS") {
+                    const isName = data.code === "BRANCH_NAME_EXISTS";
+                    setConflict({ field: isName ? "edit-name" : "edit-contact",
+                        value: isName ? editBranchName : editContactNumber, message: data.error });
+                    return;
+                }
                 notify("error", "Unable to update branch", data.error || "Please try again.");
                 return;
             }
@@ -650,6 +691,10 @@ export default function BranchesPage() {
                                 <div className="grid gap-4 sm:grid-cols-2">
                                     <TextInput
                                         label="Branch name"
+                                        id="add-name"
+                                        error={addErrors.name}
+                                        submitted={showAddErrors}
+                                        serverError={conflict?.field === "add-name" && conflict.value === addBranchName ? conflict.message : ""}
                                         value={addBranchName}
                                         onChange={setAddBranchName}
                                         placeholder="Main Branch"
@@ -657,6 +702,10 @@ export default function BranchesPage() {
 
                                     <TextInput
                                         label="Branch contact number"
+                                        id="add-contact"
+                                        error={addErrors.contact}
+                                        submitted={showAddErrors}
+                                        serverError={conflict?.field === "add-contact" && conflict.value === addContactNumber ? conflict.message : ""}
                                         value={addContactNumber}
                                         onChange={(value) => setAddContactNumber(formatBranchContact(value))}
                                         placeholder="0912 345 6789"
@@ -665,6 +714,9 @@ export default function BranchesPage() {
 
                                 <TextInput
                                     label="Address"
+                                    id="add-address"
+                                    error={addErrors.address}
+                                    submitted={showAddErrors}
                                     value={addAddress}
                                     onChange={setAddAddress}
                                     placeholder="Complete branch address"
@@ -812,11 +864,19 @@ export default function BranchesPage() {
                             <div className="grid gap-4 sm:grid-cols-2">
                                 <TextInput
                                     label="Branch name"
+                                    id="edit-name"
+                                    error={editErrors.name}
+                                    submitted={showEditErrors}
+                                    serverError={conflict?.field === "edit-name" && conflict.value === editBranchName ? conflict.message : ""}
                                     value={editBranchName}
                                     onChange={setEditBranchName}
                                 />
                                 <TextInput
                                     label="Branch contact number"
+                                    id="edit-contact"
+                                    error={editErrors.contact}
+                                    submitted={showEditErrors}
+                                    serverError={conflict?.field === "edit-contact" && conflict.value === editContactNumber ? conflict.message : ""}
                                     value={editContactNumber}
                                     onChange={(value) => setEditContactNumber(formatBranchContact(value))}
                                 />
@@ -824,6 +884,9 @@ export default function BranchesPage() {
 
                             <TextInput
                                 label="Address"
+                                id="edit-address"
+                                error={editErrors.address}
+                                submitted={showEditErrors}
                                 value={editAddress}
                                 onChange={setEditAddress}
                             />
@@ -1141,31 +1204,51 @@ function EmptyBranches({
 }
 
 function TextInput({
+                       id,
+                       error,
+                       submitted,
+                       serverError = "",
                        label,
                        value,
                        onChange,
                        placeholder = "",
                        type = "text",
                    }: {
+    id: string;
+    error: string;
+    submitted: boolean;
+    serverError?: string;
     label: string;
     value: string;
     onChange: (value: string) => void;
     placeholder?: string;
     type?: string;
 }) {
+    const [touched, setTouched] = useState(false);
+    const message = serverError || (submitted || touched ? error : "");
     return (
         <div>
-            <label className="mb-2 block text-sm font-medium text-[#1A1220]">
+            <label htmlFor={id} className="mb-2 block text-sm font-medium text-[#1A1220]">
                 {label}
             </label>
 
             <input
+                id={id}
+                aria-invalid={!!message}
+                aria-describedby={message ? id + "-error" : undefined}
+                onBlur={() => setTouched(true)}
+                style={message ? { borderColor: "#B91C1C" } : undefined}
                 type={type}
                 value={value}
                 placeholder={placeholder}
                 onChange={(event) => onChange(event.target.value)}
                 className="h-[42px] w-full rounded-xl border border-[#E6DDF0] bg-[#FFFDF8] px-3 text-sm text-[#1A1220] outline-none placeholder:text-[#9B8AAA] transition focus:border-[#2B174C] focus:ring-4 focus:ring-[#2B174C]/10"
             />
+            {message && (
+                <p id={id + "-error"} role="alert" className="mt-1 text-sm text-red-700">
+                    {message}
+                </p>
+            )}
         </div>
     );
 }

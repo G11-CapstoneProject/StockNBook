@@ -79,6 +79,35 @@ async function allocateUniqueStoreSlug(connection, name) {
 function normalizedBranchLabel(value) {
     return String(value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 }
+function normalizeBranchContact(value) {
+    if (typeof value !== "string") return "";
+    const raw = value.trim();
+    // Check the whole input before removing separators. Never discard letters.
+    if (!/^\+?\d+(?:[ -]\d+)*$/.test(raw) &&
+        !/^(?:\+?63 ?\([2-8]\d?\)|\(0[2-8]\d?\))[ -]?\d+(?:[ -]\d+)*$/.test(raw)) return "";
+    const digits = raw.replace(/[ ()-]/g, "");
+    if (!raw.includes("(") && /^(?:0|\+?63)?9\d{9}$/.test(digits)) {
+        return "0" + digits.slice(-10);
+    }
+    // Local landlines, or landlines with a domestic or international area code.
+    if (/^[1-9]\d{6,7}$/.test(digits) && !raw.includes("(")) return raw;
+    if (/^(?:0|\+?63)[2-8]\d{8}$/.test(digits)) return raw;
+    return "";
+}
+
+function branchInputError(name, contact, address) {
+    if (typeof name !== "string" || !name.trim()) return "Enter the branch name.";
+    if (!/\p{L}/u.test(name) || /[\p{Cc}<>]/u.test(name))
+        return "Use at least one letter in the branch name and avoid angle brackets or control characters.";
+    if (typeof contact !== "string" || !contact.trim()) return "Enter the branch contact number.";
+    if (!normalizeBranchContact(contact))
+        return "Enter a mobile number like 0912 345 6789 or a landline like (02) 8123 4567.";
+    if (typeof address !== "string" || !address.trim()) return "Enter the branch address.";
+    if (!/\p{L}/u.test(address) || /[\p{Cc}<>]/u.test(address))
+        return "Include a street or place name in the address and avoid angle brackets or control characters.";
+    return "";
+}
+
 function normalizedBranchPhone(value) {
     // Branch contacts use the existing stored format. The last ten digits
     // identify the same PH mobile number whether written as 09... or +639...
@@ -4096,9 +4125,9 @@ module.exports.handler = async (event) => {
                 if (result.affectedRows !== 1) throw securityError(401, "Please sign in again.", "ACCOUNT_SESSION_INVALID");
                 if (!admin && ["owner", "manager", "staff"].includes(role)) {
                     const [rows] = await connection.execute(`SELECT u.id, u.full_name, u.email, u.store_id, u.branch_id, s.store_name, b.branch_name
-                        FROM users u JOIN stores s ON s.id = u.store_id
-                        LEFT JOIN branches b ON b.id = u.branch_id AND b.store_id = u.store_id
-                        WHERE u.id = ? AND u.store_id = ? LIMIT 1`, [id, claims.store_id]);
+                                                             FROM users u JOIN stores s ON s.id = u.store_id
+                                                                          LEFT JOIN branches b ON b.id = u.branch_id AND b.store_id = u.store_id
+                                                             WHERE u.id = ? AND u.store_id = ? LIMIT 1`, [id, claims.store_id]);
                     if (!rows.length) throw securityError(401, "Please sign in again.", "ACCOUNT_SESSION_INVALID");
                     const u = rows[0];
                     await recordSuccessfulBusinessLogin(connection, {role, userId:u.id, name:u.full_name, email:u.email,
@@ -5089,6 +5118,14 @@ module.exports.handler = async (event) => {
                     headers,
                     body: JSON.stringify({ error: "No branches provided" }),
                 };
+            }
+
+            if (creatingBranch) {
+                for (const branch of branches) {
+                    const error = branchInputError(branch?.branch_name, branch?.contact_number, branch?.address);
+                    if (error) return { statusCode: 400, headers, body: JSON.stringify({ error }) };
+                    branch.contact_number = normalizeBranchContact(branch.contact_number);
+                }
             }
 
             if (creatingBranch && branches.some(branch =>
@@ -8666,9 +8703,6 @@ module.exports.handler = async (event) => {
 
             const {
                 branch_id,
-                branch_name,
-                contact_number,
-                address,
                 status,
                 branch_status,
                 inactive_reason,
@@ -8678,13 +8712,17 @@ module.exports.handler = async (event) => {
                 throw securityError(400, "Edit manager accounts in Branch Managers.", "MANAGER_MANAGEMENT_ONLY");
             }
 
-            if (!branch_id || !branch_name) {
+            const inputError = branchInputError(body.branch_name, body.contact_number, body.address);
+            if (!branch_id || inputError) {
                 return {
                     statusCode: 400,
                     headers,
-                    body: JSON.stringify({ error: "Missing branch id or branch name" }),
+                    body: JSON.stringify({ error: inputError || "Missing branch id" }),
                 };
             }
+            const branch_name = body.branch_name.trim();
+            const contact_number = normalizeBranchContact(body.contact_number);
+            const address = body.address.trim();
 
             const normalizedBranchStatus = String(
                 status || branch_status || "active"

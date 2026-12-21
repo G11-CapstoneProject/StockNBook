@@ -270,6 +270,13 @@ export function formatDate(value?: string | null) {
     });
 }
 
+export function formatEventRange(booking: Pick<Booking, "date" | "eventEndDate" | "event_end_date">) {
+    const start = booking.date;
+    const end = booking.eventEndDate || booking.event_end_date;
+    const display = (value: string) => formatDate(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00` : value);
+    return start && end && end > start ? `${display(start)} - ${display(end)}` : display(start);
+}
+
 // Format Booking List event times for display only. Keep the saved 24-hour value intact.
 export function formatBookingListTime(value?: string | null): string {
     const raw = String(value ?? "").trim();
@@ -1620,7 +1627,7 @@ export function BookingRow({
                                     { label: "Payment status", value: getSimplePaymentLabel(b) },
                                 ] },
                             { title: "Schedule", fields: [
-                                    { label: "Event date", value: formatDate(b.date) },
+                                    { label: "Event date", value: formatEventRange(b) },
                                     { label: schedule.label, value: schedule.handoverText || "—" },
                                     ...(schedule.returnText ? [{ label: "Return", value: schedule.returnText }] : []),
                                     ...(b.venue ? [{ label: b.handoverMethod === "delivery" ? "Delivery address" : "Venue", value: b.venue }] : []),
@@ -1731,7 +1738,7 @@ export function BookingRow({
 
                 <td className="px-4 py-3">
                     <p className="text-sm font-semibold text-[#1A1220]">
-                        {formatDate(b.date)}
+                        {formatEventRange(b)}
                     </p>
 
                     {getBookingSchedule(b).handoverTime && (
@@ -2289,7 +2296,7 @@ export function BookingWorkspace({
                                         {ownerView && <p className="mt-1 truncate text-[11px] text-[#75657E]">{getBranchGroupName(booking)}</p>}
                                     </td>
                                     <td className="min-w-[104px] px-2.5 py-3 align-top text-xs text-[#1A1220]">
-                                        <p className="whitespace-nowrap font-semibold">{formatDate(booking.date)}</p>
+                                        <p className="whitespace-normal font-semibold">{formatEventRange(booking)}</p>
                                         {getBookingSchedule(booking).handoverTime && <p className={`mt-1 text-[11px] leading-4 text-[#75657E] ${getBookingSchedule(booking).handoverDate === dateKey(booking.date) ? "whitespace-nowrap" : ""}`}>{getBookingSchedule(booking).handoverShort}</p>}
                                     </td>
                                     <td className="px-2.5 py-3 align-top">
@@ -2334,7 +2341,7 @@ export function BookingWorkspace({
                             </div>
                         </div>
                         {!managerView && <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#5F4E75]">
-                            <span>{formatDate(selectedBooking.date)}{getBookingSchedule(selectedBooking).handoverTime ? ` · ${getBookingSchedule(selectedBooking).handoverShort}` : ""}</span>
+                            <span>{formatEventRange(selectedBooking)}{getBookingSchedule(selectedBooking).handoverTime ? ` · ${getBookingSchedule(selectedBooking).handoverShort}` : ""}</span>
                             <span className="max-w-full truncate">{getBranchGroupName(selectedBooking)}</span>
                             <span className="max-w-full truncate" title={getBookingItemLabel(selectedBooking)}>{getBookingItemLabel(selectedBooking)}</span>
                         </div>}

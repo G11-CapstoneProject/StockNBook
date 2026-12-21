@@ -1542,6 +1542,19 @@ function duplicateItemSignature(items) {
     return [...totals].sort(([a], [b]) => a.localeCompare(b));
 }
 
+// Keep the quoted one-day price, splitting any discount across the saved item values.
+function packageEventPrice(price, lines, days) {
+    const base = rentalMoneyCents(price);
+    let rentals = 0, consumables = 0;
+    for (const line of lines) {
+        const amount = rentalMoneyCents(line.unit_price_snapshot) * Number(line.quantity);
+        if (line.item_type === ITEM.RENTAL) rentals += amount;
+        else consumables += amount;
+    }
+    const daily = rentals > 0 ? Math.round(base * rentals / (rentals + consumables)) : 0;
+    return (base + daily * (days - 1)) / 100;
+}
+
 // Match the public package catalog representation: default product variants
 // are exposed with a null variant ID, so use their product ID as well.
 function packageQuoteInclusionSignature(items) {
@@ -2104,7 +2117,7 @@ const PUBLIC_ACTIONS = {
 
         const startDate = rentalDate(eventDate, "Event start date");
         const endDate = rentalDate(body.eventEndDate || body.event_end_date || body.rentalEndDate || startDate, "Event end date");
-        rentalDays(startDate, endDate);
+        const eventDays = rentalDays(startDate, endDate);
         const eventType = limitText(body.eventType || body.event_type || (isRental ? "Equipment Rental" : "Based on selected package"), 100, "Event type");
         const theme = limitText(body.theme, 150, "Theme / motif");
         const customOrder = String(body.customOrder || body.custom_order || "").trim();
@@ -2138,7 +2151,7 @@ const PUBLIC_ACTIONS = {
             if (body.expectedPackagePrice !== undefined && rentalMoneyCents(body.expectedPackagePrice) !== rentalMoneyCents(pkg.package_price))
                 return response(409, { error: "This package price has changed. Refresh the quotation before booking." });
             const [lines] = await db.execute(
-                `SELECT pi.item_type, pi.variant_id, pi.equipment_id, pi.quantity,
+                `SELECT pi.item_type, pi.variant_id, pi.equipment_id, pi.quantity, pi.unit_price_snapshot,
                         v.product_id AS quote_product_id,
                         CASE WHEN v.is_default=1 THEN NULL ELSE pi.variant_id END AS quote_variant_id
                  FROM package_items pi LEFT JOIN product_variants v ON v.id=pi.variant_id AND v.store_id=pi.store_id
@@ -2158,6 +2171,11 @@ const PUBLIC_ACTIONS = {
                     return response(409, { error: "The package inclusions changed. Refresh the quotation before booking." });
             }
         }
+
+        const packagePrice = isPackage ? packageEventPrice(pkg.package_price, packageLines, eventDays) : 0;
+        if (isPackage && body.expectedPackageTotal !== undefined &&
+            rentalMoneyCents(body.expectedPackageTotal) !== rentalMoneyCents(packagePrice))
+            return response(409, { error: "The package total changed. Refresh the quotation before booking." });
 
         // Combine package-included rentals with optional customer-paid extras.
         const rentalPlan = new Map(rentalSelections.map((l) => [l.equipmentId, { extra: l.quantity, included: 0, expectedDailyRate: l.expectedDailyRate }]));
@@ -2218,7 +2236,6 @@ const PUBLIC_ACTIONS = {
                     return bookingDenied();
                 }
                 const customerId = await findOrCreateCustomer(db, { storeId, name, phone, email, facebookName });
-                const packagePrice = isPackage ? Number(pkg.package_price) : 0;
                 const requiredDownPayment = isPackage ? Number(pkg.down_payment_amount || 0) : 0;
                 const [result] = await db.execute(
                     `INSERT INTO bookings

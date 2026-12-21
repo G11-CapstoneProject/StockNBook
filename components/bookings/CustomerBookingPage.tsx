@@ -73,6 +73,20 @@ function packageContentsLabel(pkg: PackageItem | null | undefined): string {
     return consumables ? "Consumables only" : "";
 }
 
+// Allocate the one-day package price proportionally, including any package discount.
+function packageCharges(pkg: PackageItem | null, days: number) {
+    const base = Math.round(Number(pkg?.package_price || 0) * 100);
+    let rentals = 0, consumables = 0;
+    for (const item of pkg?.inclusions || []) {
+        const amount = Math.round(Number(item.unitSalesPrice) * 100) * Number(item.quantity);
+        if (item.itemType === "rental") rentals += amount;
+        else consumables += amount;
+    }
+    const daily = rentals > 0 ? Math.round(base * rentals / (rentals + consumables)) : 0;
+    const once = base - daily;
+    return { once: once / 100, daily: daily / 100, total: (once + daily * days) / 100 };
+}
+
 type ProductVariant = {
     id: number;
     productId?: number;
@@ -244,6 +258,12 @@ function formatRentalCalendarDate(isoDate: string): string {
     }).format(new Date(Date.UTC(year, month - 1, day)));
 }
 
+
+function formatEventRange(start: string, end?: string | null): string {
+    if (!start) return "Choose a date";
+    const first = formatRentalCalendarDate(start);
+    return end && end > start ? `${first} - ${formatRentalCalendarDate(end)}` : first;
+}
 
 function parseVariantValues(
     value: ProductVariant["variantValues"] | ProductVariant["variant_values"]
@@ -1095,7 +1115,7 @@ function StatusDrawer({ onClose, storeId, branchId, initialReference }: { onClos
                             <DetailItem label="Name" value={displayBooking.name} />
                             <DetailItem
                                 label={displayBooking.eventEndDate && new Date(displayBooking.eventEndDate) > new Date(displayBooking.date) ? "Event Dates" : "Event Date"}
-                                value={`${new Date(displayBooking.date).toLocaleDateString("en-PH", { month: "long", day: "numeric", year: "numeric" })}${displayBooking.eventEndDate && new Date(displayBooking.eventEndDate) > new Date(displayBooking.date) ? ` – ${new Date(displayBooking.eventEndDate).toLocaleDateString("en-PH", { month: "long", day: "numeric", year: "numeric" })}` : ""}`}
+                                value={formatEventRange(displayBooking.date, displayBooking.eventEndDate)}
                                 icon={<CalendarDays size={13} className="text-purple-400" />}
                             />
                             {(displayBooking.handoverDate || displayBooking.eventTime) && <DetailItem
@@ -1558,7 +1578,8 @@ export default function CustomerBookingPage() {
         : "";
     const estimatedDelivery = serviceDelivery && !(bookingType === "package" && feePolicy.deliveryIncludedPackage) ? feePolicy.deliveryFee : 0;
     const estimatedSetup = serviceSetup && !(bookingType === "package" && feePolicy.setupIncludedPackage) ? feePolicy.setupFee : 0;
-    const estimatedBase = bookingType === "package" ? Number(selectedPackageData?.package_price || 0) : 0;
+    const packageAmounts = packageCharges(bookingType === "package" ? selectedPackageData : null, requestedEventDays);
+    const estimatedBase = packageAmounts.total;
     // Build Your Own with only rental equipment (what used to be a "Rental booking"):
     // event type and theme are optional, like before.
     const equipmentOnly = bookingType === "custom" && selectedCustomItems.length === 0 && selectedRentalItems.length > 0;
@@ -1762,7 +1783,6 @@ export default function CustomerBookingPage() {
                 errors.returnTime = `Return time must be later than the ${handoverLower} time.`;
         }
         if (handoverMethod === "delivery" && !venue.trim()) errors.venue = "Enter the delivery address.";
-        if (!equipmentOnly && !theme.trim()) errors.theme = "Theme / motif is required.";
 
         return errors;
     }
@@ -2387,6 +2407,7 @@ export default function CustomerBookingPage() {
                     eventEndDate: eventEndDate || undefined,
                     requestedServices:{delivery:serviceDelivery,setup:serviceSetup},
                     expectedFeePolicy:feePolicy,
+                    expectedPackageTotal: bookingType === "package" ? estimatedBase : undefined,
                     expectedPackagePrice:bookingType==='package'?Number(selectedPackageData?.package_price||0):undefined,
                     expectedPackageDownPayment: bookingType === "package" ? Number(selectedPackageData?.down_payment_amount || 0) : undefined,
                     expectedPackageInclusions: bookingType === "package" ? (selectedPackageData?.inclusions || []).map(item => ({
@@ -2456,7 +2477,7 @@ export default function CustomerBookingPage() {
                         ? `Package${packageContentsLabel(selectedPackageData) ? ` · ${packageContentsLabel(selectedPackageData)}` : ""}`
                         : `Custom · ${selectedCustomItems.length && selectedRentalItems.length ? "Consumables + Rentals" : selectedRentalItems.length ? "Rentals only" : selectedCustomItems.length ? "Consumables only" : "Custom request"}`} />
                     <SummaryItem label="Branch" value={selectedBranchName || "Choose a branch"} />
-                    <SummaryItem label="Event date" value={date ? (eventDurationType === "multiple" ? `${date} to ${eventEndDate}` : date) : "Choose a date"} />
+                    <SummaryItem label="Event date" value={formatEventRange(date, eventEndDate)} />
                     <SummaryItem label={handoverWord} value={formatSchedule(rentalFrom, handoverTime) || "Not set"} />
                     {needsReturn && <SummaryItem label="Return" value={formatSchedule(rentalTo, returnTime) || "Not set"} />}
                     {handoverMethod === "delivery" && <SummaryItem label="Delivery address" value={venue || "Not entered"} />}
@@ -2470,7 +2491,7 @@ export default function CustomerBookingPage() {
                     <div className="mt-4 space-y-2 border-t border-[#E3D8ED] pt-4">
                         <p className="text-xs font-bold text-[#2B174C]">Included / selected items</p>
                         {bookingType === "package" && (selectedPackageData?.inclusions || []).map((item, index) =>
-                            <p key={`inc-${index}`} className="text-xs text-[#5F4E75]">{item.productName}{item.variantName ? ` — ${item.variantName}` : ""} × {item.quantity} ({item.itemType === "rental" ? "rental included in package price" : "included"})</p>)}
+                            <p key={`inc-${index}`} className="text-xs text-[#5F4E75]">{item.productName}{item.variantName ? ` — ${item.variantName}` : ""} × {item.quantity} ({item.itemType === "rental" ? "rental charged per event day" : "included"})</p>)}
                         {bookingType === "custom" && selectedCustomItems.map(item =>
                             <p key={item.key} className="text-xs text-[#5F4E75]">{item.displayName} × {item.quantity} · {peso(item.salesPrice * item.quantity)}</p>)}
                         {selectedRentalItems.map(item =>
@@ -2478,7 +2499,13 @@ export default function CustomerBookingPage() {
                     </div>}
                 <div className="mt-4 space-y-2 border-t border-[#E3D8ED] pt-4 text-sm">
                     <p className="font-bold text-[#2B174C]">Payment breakdown</p>
-                    {bookingType === "package" && <SummaryItem label="Package price (inclusions covered)" value={peso(estimatedBase)} />}
+                    {bookingType === "package" && <>
+                        {selectedPackageData?.inclusions?.some(item => item.itemType !== "rental") &&
+                            <SummaryItem label="Package consumables (charged once)" value={peso(packageAmounts.once)} />}
+                        {packageHasIncludedRentals &&
+                            <SummaryItem label={`Package rentals (${peso(packageAmounts.daily)} × ${requestedEventDays} ${requestedEventDays === 1 ? "day" : "days"})`}
+                                         value={peso(packageAmounts.daily * requestedEventDays)} />}
+                    </>}
                     {bookingType === "custom" && selectedCustomItems.length > 0 && <SummaryItem label="Estimated consumables" value={peso(selectedCustomTotal)} />}
                     {selectedRentalItems.length > 0 && <SummaryItem label="Estimated rentals" value={peso(selectedRentalTotal)} />}
                     {serviceDelivery && <SummaryItem label="Delivery fee" value={peso(estimatedDelivery)} />}
@@ -2492,7 +2519,7 @@ export default function CustomerBookingPage() {
                         <SummaryItem label="Estimated balance after down payment" value={peso(Math.max(0, estimatedBookingTotal - configuredDownPayment))} />
                     </>}
                     {bookingType === "custom" && <p className="text-xs leading-5 text-[#75657E]">The store will confirm the final quotation and any required down payment{customOrder.trim() ? ", including pricing for your additional request" : ""}.</p>}
-                    {needsReturn && <p className="text-xs leading-5 text-[#75657E]">{bookingType === "package" ? "Package-included rentals are not charged separately. " : ""}The store will confirm whether a refundable security deposit is required.</p>}
+                    {needsReturn && <p className="text-xs leading-5 text-[#75657E]">{bookingType === "package" ? "Only rental equipment is charged per event day. " : ""}The store will confirm whether a refundable security deposit is required.</p>}
                     <div className="mt-2 rounded-lg bg-white px-3 py-2 text-sm font-semibold text-[#2B174C]">
                         <SummaryItem label="Amount due now" value={peso(0)} />
                         <p className="mt-1 text-xs font-normal leading-5 text-[#75657E]">This is a booking request, not a payment. Payment is requested only after approval.</p>
@@ -2920,7 +2947,7 @@ export default function CustomerBookingPage() {
                                                 </div>
                                                 <div className="mt-auto pt-4">
                                                     <div className="mb-4 rounded-xl bg-[#F8F4FC] px-3.5 py-3">
-                                                        <p className="text-[11px] font-semibold text-[#806A8C]">Package price</p>
+                                                        <p className="text-[11px] font-semibold text-[#806A8C]">Base package price</p>
                                                         <p className="mt-0.5 text-[23px] font-bold tracking-tight text-[#2B174C]">{peso(pkg.package_price)}</p>
                                                     </div>
                                                     <div className="grid grid-cols-2 gap-2">
@@ -3114,7 +3141,7 @@ export default function CustomerBookingPage() {
                                             <div className="mt-4 rounded-xl border border-[#D8CBE7] bg-[#F7F1FF] px-4 py-3" role="status">
                                                 <p className="text-xs font-semibold text-[#4E2C66]">Package selected from the catalog</p>
                                                 <p className="mt-1 text-sm font-semibold text-[#2B174C]">{selectedPackageData.name}</p>
-                                                <p className="mt-1 text-xs text-[#806A8C]">{peso(selectedPackageData.package_price)} · Continue to enter your event details. Your package will still be selected in Step 3.</p>
+                                                <p className="mt-1 text-xs text-[#806A8C]">{peso(selectedPackageData.package_price)} base price · Continue to enter your event details. Your package will still be selected in Step 3.</p>
                                                 {selectedPackageData.cover_image_url && (
                                                     <div className="relative mt-3 aspect-video min-h-[160px] w-full max-w-md overflow-hidden rounded-xl bg-[#2D1B4E]">
                                                         <PackageCoverPhoto src={selectedPackageData.cover_image_url} name={selectedPackageData.name} fill />
@@ -3292,7 +3319,7 @@ export default function CustomerBookingPage() {
                                             {selectedPackageData && <div className="border-t border-[#E6DDF0] pt-4">
                                                 <h4 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-[#24153B]">Included in your package
                                                     {packageContentsLabel(selectedPackageData) && <span className="rounded-full bg-[#F1EBFF] px-2.5 py-0.5 text-[11px] font-semibold text-[#5330B6]">{packageContentsLabel(selectedPackageData)}</span>}</h4>
-                                                <p className="mt-1 text-xs text-[#75657E]">These are covered by the fixed package price. You don't need to add them again.</p>
+                                                <p className="mt-1 text-xs text-[#75657E]">Consumables are charged once by quantity. Rental equipment is charged for each event day.</p>
                                                 <div className="mt-3 space-y-2">
                                                     {(selectedPackageData.inclusions || []).length === 0
                                                         ? <p className="text-sm text-[#75657E]">No inclusions listed for this package.</p>
@@ -3388,7 +3415,7 @@ export default function CustomerBookingPage() {
                                     </div>}
                                     {<div className="mt-6">
                                         <label className="mb-3 block text-sm font-semibold text-[#1A1220]">
-                                            Theme / motif request{equipmentOnly ? " (optional)" : ""}
+                                            Theme / motif request (optional)
                                         </label>
                                         <textarea
                                             maxLength={150}
@@ -3418,7 +3445,7 @@ export default function CustomerBookingPage() {
                                     </div>
                                     {showOptionalNotes && <div className="mt-3">
                                         <label className="mb-3 block text-sm font-semibold text-[#1A1220]">
-                                            Additional notes
+                                            Additional notes (optional)
                                         </label>
                                         <textarea
                                             value={notes}
@@ -3615,7 +3642,7 @@ export default function CustomerBookingPage() {
 
                                         <div className="mt-3 grid gap-3 sm:grid-cols-2">
                                             <CustomerPackageDetailBox
-                                                label="Package Price"
+                                                label="Base Package Price"
                                                 value={peso(detailsPackage.package_price)}
                                                 strong
                                             />
@@ -3726,7 +3753,7 @@ export default function CustomerBookingPage() {
                                                                         <p className="break-words text-[13px] font-semibold text-[#1A1220]">{item.productName}</p>
                                                                         {item.variantName && <p className="mt-0.5 text-xs text-[#806F89]">{item.variantName}</p>}
                                                                         <p className="mt-1 text-xs text-[#7A6A84]">
-                                                                            {peso(item.unitSalesPrice)} {group.kind === "rental" ? "per unit/day (included in package price)" : "each"}
+                                                                            {peso(item.unitSalesPrice)} {group.kind === "rental" ? "per unit/day before package discount" : "each"}
                                                                         </p>
                                                                     </div>
                                                                     <div className="shrink-0 text-right">

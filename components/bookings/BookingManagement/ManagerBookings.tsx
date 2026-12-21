@@ -26,6 +26,7 @@ import {
     PriceModal,
     dateKey,
     formatDate,
+    formatEventRange,
     getAmountPaid,
     getBalance,
     getBranchGroupName,
@@ -730,7 +731,7 @@ async function downloadManagerBookingsPdf(bookings: Booking[], context: ManagerB
         return [
             b.bookingReference || b.booking_reference || `#${b.id}`,
             b.name,
-            [formatDate(b.date), schedule.handoverShort].filter(Boolean).join(" | "),
+            [formatEventRange(b), schedule.handoverShort].filter(Boolean).join(" | "),
             getManagerBookingCompositionLabel(b),
             getManagerPaymentLabel(b),
             getManagerBookingStatusLabel(b.status),

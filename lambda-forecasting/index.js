@@ -83,6 +83,8 @@ function getDatabasePool() {
             port: Number(process.env.DB_PORT || 3306),
             // TLS behavior is selected by DB_SSL.
             ssl: stocknbookDatabaseTlsOptions(),
+            timezone: "+08:00",
+            dateStrings: ["DATE"],
             waitForConnections: true,
             connectionLimit: 4,
             queueLimit: 0,
@@ -90,6 +92,12 @@ function getDatabasePool() {
             keepAliveInitialDelay: 0,
             connectTimeout: 10000,
             decimalNumbers: true,
+        });
+        // Keep NOW() and DATETIME defaults on the same Manila clock as the driver.
+        databasePool.on("connection", (connection) => {
+            connection.query("SET SESSION time_zone = '+08:00'", (error) => {
+                if (error) connection.destroy();
+            });
         });
     }
 

@@ -2797,9 +2797,17 @@ const dbConfig = {
 // TCP/TLS/database handshake cost for every dashboard API call.
 const dbPool = mysql.createPool({
     ...dbConfig,
+    timezone: "+08:00",
+    dateStrings: ["DATE"],
     waitForConnections: true,
     connectionLimit: 5,
     queueLimit: 0,
+});
+// Keep NOW() and DATETIME defaults on the same Manila clock as the driver.
+dbPool.on("connection", (connection) => {
+    connection.query("SET SESSION time_zone = '+08:00'", (error) => {
+        if (error) connection.destroy();
+    });
 });
 
 
@@ -3134,8 +3142,8 @@ function getSubscriptionPlanDirection(currentPlan, targetPlan) {
     return targetPrice > currentPrice ? "upgrade" : "downgrade";
 }
 
-function dateOnlyUtc(value = new Date()) {
-    return new Date(value).toISOString().slice(0, 10);
+function dateOnlyManila(value = new Date()) {
+    return new Date(value).toLocaleDateString("sv-SE", { timeZone: "Asia/Manila" });
 }
 
 function addUtcDays(dateOnly, days) {
@@ -3202,7 +3210,7 @@ function serializeSubscriptionPlanChange(row) {
         status: String(row.status || "SCHEDULED").toUpperCase(),
         requested_at: row.requested_at || null,
         effective_at: row.effective_at
-            ? dateOnlyUtc(row.effective_at)
+            ? dateOnlyManila(row.effective_at)
             : null,
     };
 }
@@ -3369,10 +3377,10 @@ async function processDueSubscriptionPlanChange(connection, storeId) {
     if (status !== "SCHEDULED") return change;
 
     const effectiveAt = change.effective_at
-        ? dateOnlyUtc(change.effective_at)
+        ? dateOnlyManila(change.effective_at)
         : null;
 
-    if (!effectiveAt || effectiveAt > dateOnlyUtc()) {
+    if (!effectiveAt || effectiveAt > dateOnlyManila()) {
         return change;
     }
 
@@ -3427,7 +3435,7 @@ async function processDueSubscriptionPlanChange(connection, storeId) {
         const stillScheduled =
             Number(subscription.scheduled_plan_id) === Number(targetPlan.id) &&
             subscription.scheduled_change_at &&
-            dateOnlyUtc(subscription.scheduled_change_at) <= dateOnlyUtc();
+            dateOnlyManila(subscription.scheduled_change_at) <= dateOnlyManila();
 
         if (!stillScheduled) {
             await connection.commit();
@@ -3575,14 +3583,14 @@ async function getStoreSubscriptionSnapshot(connection, storeId) {
     );
 
     const expiresAt = subscription.expires_at
-        ? dateOnlyUtc(subscription.expires_at)
+        ? dateOnlyManila(subscription.expires_at)
         : null;
 
     let displayStatus = String(subscription.status || "active").toUpperCase();
     if (
         displayStatus !== "CANCELLED" &&
         expiresAt &&
-        expiresAt < dateOnlyUtc()
+        expiresAt < dateOnlyManila()
     ) {
         displayStatus = "EXPIRED";
     }
@@ -3655,7 +3663,7 @@ async function getOwnerSubscription(connection, storeId) {
 
     const effectivePlan = await getActivePlan(connection, storeId);
     const expiryDay = snapshot.expires_at;
-    const dateToday = dateOnlyUtc();
+    const dateToday = dateOnlyManila();
     const daysUntilExpiration = expiryDay
         ? Math.round((Date.parse(`${expiryDay}T00:00:00Z`) - Date.parse(`${dateToday}T00:00:00Z`)) / 86400000)
         : null;
@@ -3769,7 +3777,7 @@ async function requestOwnerSubscriptionDowngrade(connection, decoded, body) {
     const currentExpiry = snapshot.expires_at;
     const effectiveAt = currentExpiry
         ? addUtcDays(currentExpiry, 1)
-        : dateOnlyUtc();
+        : dateOnlyManila();
 
     const [result] = await connection.execute(
         `UPDATE subscriptions
@@ -3818,9 +3826,9 @@ async function cancelOwnerSubscriptionDowngrade(connection, decoded) {
     }
 
     const changeStatus = String(change.status || "").toUpperCase();
-    const effectiveAt = change.effective_at ? dateOnlyUtc(change.effective_at) : null;
+    const effectiveAt = change.effective_at ? dateOnlyManila(change.effective_at) : null;
 
-    if (changeStatus !== "SCHEDULED" || (effectiveAt && effectiveAt <= dateOnlyUtc())) {
+    if (changeStatus !== "SCHEDULED" || (effectiveAt && effectiveAt <= dateOnlyManila())) {
         const error = new Error(
             "This downgrade has already reached its effective date and can no longer be cancelled from the owner screen."
         );

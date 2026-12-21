@@ -746,9 +746,17 @@ const dbConfig = {
 // TCP/TLS/database handshake cost for every dashboard API call.
 const dbPool = mysql.createPool({
     ...dbConfig,
+    timezone: "+08:00",
+    dateStrings: ["DATE"],
     waitForConnections: true,
     connectionLimit: 5,
     queueLimit: 0,
+});
+// Keep NOW() and DATETIME defaults on the same Manila clock as the driver.
+dbPool.on("connection", (connection) => {
+    connection.query("SET SESSION time_zone = '+08:00'", (error) => {
+        if (error) connection.destroy();
+    });
 });
 
 function jsonResponse(statusCode, headers, body) {

@@ -508,6 +508,7 @@ export async function downloadPackagesPdf(
         ? options.branchNameForPackage?.(packages[0]) || options.scopeLabel
         : options.scopeLabel;
     const dateLabel = new Date().toLocaleString("en-PH", {
+        timeZone: "Asia/Manila",
         month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true,
     });
     // Match components/dashboard/_shared.tsx:createTablePdf page geometry and palette.

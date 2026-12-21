@@ -79,10 +79,18 @@ const dbConfig = {
 
 const dbPool = mysql.createPool({
     ...dbConfig,
+    timezone: "+08:00",
+    dateStrings: ["DATE"],
     waitForConnections: true,
     connectionLimit: 5,
     queueLimit: 0,
     decimalNumbers: true, // DECIMAL columns come back as numbers, not strings
+});
+// Keep NOW() and DATETIME defaults on the same Manila clock as the driver.
+dbPool.on("connection", (connection) => {
+    connection.query("SET SESSION time_zone = '+08:00'", (error) => {
+        if (error) connection.destroy();
+    });
 });
 
 // ─── V2 vocabulary. Agree on these with the teammates who own Inventory/Rentals. ───
@@ -1296,7 +1304,7 @@ async function automaticallyCompleteSettledBooking(db, bookingId, storeId) {
     }
     const [result] = await db.execute(
         `UPDATE bookings SET status='Completed', settlement_status='settled',
-                             completed_at=UTC_TIMESTAMP() + INTERVAL 8 HOUR
+                             completed_at=NOW()
          WHERE id=? AND store_id=? AND status='Pending Settlement'`, [Number(bookingId), Number(storeId)]);
     return result.affectedRows === 1;
 }
@@ -3651,12 +3659,11 @@ async function staffDashboardSummary(db, actor, auth) {
         if (access.pos) {
             try {
                 // order_date is a date-only checkout value; created_at is the actual checkout timestamp.
-                // Convert the DB session's wall-clock timestamps to Manila using its present UTC offset.
-                const [rows] = await db.execute(`SELECT HOUR(TIMESTAMPADD(SECOND,TIMESTAMPDIFF(SECOND,NOW(),UTC_TIMESTAMP())+28800,o.created_at)) AS hour,
+                const [rows] = await db.execute(`SELECT HOUR(o.created_at) AS hour,
                                                      COUNT(*) AS transactions,COALESCE(SUM((SELECT COALESCE(SUM(oi.quantity),0) FROM order_items oi WHERE oi.order_id=o.order_id AND oi.store_id=o.store_id)),0) AS items
                                                  FROM orders o WHERE o.store_id=? AND o.branch_id=? AND LOWER(o.status)='completed'
                                                                  AND UPPER(COALESCE(o.payment_mode,'')) IN ('CASH','GCASH','BANK_TRANSFER')
-                                                                 AND DATE(TIMESTAMPADD(SECOND,TIMESTAMPDIFF(SECOND,NOW(),UTC_TIMESTAMP())+28800,o.created_at))=? GROUP BY hour`,[storeId,branchId,today]);
+                                                                 AND DATE(o.created_at)=? GROUP BY hour`,[storeId,branchId,today]);
                 result.walkIn=Array.from({length:24},(_,hour)=>({hour,transactions:0,items:0}));
                 for(const row of rows) result.walkIn[Number(row.hour)]={hour:Number(row.hour),transactions:Number(row.transactions),items:Number(row.items)};
             } catch(e) { console.error('Staff dashboard walk-in:',e.code); result.errors.push('Walk-in activity unavailable.'); }

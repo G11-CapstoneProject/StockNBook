@@ -1,7 +1,5 @@
 "use client";
 
-import { SkeletonBlock } from "@/components/loading/ModuleSkeletons";
-
 import { useEffect, useState } from "react";
 import LandingPage from "@/components/landing/LandingPage";
 import SetupScreen from "@/components/landing/SetupScreen";
@@ -65,19 +63,14 @@ export default function Home() {
     return () => { window.clearTimeout(timeout); controller.abort(); };
   }, []);
 
-  if (sessionState === "checking") {
-    return (
-        <main role="status" aria-busy="true" className="min-h-screen bg-[#FDFAF4] p-6 sm:p-10">
-          <span className="sr-only">Loading StockNBook</span>
-          <div className="mx-auto flex max-w-6xl items-center justify-between gap-4"><SkeletonBlock className="h-10 w-40"/><SkeletonBlock className="h-10 w-28"/></div>
-          <div className="mx-auto mt-20 grid max-w-6xl items-center gap-8 md:grid-cols-2"><div className="space-y-5"><SkeletonBlock className="h-12 w-full"/><SkeletonBlock className="h-12 w-3/4"/><SkeletonBlock className="h-4 w-full"/><SkeletonBlock className="h-4 w-2/3"/><SkeletonBlock className="h-11 w-40"/></div><SkeletonBlock className="h-64 w-full rounded-2xl md:h-96"/></div>
-        </main>
-    );
-  }
-
   if (showSetup) {
     return <SetupScreen />;
   }
 
-  return <LandingPage onSignupSuccess={() => setShowSetup(true)} />;
+  return (
+      <LandingPage
+          checkingSession={sessionState === "checking"}
+          onSignupSuccess={() => setShowSetup(true)}
+      />
+  );
 }

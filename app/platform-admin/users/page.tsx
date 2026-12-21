@@ -60,6 +60,7 @@ function formatDate(value: string | null) {
     if (Number.isNaN(date.getTime())) return "N/A";
 
     return date.toLocaleDateString("en-PH", {
+        timeZone: "Asia/Manila",
         month: "short",
         day: "numeric",
         year: "numeric",

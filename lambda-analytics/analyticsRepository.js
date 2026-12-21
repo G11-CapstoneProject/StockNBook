@@ -236,7 +236,7 @@ async function getAnalyticsProducts(
                 ELSE p.product_name
         END AS productName,
             COALESCE(NULLIF(TRIM(c.category_name), ''), 'Uncategorized') AS category,
-            HOUR(o.order_date) AS purchaseHour,
+            HOUR(o.created_at) AS purchaseHour,
             SUM(COALESCE(oi.quantity, 0)) AS units,
             SUM(COALESCE(oi.line_total, 0)) AS revenue
          FROM orders o
@@ -260,7 +260,7 @@ async function getAnalyticsProducts(
         oi.variant_id,
         productName,
         category,
-        HOUR(o.order_date)
+        HOUR(o.created_at)
         ORDER BY day`,
         scope.params
     );
@@ -457,10 +457,10 @@ async function getMonthComparisonProducts(connection, { storeId, branchId = null
                 SUM(CASE WHEN ${inDay("o.order_date")} THEN oi.line_total ELSE 0 END) AS revenue,
                 SUM(CASE WHEN ${inDay("o.order_date")} THEN oi.line_total ELSE 0 END) AS lastYearRevenue
          FROM orders o
-             INNER JOIN order_items oi ON oi.order_id = o.order_id AND oi.store_id = o.store_id
-             INNER JOIN product_variants pv ON pv.id = oi.variant_id AND pv.store_id = oi.store_id
-             INNER JOIN products p ON p.id = pv.product_id AND p.store_id = pv.store_id
-             LEFT JOIN categories c ON c.id = p.category_id AND c.store_id = p.store_id
+                  INNER JOIN order_items oi ON oi.order_id = o.order_id AND oi.store_id = o.store_id
+                  INNER JOIN product_variants pv ON pv.id = oi.variant_id AND pv.store_id = oi.store_id
+                  INNER JOIN products p ON p.id = pv.product_id AND p.store_id = pv.store_id
+                  LEFT JOIN categories c ON c.id = p.category_id AND c.store_id = p.store_id
          WHERE o.store_id = ?${branchClause}
            AND ${VALID_SALES_SQL}
            AND ((${inDay("o.order_date")}) OR (${inDay("o.order_date")}))
@@ -481,8 +481,8 @@ async function getMonthComparisonRentals(connection, { storeId, branchId = null,
                 SUM(CASE WHEN b.event_date BETWEEN ? AND ? THEN bi.quantity ELSE 0 END) AS units,
                 SUM(CASE WHEN b.event_date BETWEEN ? AND ? THEN bi.quantity ELSE 0 END) AS lastYearUnits
          FROM bookings b
-             INNER JOIN booking_items bi ON bi.booking_id = b.id AND bi.store_id = b.store_id
-             LEFT JOIN equipment e ON e.id = bi.equipment_id AND e.store_id = bi.store_id
+                  INNER JOIN booking_items bi ON bi.booking_id = b.id AND bi.store_id = b.store_id
+                  LEFT JOIN equipment e ON e.id = bi.equipment_id AND e.store_id = bi.store_id
          WHERE b.store_id = ?${branchClause}
            AND ${ACCEPTED_BOOKING_STATUSES_SQL}
            AND bi.item_type = 'rental'
@@ -554,7 +554,7 @@ async function getProductInsightRows(connection, { storeId, branchId = null, pro
         connection.execute(`SELECT DATE_FORMAT(o.order_date, '%Y-%m') AS monthKey, SUM(oi.quantity) AS units, SUM(oi.line_total) AS revenue,
                 COUNT(DISTINCT o.order_id) AS orders ${salesFrom} AND o.order_date >= ? GROUP BY monthKey ORDER BY monthKey`,
             [...withBranch(base), historyStart]),
-        connection.execute(`SELECT HOUR(o.order_date) AS hour, DAYOFWEEK(o.order_date) - 1 AS weekday, SUM(oi.quantity) AS units
+        connection.execute(`SELECT HOUR(o.created_at) AS hour, DAYOFWEEK(o.order_date) - 1 AS weekday, SUM(oi.quantity) AS units
                 ${salesFrom} AND o.order_date >= ? GROUP BY hour, weekday`,
             [...withBranch(base), historyStart]),
         connection.execute(`SELECT SUM(CASE WHEN ${inDay("o.order_date")} THEN oi.quantity ELSE 0 END) AS units,
@@ -566,18 +566,18 @@ async function getProductInsightRows(connection, { storeId, branchId = null, pro
                 ${salesFrom} AND ${inDay("o.order_date")} GROUP BY day`,
             [...withBranch(base), timelineStart, today]),
         connection.execute(`SELECT COALESCE(SUM(bi.on_hand_quantity), 0) AS onHand, COALESCE(SUM(bi.reserved_quantity), 0) AS reserved,
-                COALESCE(SUM(bi.unavailable_quantity), 0) AS unavailable, COALESCE(SUM(bi.reorder_level), 0) AS reorderLevel
-             FROM branch_inventory bi INNER JOIN product_variants pv ON pv.id = bi.variant_id AND pv.store_id = bi.store_id
-             WHERE bi.store_id = ? AND pv.product_id = ?${branchId ? " AND bi.branch_id = ?" : ""}`,
+                                   COALESCE(SUM(bi.unavailable_quantity), 0) AS unavailable, COALESCE(SUM(bi.reorder_level), 0) AS reorderLevel
+                            FROM branch_inventory bi INNER JOIN product_variants pv ON pv.id = bi.variant_id AND pv.store_id = bi.store_id
+                            WHERE bi.store_id = ? AND pv.product_id = ?${branchId ? " AND bi.branch_id = ?" : ""}`,
             withBranch(base)),
         connection.execute(`SELECT DATE_FORMAT(m.created_at, '%Y-%m-%d') AS day, SUM(m.quantity_change) AS net,
                 SUM(CASE WHEN m.quantity_change > 0 THEN m.quantity_change ELSE 0 END) AS received
-             FROM inventory_movements m
-                 INNER JOIN branch_inventory bi ON bi.id = m.branch_inventory_id AND bi.store_id = m.store_id
-                 INNER JOIN product_variants pv ON pv.id = bi.variant_id AND pv.store_id = bi.store_id
-             WHERE m.store_id = ? AND pv.product_id = ?${branchId ? " AND m.branch_id = ?" : ""}
-               AND m.quantity_bucket = 'on_hand' AND m.created_at >= ?
-             GROUP BY day`,
+                            FROM inventory_movements m
+                                INNER JOIN branch_inventory bi ON bi.id = m.branch_inventory_id AND bi.store_id = m.store_id
+                                INNER JOIN product_variants pv ON pv.id = bi.variant_id AND pv.store_id = bi.store_id
+                            WHERE m.store_id = ? AND pv.product_id = ?${branchId ? " AND m.branch_id = ?" : ""}
+                              AND m.quantity_bucket = 'on_hand' AND m.created_at >= ?
+                            GROUP BY day`,
             [...withBranch(base), timelineStart]),
     ]);
     return { monthly, hourWeekday, monthToDate: mtdRows[0] || {}, daily, stock: stockRows[0] || null, movements: moves };
@@ -605,7 +605,7 @@ async function getRentalInsightRows(connection, { storeId, branchId = null, equi
             [mtd.startDate, mtd.endDate, mtd.lastYearStartDate, mtd.lastYearEndDate, ...withBranch(base),
                 mtd.startDate, mtd.endDate, mtd.lastYearStartDate, mtd.lastYearEndDate]),
         connection.execute(`SELECT COALESCE(SUM(GREATEST(bi.on_hand_quantity - bi.unavailable_quantity, 0)), 0) AS owned
-             FROM branch_inventory bi WHERE bi.store_id = ? AND bi.equipment_id = ?${branchId ? " AND bi.branch_id = ?" : ""}`,
+                            FROM branch_inventory bi WHERE bi.store_id = ? AND bi.equipment_id = ?${branchId ? " AND bi.branch_id = ?" : ""}`,
             withBranch(base)),
         connection.execute(`SELECT DATE_FORMAT(COALESCE(b.handover_date, b.rental_start_date, b.event_date), '%Y-%m-%d') AS startDate,
                 DATE_FORMAT(COALESCE(b.rental_end_date, b.event_end_date, b.event_date), '%Y-%m-%d') AS endDate,
@@ -642,10 +642,10 @@ async function getProductRevenueRows(connection, { storeId, branchId = null, sta
         `SELECT COALESCE(NULLIF(TRIM(c.category_name), ''), 'Uncategorized') AS category,
                 SUM(COALESCE(oi.line_total, 0)) AS value
          FROM orders o
-         INNER JOIN order_items oi ON oi.order_id = o.order_id AND oi.store_id = o.store_id
-         LEFT JOIN product_variants pv ON pv.id = oi.variant_id AND pv.store_id = oi.store_id
-         LEFT JOIN products p ON p.id = pv.product_id AND p.store_id = pv.store_id
-         LEFT JOIN categories c ON c.id = p.category_id AND c.store_id = p.store_id
+             INNER JOIN order_items oi ON oi.order_id = o.order_id AND oi.store_id = o.store_id
+             LEFT JOIN product_variants pv ON pv.id = oi.variant_id AND pv.store_id = oi.store_id
+             LEFT JOIN products p ON p.id = pv.product_id AND p.store_id = pv.store_id
+             LEFT JOIN categories c ON c.id = p.category_id AND c.store_id = p.store_id
          WHERE ${scope.where} AND ${VALID_SALES_SQL}
          GROUP BY category
          HAVING value > 0

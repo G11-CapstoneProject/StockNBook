@@ -446,7 +446,7 @@ function formatDate(value: string) {
 
     if (!normalizedDate) return "—";
 
-    const parsedDate = new Date(`${normalizedDate}T12:00:00`);
+    const parsedDate = new Date(`${normalizedDate}T12:00:00+08:00`);
 
     if (Number.isNaN(parsedDate.getTime())) return "—";
 
@@ -7329,6 +7329,25 @@ export function AuditLogsWorkspace({
         setTotalPages(1);
         setLoading(true);
     }
+
+    // Roll active presets forward at Manila midnight, including after a sleeping tab resumes.
+    useEffect(() => {
+        if (period === "custom") return;
+        const updateDay = () => {
+            const day = getToday();
+            if (day !== endDate) {
+                resetAuditPage();
+                setRange(getAuditPresetRange(period, day));
+            }
+        };
+        const nextDay = Date.parse(`${endDate}T00:00:00+08:00`) + 86400000;
+        const timer = window.setTimeout(updateDay, Math.max(0, nextDay - Date.now()) + 100);
+        document.addEventListener("visibilitychange", updateDay);
+        return () => {
+            window.clearTimeout(timer);
+            document.removeEventListener("visibilitychange", updateDay);
+        };
+    }, [period, endDate]);
 
     function changePeriod(next: AuditDatePeriod) {
         setPeriod(next);

@@ -55,11 +55,19 @@ const dbConfig = {
 // TCP/TLS/database handshake for each module refresh as the app scales.
 const dbPool = mysql.createPool({
     ...dbConfig,
+    timezone: "+08:00",
+    dateStrings: ["DATE"],
     waitForConnections: true,
     connectionLimit: Number(process.env.DB_POOL_SIZE || 6),
     queueLimit: 0,
     enableKeepAlive: true,
     keepAliveInitialDelay: 0,
+});
+// Keep NOW() and DATETIME defaults on the same Manila clock as the driver.
+dbPool.on("connection", (connection) => {
+    connection.query("SET SESSION time_zone = '+08:00'", (error) => {
+        if (error) connection.destroy();
+    });
 });
 
 function badRequest(headers, message) {

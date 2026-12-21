@@ -1101,7 +1101,7 @@ function StatusDrawer({ onClose, storeId, branchId, initialReference }: { onClos
 
                         {/* Auto-poll indicator */}
                         <p className="mt-1 text-[10px] text-gray-400">
-                            {polling ? "Checking for updates…" : lastUpdated ? `Last checked: ${lastUpdated.toLocaleTimeString("en-PH", { hour: "2-digit", minute: "2-digit" })} · Auto-updates every 30s` : ""}
+                            {polling ? "Checking for updates…" : lastUpdated ? `Last checked: ${lastUpdated.toLocaleTimeString("en-PH", { timeZone: "Asia/Manila", hour: "2-digit", minute: "2-digit" })} · Auto-updates every 30s` : ""}
                         </p>
 
                         <div className="mt-4">
@@ -1151,7 +1151,7 @@ function StatusDrawer({ onClose, storeId, branchId, initialReference }: { onClos
                                 {canonicalBookingStatus(displayBooking.status)==="Approved — Awaiting Down Payment" && <div className="rounded-xl bg-[#F7F1FF] p-3 text-[#5330B6]">
                                     <strong>Booking approved — payment needed before reservation</strong>
                                     <p className="mt-1">Contact the store for its verified payment instructions. After paying, provide your booking reference and request payment verification. Do not pay to an unverified account.</p>
-                                    {statement.booking.dpDeadline && <p className="mt-1">DP deadline: {new Date(statement.booking.dpDeadline).toLocaleString("en-PH",{timeZone:"Asia/Manila",dateStyle:"medium",timeStyle:"short"})}</p>}
+                                    {statement.booking.dpDeadline && <p className="mt-1">DP deadline: {new Date(statement.booking.dpDeadline.replace(" ", "T").replace(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})$/, "$1+08:00")).toLocaleString("en-PH",{timeZone:"Asia/Manila",dateStyle:"medium",timeStyle:"short"})}</p>}
                                     <p className="mt-1">Equipment is not guaranteed until the store confirms payment and reserves it.</p>
                                 </div>}
                                 <div className="flex justify-between"><span>Booking payments recorded</span><strong>₱{Number(statement.booking.bookingPayments).toFixed(2)}</strong></div>

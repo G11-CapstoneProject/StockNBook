@@ -441,11 +441,19 @@ const dbConfig = {
 // connection for every product or dashboard load.
 const dbPool = mysql.createPool({
     ...dbConfig,
+    timezone: "+08:00",
+    dateStrings: ["DATE"],
     waitForConnections: true,
     connectionLimit: 5,
     queueLimit: 0,
     enableKeepAlive: true,
     keepAliveInitialDelay: 0,
+});
+// Keep NOW() and DATETIME defaults on the same Manila clock as the driver.
+dbPool.on("connection", (connection) => {
+    connection.query("SET SESSION time_zone = '+08:00'", (error) => {
+        if (error) connection.destroy();
+    });
 });
 
 // ===== BEGIN StockNBook v2 catalog (identical in lambda-products, lambda-pos, lambda-bookings, lambda-packages) =====
@@ -3292,7 +3300,7 @@ exports.handler = async (event) => {
                     params.push(manilaDayStartEpoch - (period === "week" ? 6*86400 : 0), manilaDayStartEpoch + 86400);
                 }
                 const [rows] = await connection.execute(
-                    `SELECT m.id, m.created_at AS at, p.name AS productName,
+                    `SELECT m.id, DATE_FORMAT(m.created_at,'%Y-%m-%dT%H:%i:%s+08:00') AS at, p.name AS productName,
                             pv.variant_values AS variantValues, m.movement_type AS kind,
                             m.quantity_delta AS quantity, ${staffActivityReferenceSql} AS reference,
                          m.actor_name AS actorName
@@ -3331,7 +3339,7 @@ exports.handler = async (event) => {
                      ORDER BY r.created_at DESC, r.id DESC LIMIT 100`,
                     [storeId,activeBranchId]);
                 const [movements] = await connection.execute(
-                    `SELECT m.id, m.created_at AS at, p.name AS productName,
+                    `SELECT m.id, DATE_FORMAT(m.created_at,'%Y-%m-%dT%H:%i:%s+08:00') AS at, p.name AS productName,
                             pv.variant_values AS variantValues, m.movement_type AS kind,
                             m.quantity_delta AS quantity, m.reference_type AS referenceType,
                          ${staffActivityReferenceSql} AS reference, m.actor_name AS actorName
@@ -3524,7 +3532,7 @@ exports.handler = async (event) => {
                  WHERE m.store_id = ? AND m.branch_id = ?
                    AND m.quantity_delta > 0
                    AND m.movement_type IN ('OPENING_STOCK','MANAGER_RECEIPT','STAFF_RECEIPT')
-                   AND DATE(m.created_at) <= CURRENT_DATE()
+                   AND DATE(m.created_at) <= DATE(NOW())
                  GROUP BY bi.product_id, bi.variant_id, pv.variant_name`,
                 [storeId, activeBranchId]
             );
@@ -3881,7 +3889,7 @@ exports.handler = async (event) => {
                    AND bi.variant_id=?
                    AND bi.on_hand_quantity>0
                    AND bi.expiration_date IS NOT NULL
-                   AND bi.expiration_date < DATE(UTC_TIMESTAMP()+INTERVAL 8 HOUR)
+                   AND bi.expiration_date < DATE(NOW())
                  ORDER BY bi.expiration_date ASC,bi.id ASC`,
                 [productId,storeId,storeId,activeBranchId,catalogVariantId]);
             return jsonResponse(200,headers,{success:true,batches:rows});
@@ -3895,7 +3903,7 @@ exports.handler = async (event) => {
             const manilaToday = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
             const dayStartEpoch = Math.floor(Date.parse(`${manilaToday}T00:00:00Z`) / 1000) - 8 * 3600;
             const [rows] = await connection.execute(
-                `SELECT m.id, m.created_at AS recordedAt, p.name AS productName,
+                `SELECT m.id, DATE_FORMAT(m.created_at,'%Y-%m-%dT%H:%i:%s+08:00') AS recordedAt, p.name AS productName,
                         pv.variant_values AS variantValues, m.quantity_delta AS quantity
                  FROM ${V2_INVENTORY_MOVEMENTS} m
                           JOIN ${V2_BRANCH_INVENTORY} bi ON bi.id = m.branch_inventory_id
@@ -3910,7 +3918,7 @@ exports.handler = async (event) => {
                 [storeId, activeBranchId, dayStartEpoch, dayStartEpoch + 86400]
             );
             const [deletionMovements] = await connection.execute(
-                `SELECT m.id, m.created_at AS recordedAt, p.name AS productName,
+                `SELECT m.id, DATE_FORMAT(m.created_at,'%Y-%m-%dT%H:%i:%s+08:00') AS recordedAt, p.name AS productName,
                         pv.variant_values AS variantValues, m.quantity_delta AS quantity,
                         COALESCE(NULLIF(pv.variant_number,''), p.product_number) AS productNumber
                  FROM ${V2_INVENTORY_MOVEMENTS} m

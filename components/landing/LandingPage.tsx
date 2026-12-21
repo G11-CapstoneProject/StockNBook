@@ -8,7 +8,6 @@ import {
     useLayoutEffect,
     useRef,
     useState,
-    useSyncExternalStore,
     type AnimationEvent as ReactAnimationEvent,
     type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
@@ -462,34 +461,11 @@ const navigationItems = [
 /* Landing page animations                                                     */
 /* -------------------------------------------------------------------------- */
 
-/*
- * Intro modes:
- *   "play"  full introduction: first landing visit in a tab, a duplicated tab,
- *           a new window
- *   "short" brief branding introduction after an Owner/Manager/Staff logout
- *   "done"  instant homepage: reload (normal or hard), returning in the same
- *           tab, the decorative SetupScreen backdrop, reduced motion
- *
- * Per-tab memory (nothing is shared between tabs, no cookies):
- *   sessionStorage stocknbook_intro_seen   this tab has shown the landing page
- *   sessionStorage stocknbook_intro_open   token held only while a landing
- *                                          document is open in this tab
- *   window.name    stocknbook-intro-tab    same as "seen", but survives the
- *                                          sessionStorage.clear() done at login
- *
- * Duplicating a tab (or window.open) copies sessionStorage, including the
- * "open" token of the still-open original. A reload or same-tab navigation
- * removes that token in pagehide first, so finding it on load means the tab is
- * a copy. Browsers that do not copy sessionStorage start empty: also a new tab.
- * JavaScript cannot tell a hard refresh from a normal one; both are "reload".
- */
+// Each public landing-page mount gets its own intro, even in a copied tab.
 type IntroPhase = "play" | "short" | "done";
 
-const INTRO_SEEN_KEY = "stocknbook_intro_seen";
-const INTRO_OPEN_KEY = "stocknbook_intro_open";
 // Set by RoleSidebar's logout handler; removed here when read.
 const INTRO_LOGOUT_KEY = "stocknbook_intro_after_logout";
-const INTRO_TAB_NAME = "stocknbook-intro-tab";
 
 // The invisible .snb-intro-clock element's animation ends when every intro
 // animation has finished, so its animationend event ends the intro.
@@ -498,42 +474,6 @@ const SHORT_INTRO_TOTAL_MS = 1450;
 
 const REVEAL_STATE_ATTRIBUTE = "data-snb-reveal-state";
 const REVEAL_CHILDREN_SELECTOR = "[data-snb-reveal-children]";
-
-// Runs only in the server-rendered HTML, before the page is painted, so the
-// first frame already matches the chosen mode (no intro flash on reload). It
-// mirrors decideIntroForMount() below; keep the two in step. ES5 on purpose.
-const INTRO_PRELOAD_SCRIPT = [
-    "(function(){",
-    "var m=document.currentScript&&document.currentScript.parentElement;if(!m)return;",
-    `var SEEN=${JSON.stringify(INTRO_SEEN_KEY)},OPEN=${JSON.stringify(INTRO_OPEN_KEY)},OUT=${JSON.stringify(INTRO_LOGOUT_KEY)},TAB=${JSON.stringify(INTRO_TAB_NAME)};`,
-    "var mode=\"play\";",
-    "try{",
-    "var w=window,s=null;",
-    "try{s=w.sessionStorage;s.getItem(SEEN)}catch(e){s=null}",
-    "var get=function(k){try{return s?s.getItem(k):null}catch(e){return null}};",
-    "var put=function(k,v){try{if(s)s.setItem(k,v)}catch(e){}};",
-    "var del=function(k){try{if(s)s.removeItem(k)}catch(e){}};",
-    "var p=w.performance,n=\"navigate\";",
-    "try{var en=p&&p.getEntriesByType?p.getEntriesByType(\"navigation\")[0]:null;",
-    "if(en&&en.type){n=en.type}else if(p&&p.navigation){n=[\"navigate\",\"reload\",\"back_forward\"][p.navigation.type]||\"navigate\"}}catch(e){}",
-    "var reduced=!!(w.matchMedia&&w.matchMedia(\"(prefers-reduced-motion: reduce)\").matches);",
-    "var out=get(OUT)===\"1\";if(out)del(OUT);",
-    "var copied=!!get(OPEN)&&n!==\"reload\"&&document.wasDiscarded!==true;",
-    "var nm=\"\";try{nm=w.name||\"\"}catch(e){}",
-    "var seen=!copied&&(nm===TAB||get(SEEN)===\"1\");",
-    "if(reduced){mode=\"done\"}else if(out){mode=\"short\"}else if(copied){mode=\"play\"}",
-    "else if(n===\"reload\"||n===\"back_forward\"||seen){mode=\"done\"}",
-    "var st=w.__stocknbookIntro||(w.__stocknbookIntro={});",
-    "st.mode=mode;st.token=Math.random().toString(36).slice(2)+Date.now().toString(36);",
-    "put(SEEN,\"1\");put(OPEN,st.token);",
-    "if(nm===\"\"||nm===TAB){try{w.name=TAB}catch(e){}}",
-    "if(!st.tracking){st.tracking=true;",
-    "w.addEventListener(\"pagehide\",function(){if(get(OPEN)===st.token)del(OPEN)});",
-    "w.addEventListener(\"pageshow\",function(e){if(e.persisted&&st.token)put(OPEN,st.token)})}",
-    "}catch(e){}",
-    "if(mode!==\"play\")m.setAttribute(\"data-snb-intro\",mode);",
-    "})();",
-].join("");
 
 /*
  * Every rule that hides content is scoped to main[data-snb-intro="play"] or to
@@ -898,6 +838,19 @@ main[data-snb-intro="short"] .snb-in-card {
     animation-duration: 360ms;
 }
 
+/* Show the brand from the first paint. Keep the flight and the page reveal
+   on the same clock until the session check and foreground tab are ready. */
+main[data-snb-hold="true"] > :not(.snb-intro) {
+    visibility: hidden;
+}
+main[data-snb-hold="true"] :is(.snb-intro, .snb-intro-clock, .snb-intro-track,
+    .snb-intro-fly, .snb-intro-backdrop, .snb-intro-glow, .snb-nav-brand,
+    .snb-in, .snb-screen),
+main[data-snb-hold="true"] .snb-screen::before,
+main[data-snb-hold="true"] .snb-screen::after {
+    animation-play-state: paused !important;
+}
+
 /* ---------- Scene 5: cursor-following tilt (driven by requestAnimationFrame) ---------- */
 
 .snb-device-tilt {
@@ -1117,6 +1070,18 @@ main[data-snb-intro="short"] .snb-in-card {
 /* ---------- Accessibility and print safety ---------- */
 
 @media (prefers-reduced-motion: reduce) {
+    /* A static centered brand replaces the skeleton while checking a session. */
+    main[data-snb-hold="true"] .snb-intro {
+        display: block !important;
+    }
+    main[data-snb-hold="true"] .snb-intro,
+    main[data-snb-hold="true"] .snb-intro * {
+        animation: none !important;
+    }
+    main[data-snb-hold="true"] .snb-intro-row {
+        height: 100%;
+        justify-content: center;
+    }
     .snb-intro,
     .snb-screen {
         display: none !important;
@@ -1261,133 +1226,10 @@ main[data-snb-intro="short"] .snb-in-card {
 }
 `;
 
-const subscribeToNothing = () => () => undefined;
-
 // useLayoutEffect lets the client decide before the first paint; useEffect is
 // used during server rendering, where layout effects do not run.
 const useIsomorphicLayoutEffect =
     typeof window !== "undefined" ? useLayoutEffect : useEffect;
-
-// Per-document state shared with the preload script (window.__stocknbookIntro).
-type IntroWindowState = {
-    mode?: IntroPhase; // decided by the preload script, consumed on first mount
-    token?: string; // this document's value for stocknbook_intro_open
-    tracking?: boolean; // pagehide/pageshow listeners registered (once per document)
-    handled?: boolean; // the intro was already decided in this document
-};
-
-function getIntroWindowState(): IntroWindowState {
-    const host = window as Window & { __stocknbookIntro?: IntroWindowState };
-
-    host.__stocknbookIntro ??= {};
-
-    return host.__stocknbookIntro;
-}
-
-// Storage access can throw in strict privacy modes; every helper fails safe.
-function readSession(key: string) {
-    try {
-        return window.sessionStorage.getItem(key);
-    } catch {
-        return null;
-    }
-}
-
-function writeSession(key: string, value: string) {
-    try {
-        window.sessionStorage.setItem(key, value);
-    } catch {
-        // Without storage the tab simply cannot be remembered.
-    }
-}
-
-function removeSession(key: string) {
-    try {
-        window.sessionStorage.removeItem(key);
-    } catch {
-        // Ignore unavailable storage.
-    }
-}
-
-function readWindowName() {
-    try {
-        return window.name || "";
-    } catch {
-        return "";
-    }
-}
-
-// Used when the landing page first renders client-side in a document (for
-// example after a redirect from another route), where the preload script did
-// not run. Same rules as the preload script, minus the navigation type.
-function classifyClientSideVisit(state: IntroWindowState): IntroPhase {
-    if (readSession(INTRO_LOGOUT_KEY) === "1") {
-        removeSession(INTRO_LOGOUT_KEY);
-        return "short";
-    }
-
-    const openToken = readSession(INTRO_OPEN_KEY);
-    const wasDiscarded = (document as Document & { wasDiscarded?: boolean }).wasDiscarded === true;
-
-    // A token this document did not write was copied from a still-open tab.
-    if (openToken && openToken !== state.token && !wasDiscarded) {
-        return "play";
-    }
-
-    if (readWindowName() === INTRO_TAB_NAME || readSession(INTRO_SEEN_KEY) === "1") {
-        return "done";
-    }
-
-    return "play";
-}
-
-// Marks this tab as having shown the landing page and keeps the "open" token
-// in place while this document is open. The two document-level listeners are
-// registered once per document (shared with the preload script) and live as
-// long as the document, because they must run when the page itself unloads.
-function trackThisTab(state: IntroWindowState) {
-    state.token ??= `${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
-
-    writeSession(INTRO_SEEN_KEY, "1");
-    writeSession(INTRO_OPEN_KEY, state.token);
-
-    const windowName = readWindowName();
-
-    // Never overwrite a window name that something else has set.
-    if (windowName === "" || windowName === INTRO_TAB_NAME) {
-        try {
-            window.name = INTRO_TAB_NAME;
-        } catch {
-            // Ignore.
-        }
-    }
-
-    if (!state.tracking) {
-        state.tracking = true;
-
-        window.addEventListener("pagehide", () => {
-            if (readSession(INTRO_OPEN_KEY) === state.token) {
-                removeSession(INTRO_OPEN_KEY);
-            }
-        });
-
-        window.addEventListener("pageshow", (event) => {
-            if (event.persisted && state.token) {
-                writeSession(INTRO_OPEN_KEY, state.token);
-            }
-        });
-    }
-
-    // The previous version mirrored the flag to a cookie shared by every tab.
-    // It is no longer read; expire any copy that is left over.
-    try {
-        if (document.cookie.includes(`${INTRO_SEEN_KEY}=`)) {
-            document.cookie = `${INTRO_SEEN_KEY}=; Max-Age=0; path=/; SameSite=Lax`;
-        }
-    } catch {
-        // Ignore blocked cookies.
-    }
-}
 
 function prefersReducedMotion() {
     return (
@@ -1402,33 +1244,18 @@ function isDecorativeBackdrop(element: HTMLElement) {
     return Boolean(element.parentElement?.closest('[aria-hidden="true"]'));
 }
 
-// Decides the intro mode when the landing page mounts.
+// Decides the intro mode once per mount, independent of copied tab history.
 function decideIntroForMount(root: HTMLElement): IntroPhase {
-    // SetupScreen renders this page as a decorative backdrop: never animate it
-    // and never let it change what the real landing page remembers.
-    if (isDecorativeBackdrop(root)) {
-        return "done";
+    if (isDecorativeBackdrop(root)) return "done";
+    let afterLogout = false;
+    try {
+        afterLogout = window.sessionStorage.getItem(INTRO_LOGOUT_KEY) === "1";
+        if (afterLogout) window.sessionStorage.removeItem(INTRO_LOGOUT_KEY);
+    } catch {
+        // Storage may be blocked. The regular intro still works.
     }
-
-    const state = getIntroWindowState();
-    let mode: IntroPhase;
-
-    if (state.handled) {
-        // Already shown in this document: client-side return, Login/Signup
-        // remounts, React Strict Mode or Fast Refresh remounts.
-        mode = "done";
-    } else if (state.mode) {
-        // Decided by the preload script before the first paint.
-        mode = state.mode;
-    } else {
-        mode = classifyClientSideVisit(state);
-    }
-
-    state.handled = true;
-    state.mode = undefined;
-    trackThisTab(state);
-
-    return prefersReducedMotion() ? "done" : mode;
+    if (prefersReducedMotion()) return "done";
+    return afterLogout ? "short" : "play";
 }
 
 // How far the CSS intro timeline has already progressed (it starts at first
@@ -1451,8 +1278,10 @@ function clampUnit(value: number) {
 
 export default function LandingPage({
                                         onSignupSuccess,
+                                        checkingSession,
                                     }: {
     onSignupSuccess: () => void;
+    checkingSession?: boolean;
 }) {
     const [authMode, setAuthMode] = useState<AuthMode>(null);
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -1471,23 +1300,20 @@ export default function LandingPage({
     const [pricingLoading, setPricingLoading] = useState(true);
     const [pricingError, setPricingError] = useState("");
 
-    // Server HTML always starts in "play"; the preload script and the layout
-    // effect below switch to "done" before paint when the intro should not run.
-    const [introPhase, setIntroPhase] = useState<IntroPhase>("play");
+    // Only the public home route supplies checkingSession. Invite and setup
+    // screens use this component as a static decorative background.
+    const [introPhase, setIntroPhase] = useState<IntroPhase>(
+        checkingSession === undefined ? "done" : "play",
+    );
+    const [waitingForTab, setWaitingForTab] = useState(true);
+    const holdIntro = checkingSession === true ||
+        (checkingSession !== undefined && waitingForTab && introPhase !== "done");
     const introDecisionRef = useRef<IntroPhase | null>(null);
     const mainRef = useRef<HTMLElement | null>(null);
     const navRef = useRef<HTMLElement | null>(null);
     const scrollProgressRef = useRef<HTMLDivElement | null>(null);
     const deviceAreaRef = useRef<HTMLDivElement | null>(null);
     const deviceTiltRef = useRef<HTMLDivElement | null>(null);
-
-    // True only for the server render and the hydration pass, so the preload
-    // script exists in the initial HTML but is never created on the client.
-    const isServerOrHydrating = useSyncExternalStore(
-        subscribeToNothing,
-        () => false,
-        () => true,
-    );
 
     const finishIntro = useCallback(() => {
         setIntroPhase("done");
@@ -1518,12 +1344,23 @@ export default function LandingPage({
         }
 
         setIntroPhase(introDecisionRef.current);
+        if (introDecisionRef.current === "done") return;
+
+        // A duplicate opened in the background must not finish unseen.
+        const startWhenVisible = () => {
+            if (document.hidden) return;
+            setWaitingForTab(false);
+            document.removeEventListener("visibilitychange", startWhenVisible);
+        };
+        document.addEventListener("visibilitychange", startWhenVisible);
+        startWhenVisible();
+        return () => document.removeEventListener("visibilitychange", startWhenVisible);
     }, []);
 
     // Safety net in case animationend is missed (e.g. a background tab): the
     // intro always ends and the page never stays hidden.
     useEffect(() => {
-        if (introPhase === "done") {
+        if (holdIntro || introPhase === "done") {
             return;
         }
 
@@ -1538,7 +1375,7 @@ export default function LandingPage({
         const fallbackTimer = window.setTimeout(finishIntro, remainingMs + 500);
 
         return () => window.clearTimeout(fallbackTimer);
-    }, [introPhase, finishIntro]);
+    }, [holdIntro, introPhase, finishIntro]);
 
     // Scene 5: subtle cursor-following tilt for the laptop and phone mockup.
     useEffect(() => {
@@ -1865,6 +1702,11 @@ export default function LandingPage({
         return () => {
             mutationObserver.disconnect();
             revealObserver.disconnect();
+            // React can restart this effect while keeping the same DOM nodes.
+            // Release only unfinished reveals so the next observer can register them.
+            root.querySelectorAll(`[${REVEAL_STATE_ATTRIBUTE}="pending"]`).forEach((element) => {
+                element.removeAttribute(REVEAL_STATE_ATTRIBUTE);
+            });
         };
     }, []);
 
@@ -1894,6 +1736,7 @@ export default function LandingPage({
     };
 
     useEffect(() => {
+        if (checkingSession) return;
         let cancelled = false;
 
         async function loadPricingPlans() {
@@ -1929,7 +1772,7 @@ export default function LandingPage({
         return () => {
             cancelled = true;
         };
-    }, []);
+    }, [checkingSession]);
 
 
     const activeCapability =
@@ -2019,16 +1862,14 @@ export default function LandingPage({
     return (
         <main
             ref={mainRef}
-            data-snb-intro={introPhase}
+            data-snb-intro={holdIntro && introPhase === "done" ? "play" : introPhase}
+            data-snb-hold={holdIntro ? "true" : undefined}
+            aria-busy={checkingSession}
             onAnimationEnd={handleIntroAnimationEnd}
             suppressHydrationWarning
             className="min-h-screen overflow-x-hidden bg-[#F7F4FB] font-sans text-[#21172C] antialiased"
         >
             <style dangerouslySetInnerHTML={{ __html: LANDING_ANIMATION_STYLES }} />
-
-            {isServerOrHydrating && (
-                <script dangerouslySetInnerHTML={{ __html: INTRO_PRELOAD_SCRIPT }} />
-            )}
 
             <style jsx global>{`
                 @keyframes heroFeatureFloat {
@@ -2054,7 +1895,7 @@ export default function LandingPage({
                 }
             `}</style>
 
-            {introPhase !== "done" && (
+            {(holdIntro || introPhase !== "done") && (
                 <>
                     <span aria-hidden="true" className="snb-intro-clock" />
 

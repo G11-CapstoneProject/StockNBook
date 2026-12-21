@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { NextRequest, NextResponse } from "next/server";
 import { handler } from "../../../lambda-auth/index.js";
 import jwt from "jsonwebtoken";
-import mysql, { type Pool, type RowDataPacket, type ResultSetHeader } from "mysql2/promise";
+import mysql, { type Pool, type PoolConnection, type RowDataPacket, type ResultSetHeader } from "mysql2/promise";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -113,7 +113,7 @@ const validId = (value: unknown): number => {
     const number = Number(value);
     return Number.isSafeInteger(number) && number > 0 ? number : 0;
 };
-async function verifyOwner(req: NextRequest, db: Pool): Promise<number> {
+async function verifyOwner(req: NextRequest, db: PoolConnection): Promise<number> {
     const token = sessionAuthorization(req)?.match(/^Bearer\s+(.+)$/i)?.[1];
     if (!token) throw new ManagerAccessError(401, "Owner login is required.");
     // ===== ENV SECURITY CHANGE: Remove development JWT fallback BEGIN =====
@@ -163,8 +163,10 @@ function handleOwnerError(error: unknown) {
 }
 
 async function setManagerAccess(req: NextRequest, body: Record<string, unknown>, action: string) {
+    let db: PoolConnection | undefined;
     try {
-        const db = ownerDatabase();
+        db = await ownerDatabase().getConnection();
+        await db.query("SET SESSION time_zone = '+08:00'");
         const storeId = await verifyOwner(req, db);
         const managerId = validId(body.manager_id);
         if (!managerId) throw new ManagerAccessError(400, "A valid manager ID is required.");
@@ -177,7 +179,11 @@ async function setManagerAccess(req: NextRequest, body: Record<string, unknown>,
         if (result.affectedRows !== 1) throw new ManagerAccessError(409,
             "Manager status was already changed, or manager does not belong to your store.");
         return NextResponse.json({ success: true, status: activate ? "active" : "inactive" });
-    } catch (error) { return handleOwnerError(error); }
+    } catch (error) {
+        return handleOwnerError(error);
+    } finally {
+        db?.release();
+    }
 }
 
 export async function GET(req: NextRequest) {

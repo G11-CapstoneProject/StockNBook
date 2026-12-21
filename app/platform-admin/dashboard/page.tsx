@@ -342,7 +342,7 @@ export default function PlatformAdminDashboardPage() {
                     id: log.audit_log_id,
                     title: log.action.replace(/_/g, ' '),
                     detail: log.reason || "Action performed by admin",
-                    time: new Date(log.created_at).toLocaleString('en-US', { hour: 'numeric', minute: 'numeric', month: 'short', day: 'numeric' }),
+                    time: new Date(log.created_at).toLocaleString('en-US', { timeZone: 'Asia/Manila', hour: 'numeric', minute: 'numeric', month: 'short', day: 'numeric' }),
                     tone: String(log.action || "").toUpperCase().includes("APPROVED")
                         ? "green"
                         : String(log.action || "").toUpperCase().includes("REJECTED")

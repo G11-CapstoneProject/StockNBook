@@ -367,6 +367,7 @@ function isStockActionItem(item: ForecastItem) {
 
 export function formatCurrentDateTime(value: Date) {
     const dateLabel = value.toLocaleDateString("en-US", {
+        timeZone: "Asia/Manila",
         month: "long",
         day: "numeric",
         year: "numeric",
@@ -374,6 +375,7 @@ export function formatCurrentDateTime(value: Date) {
 
     const timeLabel = value
         .toLocaleTimeString("en-US", {
+            timeZone: "Asia/Manila",
             hour: "numeric",
             minute: "2-digit",
             hour12: true,
@@ -1046,7 +1048,7 @@ function ScopeBar({ title, updated, right }: { title: string; updated: Date | nu
             <div style={{ minWidth: 0 }}>
                 <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: C.ink }}>{title}</p>
                 <p style={{ margin: "2px 0 0", fontSize: 13, color: C.muted }}>
-                    {updated ? `Updated ${updated.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : "Loading…"}
+                    {updated ? `Updated ${updated.toLocaleString("en-US", { timeZone: "Asia/Manila", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : "Loading…"}
                 </p>
             </div>
             {right}

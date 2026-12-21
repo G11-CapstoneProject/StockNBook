@@ -69,9 +69,17 @@ const dbConfig = {
 
 const pool = mysql.createPool({
     ...dbConfig,
+    timezone: "+08:00",
+    dateStrings: ["DATE"],
     waitForConnections: true,
     connectionLimit: 10,
     queueLimit: 0,
+});
+// Keep NOW() and DATETIME defaults on the same Manila clock as the driver.
+pool.on("connection", (connection) => {
+    connection.query("SET SESSION time_zone = '+08:00'", (error) => {
+        if (error) connection.destroy();
+    });
 });
 
 function httpError(statusCode, message) {
@@ -156,7 +164,7 @@ function normalizeDate(value) {
 
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) throw httpError(400, "Invalid date value.");
-    return date.toISOString().slice(0, 10);
+    return date.toLocaleDateString("sv-SE", { timeZone: "Asia/Manila" });
 }
 
 function addMonths(dateOnly, months) {
@@ -176,7 +184,7 @@ function addDays(dateOnly, days) {
 }
 
 function today() {
-    return new Date().toISOString().slice(0, 10);
+    return normalizeDate(new Date());
 }
 
 function moneyCents(value) {
@@ -431,8 +439,8 @@ async function getPaymentSubmission(connection, paymentId) {
              pl.price AS plan_price,
              sub.id AS subscription_id,
              sub.status AS subscription_status,
-             sub.started_at,
-             sub.expires_at,
+             DATE_FORMAT(sub.started_at, '%Y-%m-%dT%H:%i:%s+08:00') AS started_at,
+             DATE_FORMAT(sub.expires_at, '%Y-%m-%dT%H:%i:%s+08:00') AS expires_at,
              cur.plan_name AS current_plan_name,
              cur.id AS current_plan_id
          FROM subscription_payments p
@@ -527,8 +535,8 @@ async function listBusinesses(connection, search) {
              s.status AS store_status,
              sub.id AS subscription_id,
              sub.status AS raw_subscription_status,
-             sub.started_at,
-             sub.expires_at,
+             DATE_FORMAT(sub.started_at, '%Y-%m-%dT%H:%i:%s+08:00') AS started_at,
+             DATE_FORMAT(sub.expires_at, '%Y-%m-%dT%H:%i:%s+08:00') AS expires_at,
              0 AS auto_renew,
              pl.id AS plan_id,
              pl.plan_name AS plan_name,
@@ -600,8 +608,8 @@ async function listSubscriptions(connection, search, statusFilter) {
              sub.plan_id,
              sub.status AS raw_status,
              0 AS auto_renew,
-             sub.started_at,
-             sub.expires_at,
+             DATE_FORMAT(sub.started_at, '%Y-%m-%dT%H:%i:%s+08:00') AS started_at,
+             DATE_FORMAT(sub.expires_at, '%Y-%m-%dT%H:%i:%s+08:00') AS expires_at,
              sub.created_at,
              s.store_name,
              s.status AS store_status,
@@ -1745,8 +1753,8 @@ async function listStores(connection, search, planName, storeStatus) {
              s.created_at AS signup_date,
              sub.id AS subscription_id,
              sub.status AS raw_subscription_status,
-             sub.started_at,
-             sub.expires_at,
+             DATE_FORMAT(sub.started_at, '%Y-%m-%dT%H:%i:%s+08:00') AS started_at,
+             DATE_FORMAT(sub.expires_at, '%Y-%m-%dT%H:%i:%s+08:00') AS expires_at,
              0 AS auto_renew,
              pl.id AS plan_id,
              pl.plan_name AS plan_name,

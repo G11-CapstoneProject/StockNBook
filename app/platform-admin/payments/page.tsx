@@ -61,7 +61,7 @@ const STATUS_TONE: Record<PaymentStatus, "gold" | "green" | "red"> = {
 
 function formatDateTime(iso: string) {
     if (!iso) return "N/A";
-    return new Date(iso).toLocaleString("en-PH", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    return new Date(iso).toLocaleString("en-PH", { timeZone: "Asia/Manila", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
 function hoursPending(iso: string) {
@@ -107,7 +107,7 @@ export default function PaymentsPage() {
                     requestedPlan: p.requested_plan_name_snapshot,
                     amount: Number(p.amount_submitted),
                     referenceNumber: p.reference_number,
-                    paymentDate: p.payment_date ? new Date(p.payment_date).toLocaleDateString() : "N/A",
+                    paymentDate: p.payment_date ? new Date(p.payment_date).toLocaleDateString("en-PH", { timeZone: "Asia/Manila" }) : "N/A",
                     submittedAt: p.submitted_at,
                     status: p.status,
                     proofFileName: p.has_receipt ? "View GCash Receipt" : "GCash Receipt",

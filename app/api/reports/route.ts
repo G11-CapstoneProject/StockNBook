@@ -1,7 +1,7 @@
 import { sessionAuthorization } from "../_helpers/require-effective-plan-feature";
 import { readFileSync } from "node:fs";
 import { NextRequest, NextResponse } from "next/server";
-import mysql, { type Connection, type PoolConnection } from "mysql2/promise";
+import mysql, { type Connection, type PoolConnection, type RowDataPacket } from "mysql2/promise";
 import jwt from "jsonwebtoken";
 import { handler as forecastingHandler } from "../../../lambda-forecasting/index.js";
 
@@ -114,6 +114,15 @@ const V2_BOOKINGS = `(SELECT
 // ===== END StockNBook v2 read models (reports) =====
 
 type Role = "owner" | "manager" | "staff";
+
+interface SessionAccountRow extends RowDataPacket {
+    auth_version: number;
+    email: string;
+    status: string;
+    role: Role;
+    store_id: number;
+    branch_id: number | null;
+}
 type TokenPayload = jwt.JwtPayload & {
     store_id?: number | string;
     storeId?: number | string;
@@ -155,7 +164,7 @@ function toIsoDate(value: Date) {
 }
 
 function defaultRange(): DateRange {
-    const now = new Date();
+    const now = new Date(new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Manila" }) + "T00:00:00Z");
     const start = new Date(
         Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)
     );
@@ -252,6 +261,8 @@ function databaseConfig() {
 const reportsPool = mysql.createPool({
     ...databaseConfig(),
     ssl: stocknbookDatabaseTlsOptions(),
+    timezone: "+08:00",
+    dateStrings: ["DATE"],
     waitForConnections: true,
     connectionLimit: 5,
     queueLimit: 0,
@@ -1212,9 +1223,10 @@ export async function GET(request: NextRequest) {
         const scope = asText(searchParams.get("scope")).toLowerCase();
 
         connection = await reportsPool.getConnection();
+        await connection.query("SET SESSION time_zone = '+08:00'");
         const accountId = Number(role === "owner" ? token.user_id : role === "manager" ? token.manager_id : token.staff_id);
-        const [sessionRows] = await connection.execute("SELECT auth_version, email, status, role, store_id, branch_id FROM users WHERE id = ? LIMIT 1", [accountId]);
-        const account = (sessionRows as any[])[0];
+        const [sessionRows] = await connection.execute<SessionAccountRow[]>("SELECT auth_version, email, status, role, store_id, branch_id FROM users WHERE id = ? LIMIT 1", [accountId]);
+        const account = sessionRows[0];
         if (!account || account.status !== "active" || account.role !== role || Number(account.store_id) !== storeId || !Number.isSafeInteger(token.auth_version) || Number(account.auth_version) !== token.auth_version || String(account.email).toLowerCase() !== String(token.email || "").toLowerCase() || (role !== "owner" && Number(account.branch_id) !== tokenBranchId)) return jsonError("Please sign in again.", 401);
 
         let branchId: number | null = null;

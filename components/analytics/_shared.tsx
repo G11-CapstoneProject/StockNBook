@@ -170,17 +170,17 @@ function getToken() {
 
 // "Last N months" means the N complete months before this one.
 function getLastCompleteMonths(count: number) {
-    const now = new Date();
-    const start = new Date(Date.UTC(now.getFullYear(), now.getMonth() - count, 1));
-    const end = new Date(Date.UTC(now.getFullYear(), now.getMonth(), 0));
+    const now = new Date(new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Manila" }) + "T00:00:00Z");
+    const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - count, 1));
+    const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0));
     return { startDate: start.toISOString().slice(0, 10), endDate: end.toISOString().slice(0, 10) };
 }
 
 function getThisMonth() {
-    const now = new Date();
+    const now = new Date(new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Manila" }) + "T00:00:00Z");
     return {
-        startDate: new Date(Date.UTC(now.getFullYear(), now.getMonth(), 1)).toISOString().slice(0, 10),
-        endDate: new Date(Date.UTC(now.getFullYear(), now.getMonth() + 1, 0)).toISOString().slice(0, 10),
+        startDate: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString().slice(0, 10),
+        endDate: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).toISOString().slice(0, 10),
     };
 }
 
@@ -669,7 +669,7 @@ export function AnalyticsWorkspace({
                     </div>
 
                     <p style={{ margin: 0, textAlign: "right", fontSize: 12, color: C.muted }}>
-                        Updated {new Date(data.generatedAt).toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short" })}
+                        Updated {new Date(data.generatedAt).toLocaleString("en-PH", { timeZone: "Asia/Manila", dateStyle: "medium", timeStyle: "short" })}
                     </p>
                 </div>
             )}

@@ -1123,7 +1123,7 @@ async function mutate(db,scope,body) {
                 // Cost is stored on equipment, not branch_inventory. Avoid changing another
                 // branch's valuation if an equipment record has been shared across branches.
                 const [otherBranches] = await db.execute(`SELECT id FROM branch_inventory
-                    WHERE equipment_id=? AND store_id=? AND branch_id<>? LIMIT 1 FOR UPDATE`,
+                                                          WHERE equipment_id=? AND store_id=? AND branch_id<>? LIMIT 1 FOR UPDATE`,
                     [current.id,scope.storeId,scope.branchId]);
                 if (otherBranches.length) fail(409,"This equipment is shared across branches; its average cost cannot be changed from a single branch.");
             }
@@ -1432,7 +1432,7 @@ async function getInventory(db,scope) {
                                         WHERE e.store_id=? AND e.branch_id=? ORDER BY e.created_at DESC,e.id DESC`, [scope.storeId,scope.branchId]);
     const [activity]=await db.execute(`SELECT m.id,m.equipment_id AS equipmentId,
                                               COALESCE(e.name,'Archived equipment') AS equipmentName,m.type,m.quantity,
-                                              DATE_FORMAT(m.occurred_at,'%Y-%m-%dT%H:%i:%s+08:00') AS occurredAt,
+                                              DATE_FORMAT(DATE_ADD(m.occurred_at, INTERVAL 8 HOUR),'%Y-%m-%dT%H:%i:%s+08:00') AS occurredAt,
                                               ${V2_VISIBLE_RENTAL_STOCK_REFERENCE_SQL} AS referenceNumber,
                                               m.description AS description
                                        FROM ${V2_RENTAL_MOVEMENTS} m
@@ -1449,7 +1449,7 @@ async function getInventory(db,scope) {
     const [maintenanceHistory]=await db.execute(`SELECT m.id,m.equipment_id AS equipmentId,
                                                         COALESCE(e.name,'Archived equipment') AS equipmentName,
                                                         m.type,m.quantity,
-                                                        DATE_FORMAT(m.occurred_at,'%Y-%m-%dT%H:%i:%s+08:00') AS occurredAt,
+                                                        DATE_FORMAT(DATE_ADD(m.occurred_at, INTERVAL 8 HOUR),'%Y-%m-%dT%H:%i:%s+08:00') AS occurredAt,
                                                         COALESCE(m.reference_number,'') AS referenceNumber,
                                                         m.actor_name AS actorName,m.description AS notes,mr.condition_status AS conditionStatus,
                                                         COALESCE(${V2_ISSUE_BOOKING_REFERENCE_SQL("mr","start_reason")},
@@ -1477,7 +1477,7 @@ async function getInventory(db,scope) {
               COALESCE(CASE WHEN a.returned_at IS NULL THEN NULL ELSE a.returned_quantity END,a.quantity) AS units,
               COALESCE(a.damaged_quantity,0) AS observedDamageUnits,
               a.return_notes AS notes,
-              DATE_FORMAT(COALESCE(a.returned_at,a.updated_at),'%Y-%m-%d') AS reportedAt,
+              DATE_FORMAT(DATE_ADD(COALESCE(a.returned_at,a.updated_at), INTERVAL 8 HOUR),'%Y-%m-%d') AS reportedAt,
               COALESCE(ru.full_name,'') AS receivedBy
         FROM bookings b JOIN booking_items a ON a.booking_id=b.id AND a.store_id=b.store_id
         JOIN branch_inventory bi ON bi.equipment_id=a.equipment_id AND bi.store_id=b.store_id AND bi.branch_id=b.branch_id
@@ -1494,7 +1494,7 @@ async function getInventory(db,scope) {
                                                         COALESCE(e.name,'Archived equipment') AS equipmentName,
                                                         m.quantity_started AS quantityStarted,m.quantity_remaining AS units,
                                                         m.start_reason AS reason,m.reported_by AS reportedBy,
-                                                        DATE_FORMAT(m.opened_at,'%Y-%m-%d') AS dateReported,
+                                                        DATE_FORMAT(DATE_ADD(m.opened_at, INTERVAL 8 HOUR),'%Y-%m-%d') AS dateReported,
                                                         DATE_FORMAT(m.estimated_completion_date,'%Y-%m-%d') AS estimatedCompletion,
                                                         m.condition_status AS status,
                                                         ${V2_ISSUE_BOOKING_REFERENCE_SQL("m","start_reason")} AS bookingReference,
@@ -1510,20 +1510,20 @@ async function getInventory(db,scope) {
         [scope.storeId,scope.branchId]);
     // Preliminary damage recorded by Staff when receiving the booking return.
     const [pendingDamageObservations]=await db.execute(`SELECT a.id AS allocationId,
-              b.booking_reference AS bookingReference,e.equipment_name AS equipmentName,
-              a.damaged_quantity AS observedDamagedUnits,a.return_notes AS notes,
-              DATE_FORMAT(a.returned_at,'%Y-%m-%d') AS reportedAt
-        FROM bookings b JOIN booking_items a ON a.booking_id=b.id AND a.store_id=b.store_id
-        JOIN branch_inventory bi ON bi.equipment_id=a.equipment_id AND bi.store_id=b.store_id AND bi.branch_id=b.branch_id
-        JOIN equipment e ON e.id=a.equipment_id AND e.store_id=b.store_id
-        WHERE b.store_id=? AND b.branch_id=? AND a.item_type='rental'
-          AND a.item_status='returned' AND COALESCE(a.damaged_quantity,0)>0
-        ORDER BY a.returned_at DESC,a.id DESC LIMIT 200`,[scope.storeId,scope.branchId]);
+                                                               b.booking_reference AS bookingReference,e.equipment_name AS equipmentName,
+                                                               a.damaged_quantity AS observedDamagedUnits,a.return_notes AS notes,
+                                                               DATE_FORMAT(DATE_ADD(a.returned_at, INTERVAL 8 HOUR),'%Y-%m-%d') AS reportedAt
+                                                        FROM bookings b JOIN booking_items a ON a.booking_id=b.id AND a.store_id=b.store_id
+                                                                        JOIN branch_inventory bi ON bi.equipment_id=a.equipment_id AND bi.store_id=b.store_id AND bi.branch_id=b.branch_id
+                                                                        JOIN equipment e ON e.id=a.equipment_id AND e.store_id=b.store_id
+                                                        WHERE b.store_id=? AND b.branch_id=? AND a.item_type='rental'
+                                                          AND a.item_status='returned' AND COALESCE(a.damaged_quantity,0)>0
+                                                        ORDER BY a.returned_at DESC,a.id DESC LIMIT 200`,[scope.storeId,scope.branchId]);
     // Staff receiving tasks are not part of stocknbook_v2.
     const pendingReceipts=[];
     const [missingReports]=await db.execute(`SELECT r.id,r.equipment_id AS equipmentId,e.name AS equipmentName,
                                                     r.quantity,r.reason,${V2_ISSUE_BOOKING_REFERENCE_SQL("r","reason")} AS bookingReference,
-                                                    DATE_FORMAT(r.created_at,'%Y-%m-%d') AS reportedAt,r.reported_by AS reportedBy,
+                                                    DATE_FORMAT(DATE_ADD(r.created_at, INTERVAL 8 HOUR),'%Y-%m-%d') AS reportedAt,r.reported_by AS reportedBy,
                                                     GREATEST(0,r.quantity-r.recovered) AS remainingUnits
                                              FROM ${V2_MISSING_REPORTS} r JOIN ${V2_RENTAL_EQUIPMENT} e ON e.id=r.equipment_id AND e.branch_id=r.branch_id
                                              WHERE r.store_id=? AND r.branch_id=? AND r.status='pending' ORDER BY r.created_at DESC,r.id DESC
@@ -1752,7 +1752,7 @@ async function staffRentalWorkspace(db, scope) {
     const [equipment] = await readWorkspace("equipment list",`SELECT e.id,e.equipment_number AS equipmentNumber,e.name,c.name AS category,
                                                  e.total_units AS totalUnits,e.rented_out_units AS rentedOutUnits,e.maintenance_units AS maintenanceUnits,
                                                  e.missing_units AS missingUnits,e.alert_level AS alertLevel,
-                                                 (SELECT DATE_FORMAT(MAX(m.created_at),'%Y-%m-%d')
+                                                 (SELECT DATE_FORMAT(DATE_ADD(MAX(m.created_at), INTERVAL 8 HOUR),'%Y-%m-%d')
                                                   FROM inventory_movements m
                                                   WHERE m.branch_inventory_id=e.inventory_id
                                                     AND m.store_id=e.store_id AND m.branch_id=e.branch_id
@@ -1766,7 +1766,8 @@ async function staffRentalWorkspace(db, scope) {
                DATE_FORMAT(COALESCE(b.rental_end_date,b.event_end_date,b.rental_start_date,b.event_date),'%Y-%m-%d') AS endDate,
                CASE WHEN a.item_status='released' THEN 'checked_out'
                     WHEN a.item_status='reserved' THEN 'reserved' ELSE 'returned' END AS status,
-               a.prepared_at AS preparedAt,a.returned_at AS returnedAt,
+               DATE_FORMAT(DATE_ADD(a.prepared_at, INTERVAL 8 HOUR),'%Y-%m-%dT%H:%i:%s+08:00') AS preparedAt,
+               DATE_FORMAT(DATE_ADD(a.returned_at, INTERVAL 8 HOUR),'%Y-%m-%dT%H:%i:%s+08:00') AS returnedAt,
                COALESCE(CASE WHEN a.returned_at IS NULL THEN NULL ELSE a.returned_quantity END,a.quantity) AS returnedReceivedUnits,
                COALESCE(a.used_quantity,IF(a.item_status='cleaning',a.quantity,0)) AS cleaningUnits,
                COALESCE(a.damaged_quantity,IF(a.item_status='damaged',a.quantity,0)) AS damagedUnits,
@@ -1829,7 +1830,7 @@ async function staffRentalWorkspace(db, scope) {
     // Staff and Manager share the same five physical stock activity categories.
     // Other condition and correction movements remain in the audit ledger, not this table.
     const [activity] = await readWorkspace("recent stock activity",`SELECT m.id,m.equipment_id AS equipmentId,COALESCE(e.name,'Archived equipment') AS equipmentName,
-                                                                           m.type,m.quantity,DATE_FORMAT(m.occurred_at,'%Y-%m-%dT%H:%i:%s+08:00') AS occurredAt,
+                                                                           m.type,m.quantity,DATE_FORMAT(DATE_ADD(m.occurred_at, INTERVAL 8 HOUR),'%Y-%m-%dT%H:%i:%s+08:00') AS occurredAt,
                                                                            ${V2_VISIBLE_RENTAL_STOCK_REFERENCE_SQL} AS referenceNumber,
                                                                            m.description AS description,
                                                                            CASE WHEN m.type IN ('received','returned','missing_replaced') THEN 'in' ELSE 'out' END AS direction
